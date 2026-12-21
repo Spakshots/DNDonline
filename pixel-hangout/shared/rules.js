@@ -1,5 +1,6 @@
 import {validateAssignment} from './ability-rolls.js';
-import {startingEquipment,shopGear,gearInfo,equipmentFor} from './equipment.js';
+import {startingEquipment,shopGear,gearInfo,equipmentFor,gearKey} from './equipment.js';
+import {zoneInfo} from './map.js';
 // DNDonline progression foundation. SRD values; exploration/survival economy is homebrew.
 // This work includes material from the System Reference Document 5.2.1 (“SRD 5.2.1”) by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.
 export const XP_THRESHOLDS=[0,300,900,2700,6500,14000,23000,34000,48000,64000,85000,100000,120000,140000,165000,195000,225000,265000,305000,355000];
@@ -116,6 +117,34 @@ export const SERVICES={
  hall:[{id:'quest',name:'Town exploration commission',desc:'Earn 100 XP and 3 gold once per hall',price:0}],
  home:[{id:'rest-home',name:'Catch your breath',desc:'Restore 2 HP',price:0}]
 };
+// Specialty stock is tied to the actual shop identity, never client-provided inventory.
+export function merchantProfile(zone){
+ const z=zoneInfo(zone);if(z?.biome!=='interior'||z.building.kind!=='shop')return null;
+ const title=z.building.name;
+ if(/Smithy|Frostforge/i.test(title))return {role:'Blacksmith',specialty:'Forged weapons and armor',type:'forge'};
+ if(/Herbalist|Apothecary|Potion House/i.test(title))return {role:'Apothecary',specialty:'Healing and herbal remedies',type:'alchemy'};
+ if(/Fishmonger/i.test(title))return {role:'Fishmonger',specialty:'Fresh food and travel provisions',type:'food'};
+ if(/Glassworks/i.test(title))return {role:'Artificer',specialty:'Fine blades and unusual gear',type:'artisan'};
+ if(/Trading Post/i.test(title))return {role:'Outfitter',specialty:'Equipment for the road',type:'outfitter'};
+ if(/Woven Market|Rug Merchant/i.test(title))return {role:'Clothier',specialty:'Light armor and provisions',type:'clothier'};
+ return {role:'Merchant',specialty:'Local wares and travel supplies',type:'market'};
+}
+function specialGear(base,tier){
+ const key=gearKey(base,tier),g=gearInfo(key);return {id:'gear:'+key,gear:key,name:g.name,desc:(g.slot==='weapon'?'1d'+g.die+' weapon · ':g.slot==='armor'?'Base AC '+g.ac+' · ':'Shield · ')+(tier==='rare'?'Rare +1':'Epic +2'),price:Math.ceil(g.price*(tier==='rare'?3:6))};
+}
+export function servicesFor(kind,zone){
+ const list=SERVICES[kind]||[],profile=kind==='shop'?merchantProfile(zone):null;if(!profile)return list;
+ const gear=list.filter(o=>o.gear),supplies=list.filter(o=>!o.gear),select=keys=>gear.filter(o=>keys.includes(o.gear)),sup=keys=>supplies.filter(o=>keys.includes(o.id));
+ switch(profile.type){
+  case 'forge':return [...gear.filter(o=>gearInfo(o.gear)?.slot!=='weapon'||!['Longbow','Shortbow','Quarterstaff'].includes(o.gear)),specialGear('Warhammer','rare'),specialGear(zone.includes('frostfall')?'Greatsword':'Longsword','epic'),specialGear('Chain Mail','rare')];
+  case 'alchemy':return [...sup(['buy-potion','supply:greater-potion','buy-ration','supply:trail-bread'])];
+  case 'food':return sup(['buy-ration','supply:trail-bread','supply:hearty-meal','buy-potion']);
+  case 'artisan':return [...select(['Rapier','Dagger','Scimitar','Shield','Studded Leather Armor']),specialGear('Rapier','rare'),specialGear('Scimitar','epic'),specialGear('Dagger','rare')];
+  case 'outfitter':return [...supplies,...select(['Longbow','Shortbow','Spear','Quarterstaff','Dagger','Leather Armor','Hide Armor','Chain Shirt','Shield']),specialGear('Longbow','rare'),specialGear('Shortbow','rare')];
+  case 'clothier':return [...sup(['buy-ration','supply:trail-bread','supply:hearty-meal']),...select(['Leather Armor','Studded Leather Armor','Hide Armor','Dagger']),specialGear('Studded Leather Armor','rare')];
+  default:return [...supplies,...select(['Dagger','Spear','Shortbow','Mace','Leather Armor','Hide Armor','Shield']),specialGear('Dagger','rare')];
+ }
+}
 export function sellPrice(key){const gear=gearInfo(key);return gear?Math.max(1,Math.floor(gear.price*(1+gear.bonus)/2)):Object.hasOwn(ITEMS,key)?Math.max(1,Math.floor(ITEMS[key].price/2)):null}
 export function service(p,kind,id,zone,now=Date.now()){
  if(kind==='shop'&&typeof id==='string'&&id.startsWith('sell:')){
@@ -123,8 +152,9 @@ export function service(p,kind,id,zone,now=Date.now()){
   if(p.inventory[key]===1&&Object.values(equipmentFor(p)).includes(key))return {error:'Unequip this item before selling it'};
   p.inventory[key]--;if(!p.inventory[key])delete p.inventory[key];p.gold+=price;return {message:'Sold '+(gearInfo(key)?.name||ITEMS[key].name)+' for '+price+' GP'}
  }
- const option=SERVICES[kind]?.find(o=>o.id===id);if(!option)return {error:'Service not offered here'};
+ const option=servicesFor(kind,zone).find(o=>o.id===id);if(!option)return {error:'Service not offered here'};
  if(p.gold<option.price)return {error:'Not enough gold'};
+ const stockKey=option.gear||option.item||(id==='buy-ration'?'ration':id==='buy-potion'?'potion':null);if(stockKey&&((p.inventory[stockKey]||0)>=999))return {error:'Inventory limit reached'};
  if(id==='meal'&&p.hunger>=100)return {error:'Already full'};
  if((id==='blessing'||id==='rest-home')&&p.hp>=p.maxHp)return {error:'Already at full health'};
  if(id==='rest-home'&&now-(p.lastRest||0)<30000)return {error:'Rest available again soon'};

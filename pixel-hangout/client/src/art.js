@@ -184,10 +184,12 @@ export function drawEquipment(c,eq,dir,step,ox=0,idle=false){
  else if(shield&&back){p('#26372e',11,18,10,10);p('#526f69',12,19,8,8);p('#bdcccc',13,19,6,1);p('#dfc58c',15,22,2,3)}
  if(!weapon)return;
  const x=side?24:25,steel='#d9e9e8',edge='#566a75',gold='#d7a55a',wood='#815538';
- if(weapon.base==='Longbow'){
+ if(['Longbow','Shortbow'].includes(weapon.base)){
   p('#472e20',x-1,11,2,2);p(wood,x+1,12,2,4);p(wood,x+3,15,2,10);p(wood,x+1,25,2,4);p(wood,x-1,29,2,2);p('#e7d8ba',x-1,13,1,16);p(gold,x+3,20,2,3);
  }else if(weapon.base==='Greataxe'){
   p('#392c20',x,11,2,21);p(wood,x+1,12,1,19);p(edge,x-5,8,11,7);p(steel,x-5,9,4,5);p(steel,x+2,9,4,5);p(gold,x,11,2,3);
+ }else if(weapon.base==='Warhammer'){p(wood,x+1,12,2,18);p(edge,x-4,9,10,6);p(steel,x-4,9,8,3);p(gold,x,21,3,2)
+ }else if(weapon.base==='Spear'){p(wood,x,7,2,26);p(edge,x-2,4,5,10);p(steel,x,3,1,10);p(gold,x-1,13,4,2)
  }else if(weapon.base==='Mace'){
   p(wood,x+1,14,2,16);p(edge,x-2,10,8,7);p(steel,x,9,4,7);p(gold,x,23,3,2);
  }else if(weapon.base==='Quarterstaff'){

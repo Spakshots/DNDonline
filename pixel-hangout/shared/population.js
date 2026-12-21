@@ -4,7 +4,7 @@
 import {TILE,COLS,ROWS,SPAWN,zoneInfo,interactions,canStand,interiorServicePoint,nearInteriorService} from './map.js';
 import {lootGear,gearInfo} from './equipment.js';
 import {PRESERVED_INTERIORS} from './interior-preserved.js';
-import {ITEMS,addItem,awardXP,learnNpc} from './rules.js';
+import {ITEMS,addItem,awardXP,learnNpc,merchantProfile} from './rules.js';
 
 const memo=new Map(), WIDTH=COLS*TILE, HEIGHT=ROWS*TILE;
 const names=['Mira','Alden','Tamsin','Neri','Ilyan','Bryn','Selene','Kellan','Vara','Fen','Nadia','Corin','Oren','Leona','Carys','Toren','Dara','Maris','Edda','Sable','Rook','Elin','Rowan','Iskra','Leto','Ansel','Vesper','Vela','Nox','Soren','Ash','Ione','Neris','Calla','Rhea','Seda','Tala','Perrin'];
@@ -92,7 +92,7 @@ function chestReward(info,r){
 }
 export function populationFor(zone){
  if(memo.has(zone))return memo.get(zone);
- if(Object.hasOwn(PRESERVED_INTERIORS,zone)){const old=PRESERVED_INTERIORS[zone],at=interiorServicePoint(zone);const value={caches:old.caches,npcs:old.npcs.map(n=>({...n,segments:n.segments.map(seg=>({...seg,a:{...at},b:{...at}}))}))};memo.set(zone,value);return value}
+ if(Object.hasOwn(PRESERVED_INTERIORS,zone)){const old=PRESERVED_INTERIORS[zone],at=interiorServicePoint(zone);const value={caches:old.caches,npcs:old.npcs.map(n=>({...n,role:merchantProfile(zone)?.role||n.role,segments:n.segments.map(seg=>({...seg,a:{...at},b:{...at}}))}))};memo.set(zone,value);return value}
  const info=zoneInfo(zone);if(!info)return {npcs:[],caches:[]};
  const r=rng(seedOf(zone)),{nodes,gates}=navigation(zone),all=[...nodes.values()];
  const npcs=[],caches=[];

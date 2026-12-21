@@ -11,7 +11,8 @@ export const BASE_GEAR=Object.freeze({
  'Leather Armor':armor('light',11,8),'Studded Leather Armor':armor('light',12,15),
  'Hide Armor':armor('medium',12,10),'Chain Shirt':armor('medium',13,17),'Scale Mail':armor('medium',14,24),'Half Plate':armor('medium',15,38),
  'Ring Mail':armor('heavy',14,18),'Chain Mail':armor('heavy',16,32,13),'Splint Armor':armor('heavy',17,44,15),'Plate Armor':armor('heavy',18,60,15),
- Shield:{slot:'shield',category:'shield',ac:2,price:8}
+ Shield:{slot:'shield',category:'shield',ac:2,price:8},
+ Warhammer:weapon(8,'STR',5,16,false,true),Greatsword:weapon(12,'STR',5,24,true,true),Spear:weapon(6,'STR',5,8),Scimitar:weapon(6,'finesse',5,14,false,true),Shortbow:weapon(6,'DEX',80,10,true)
 });
 const mod=x=>Math.floor((Number(x??10)-10)/2);
 const rank={light:1,medium:2,heavy:3};
@@ -84,5 +85,6 @@ export function lootGear(seed){
  const next=()=>((n=Math.imul(n,1664525)+1013904223>>>0)/4294967296);
  if(next()>=.43)return null;
  const r=next(),rarity=r<.56?'common':r<.82?'rare':r<.96?'epic':'mythic';
- const keys=Object.keys(BASE_GEAR),base=keys[Math.floor(next()*keys.length)];return gearKey(base,rarity)
+ // Keep old seeded chest rewards stable when new merchant gear is added.
+ const keys=Object.keys(BASE_GEAR).slice(0,18),base=keys[Math.floor(next()*keys.length)];return gearKey(base,rarity)
 }

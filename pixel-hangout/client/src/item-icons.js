@@ -13,6 +13,11 @@ const sprites={
  Quarterstaff:[[6,1,4,14,ink],[7,1,2,14,wood],[7,2,2,3,gold],[7,8,2,2,brown],[8,5,1,3,'#d69f62']],
  Longsword:[[6,2,4,9,ink],[7,3,2,7,steel],[8,2,1,8,silver],[4,10,8,2,gold],[7,12,2,3,wood],[6,15,4,1,ink]],
  Longbow:[[7,1,3,2,ink],[9,2,2,3,wood],[10,4,2,8,wood],[8,11,3,2,wood],[6,13,3,2,ink],[6,2,1,12,steel],[9,7,2,2,gold],[5,7,7,1,shade],[4,6,2,3,silver]],
+ Warhammer:[[7,4,3,11,ink],[8,6,1,8,wood],[3,2,11,5,ink],[4,3,9,3,steel],[4,2,2,4,shade],[11,2,2,4,silver]],
+ Greatsword:[[6,1,4,12,ink],[7,2,2,9,steel],[8,1,1,9,silver],[3,10,10,2,gold],[7,12,2,4,wood]],
+ Spear:[[7,1,3,5,steel],[6,4,5,2,shade],[7,6,2,9,wood],[6,6,4,1,gold]],
+ Scimitar:[[10,1,3,2,silver],[9,3,3,3,steel],[8,6,3,3,steel],[6,8,3,2,silver],[4,10,6,2,gold],[6,12,2,3,wood]],
+ Shortbow:[[8,3,2,2,wood],[10,5,2,6,wood],[8,11,2,2,wood],[7,4,1,8,steel],[10,7,2,2,gold],[5,8,8,1,shade]],
  Dagger:[[7,3,3,7,ink],[8,3,1,6,silver],[6,9,5,2,gold],[7,11,2,3,wood],[6,14,4,1,ink]],
  meal:[[2,7,12,6,ink],[3,8,10,4,shade],[4,7,8,3,'#d49350'],[5,6,6,2,'#f2c678'],[6,2,1,3,'#b8d8bf'],[9,1,1,4,'#b8d8bf']],
  bed:[[2,4,2,10,ink],[3,4,10,9,wood],[4,5,4,3,'#f4e3b3'],[4,8,9,4,'#ac6b5e'],[4,12,9,1,gold],[12,7,2,7,ink]],
@@ -60,7 +65,7 @@ export function itemDetails(key){const gear=gearInfo(key);
  if(gear){const rarity=RARITIES[gear.rarity].label,extra=gear.bonus?' +'+gear.bonus+' rarity bonus.':'';
   if(gear.slot==='armor')return [rarity+' '+gear.category+' armor. Base AC '+gear.ac+(gear.category==='light'?' + Dexterity modifier':gear.category==='medium'?' + Dexterity modifier (maximum +2)':'')+'.'+extra+(gear.requiredStrength?' Strength '+gear.requiredStrength+' avoids a 10 ft speed penalty.':''),'Equip in the Armor slot outside combat if your character has armor training.'];
   if(gear.slot==='shield')return [rarity+' shield. Adds +'+(gear.ac+gear.bonus)+' AC with shield training.','Equip outside combat with a one-handed weapon.'];
-  return [(ITEM_DETAILS[gear.base]?.[0]||'A permanent weapon.')+' '+rarity+'.'+extra+(gear.base==='Longbow'?' Unlimited arrows.':''),'Equip outside combat; use your equipped weapon on your tabletop turn. No durability loss.'];
+  return [(ITEM_DETAILS[gear.base]?.[0]||'A permanent weapon. 1d'+gear.die+' damage and '+gear.range+' ft range.')+' '+rarity+'.'+extra+(['Longbow','Shortbow'].includes(gear.base)?' Unlimited arrows.':''),'Equip outside combat; use your equipped weapon on your tabletop turn. No durability loss.'];
  }
  return ITEM_DETAILS[key]||['A campaign item stored in your inventory.','Check with the Dungeon Master about its role in your campaign.']}
 const openDetails=new Set();let detailSerial=0;

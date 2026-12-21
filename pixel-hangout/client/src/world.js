@@ -1,5 +1,6 @@
 import * as Phaser from '/vendor/phaser.esm.js';
-import { TILE, COLS, ROWS, zoneInfo, interactions, closestInteraction, canStand, surfaceAt, nearInteriorService } from '/shared/map.js';
+import { TILE, COLS, ROWS, zoneInfo, interactions, closestInteraction, canStand, surfaceAt, nearInteriorService, interiorServicePoint } from '/shared/map.js';
+import {merchantProfile} from '/shared/rules.js';
 import { RACES } from '/shared/races.js';
 import { createArt, ensureZoneArt, createEquipmentArt } from './art.js';
 import {getEnvironment} from './light-cycle.js';
@@ -47,7 +48,7 @@ export class World extends Phaser.Scene {
     this.riverRipples=[];for(const [tx,ty,w,h] of info.water||[])for(let x=tx;x<tx+w;x++)for(let y=ty;y<ty+h;y++){if((info.bridges||[]).some(([a,b,c,d])=>x>=a&&x<a+c&&y>=b&&y<b+d))continue;if((x*13+y*7)%3===0)this.riverRipples.push({x:x*TILE+3,y:y*TILE+5,phase:(x*7+y*13)*.27})}
     this.waves=zone==='emberhaven'?Array.from({length:90},(_,i)=>({x:(i*127)%620,y:374+(i*37)%100,p:i*.92})):[];
     for(const b of info.buildings)if(b.name)add(this.add.text((b.x+b.w/2)*TILE,b.y*TILE+8,this.locationNames['interior:'+b.id]||b.name,{fontFamily:'Pixelify',fontSize:'8px',color:'#fff1d1',backgroundColor:'#26342d',padding:{x:3,y:2},resolution:ZOOM*2}).setOrigin(.5));
-    if(info.biome==='interior'){add(this.add.text(320,166,'SERVICE DESK',{fontFamily:'Pixelify',fontSize:'8px',color:'#fff0c4',backgroundColor:'#21372e',padding:{x:2,y:1},resolution:ZOOM*2}).setOrigin(.5));}
+    if(info.biome==='interior'){const desk=interiorServicePoint(zone);const role=merchantProfile(zone)?.role||({inn:'Innkeeper',temple:'Priest',hall:'Steward',study:'Archivist',home:'Resident'})[info.building.kind]||'Service';if(desk)add(this.add.text(desk.x,desk.y-25,role.toUpperCase(),{fontFamily:'Pixelify',fontSize:'7px',color:'#fff0c4',backgroundColor:'#21372e',padding:{x:2,y:1},resolution:ZOOM*2}).setOrigin(.5));}
     for(const q of interactions(zone)){
       // Doors have a tiny threshold marker, while trails have visible signposts.
       const marker=this.add.graphics().setDepth(-5);

@@ -64,7 +64,7 @@
   }
   lost(){if(this.connected){this.connected=false;this.fire('disconnect','transport close')}else this.fire('connect_error',Error('Unable to connect'))}
   apply(s,initial=false){
-   if(!s||typeof s.id!=='string')return;this.id=s.id;
+   if(!s||typeof s.id!=='string')return;this.id=s.id;this.resumeProfile=s.profile||null;this.resumePeers=s.players||[];
    // Older concurrent poll responses may contain useful unseen events, but must not roll state back.
    if(Number(s.version)>=this.version){
     this.version=Number(s.version);
@@ -74,7 +74,7 @@
     if(s.profile){const {x,y,zone,facing,moving,...rest}=s.profile,k=JSON.stringify(rest);
      if(k!==this.profileKey){this.profileKey=k;this.fire('profile',s.profile)}
     }
-    const board=JSON.stringify(s.board||{});if(board!==this.boardKey){this.boardKey=board;this.fire('board-state',s.board)}
+    const boardState={...(s.board||{}),dm:!!s.dm,...(s.campaign?{campaign:s.campaign}:{})};const board=JSON.stringify(boardState);if(board!==this.boardKey){this.boardKey=board;this.fire('board-state',boardState)}
     const map=s.map||null;if(map!==this.mapKey){this.mapKey=map;this.fire('board-map',map)}
     const people=JSON.stringify(s.explorers||[]);if(people!==this.explorerKey){this.explorerKey=people;this.fire('board-explorers',s.explorers||[])}
    }
@@ -86,7 +86,7 @@
    try{
     const s=await fetchJSON('/api/poll?since='+this.seq);
     this.failures=0;const initial=!this.connected,first=this.version<0;this.connected=true;this.apply(s,first);
-    if(initial){this.fire('connect');this.pump()}
+    if(initial){this.fire('connect');if(this.resumeProfile)this.fire('realm-resume',{id:this.resumeProfile.id,players:[this.resumeProfile,...this.resumePeers]});this.pump()}
    }catch(e){if(e.status===401||++this.failures>=3){this.lost();if(e.status===401){this.stopped=true;clearInterval(this.flushTimer);return}}}
    if(!this.stopped)setTimeout(()=>this.poll(),this.connected?(document.hidden?1800:280):1300)
   }

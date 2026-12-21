@@ -9,6 +9,8 @@ import {populationFor} from '../shared/population.js';
 import worker from '../dist/server/index.js';
 const db=new DatabaseSync(':memory:');
 db.exec(await readFile(new URL('../drizzle/0000_hosted_dnd.sql',import.meta.url),'utf8'));
+db.prepare('INSERT INTO dnd_state(id,version,payload) VALUES(1,7,?)').run(JSON.stringify({legacy:'untouched'}));
+db.exec(await readFile(new URL('../drizzle/0001_accounts_campaigns.sql',import.meta.url),'utf8'));
 class LocalStatement {
  constructor(sql,params=[]){this.sql=sql;this.params=params}
  bind(...params){return new LocalStatement(this.sql,params)}
@@ -16,11 +18,13 @@ class LocalStatement {
  async all(){return {results:db.prepare(this.sql).all(...this.params)}}
  async run(){const r=db.prepare(this.sql).run(...this.params);return {meta:{changes:Number(r.changes)}}}
 }
-const maps=new Map(),env={DND_INVITE_PASSWORD:'local-fixture-invite',DM_PASSWORD:'local-fixture-dm',PORTAL_ORIGINS:'https://sankrillion.com',DB:{prepare:s=>new LocalStatement(s)},BUCKET:{async put(k,data,options){maps.set(k,{body:data.slice(),httpMetadata:options.httpMetadata})},async get(k){return maps.get(k)||null}}};
+const maps=new Map(),env={DND_INVITE_PASSWORD:'local-fixture-invite',DM_PASSWORD:'local-fixture-dm',PORTAL_ORIGINS:'https://sankrillion.com',DND_AUTH_PEPPER:'fixture-high-entropy-auth-pepper-not-production',DB:{prepare:s=>new LocalStatement(s),async batch(stmts){db.exec('BEGIN');try{const results=stmts.map(t=>{const r=db.prepare(t.sql).run(...t.params);return {meta:{changes:Number(r.changes)}}});db.exec('COMMIT');return results}catch(e){db.exec('ROLLBACK');throw e}}},BUCKET:{async put(k,data,options){maps.set(k,{body:data.slice(),httpMetadata:options.httpMetadata})},async get(k){return maps.get(k)||null}}};
 const origin='https://realm.example',nativeNow=Date.now;let now=nativeNow();
 Date.now=()=>now;
-function req(path,{method='GET',cookie,origin:from=origin,body,ip='203.0.113.1'}={}){return worker.fetch(new Request(origin+path,{method,headers:{origin:from,'cf-connecting-ip':ip,...(cookie?{cookie}:{}),...(body?{'content-type':path==='/enter'?'application/x-www-form-urlencoded':'application/json'}:{})},...(body?{body}:{} )}),env)}
+function req(path,{method='GET',cookie,origin:from=origin,body,ip='203.0.113.1'}={}){return worker.fetch(new Request(origin+path,{method,headers:{origin:from,'cf-connecting-ip':ip,...(cookie?{cookie}:{}),...(body?{'content-type':path.startsWith('/api/')?'application/json':'application/x-www-form-urlencoded'}:{})},...(body?{body}:{} )}),env)}
 async function login(ip,from=origin,pass=env.DND_INVITE_PASSWORD){return req('/enter',{method:'POST',origin:from,ip,body:new URLSearchParams({password:pass}).toString()})}
+async function form(path,cookie,data,ip='203.0.113.1',from=origin){return req(path,{method:'POST',cookie,ip,origin:from,body:new URLSearchParams(data).toString()})}
+async function register(username,ip,gate){return ck(await form('/account/register',gate,{username,password:'Fixture-Pass-1234'},ip))}
 let serial=0;
 async function event(cookie,event,data,rid='request-'+(++serial).toString().padStart(9,'0'),since=0){
  now+=180;const r=await req('/api/event',{method:'POST',cookie,body:JSON.stringify({event,data,rid,since})});
@@ -29,13 +33,26 @@ async function event(cookie,event,data,rid='request-'+(++serial).toString().padS
 async function poll(cookie,since=0){const r=await req('/api/poll?since='+since,{cookie});assert.equal(r.status,200);return r.json()}
 function ck(r){assert.equal(r.status,303);const header=r.headers.get('set-cookie');assert.match(header,/HttpOnly; Secure; SameSite=Lax/);return header.split(';')[0]}
 try{
- const home=await req('/');assert.equal(home.status,200);assert.match(await home.text(),/Campaign password/);
+ const home=await req('/');assert.equal(home.status,200);assert.match(await home.text(),/Realm password/);
  assert.equal((await req('/src/main.js')).status,401);
  assert.equal((await req('/api/poll')).status,401);
  assert.equal((await login('203.0.113.1','https://evil.example')).status,403);
  assert.equal((await login('203.0.113.1',origin,'no')).status,401);
- const a=ck(await login('203.0.113.1','https://sankrillion.com')),b=ck(await login('203.0.113.2'));
- const asset=await req('/',{cookie:a});assert.equal(asset.status,200);assert.match(await asset.text(),/socket.io\/socket.io.js/);
+ const gateA=ck(await login('203.0.113.1','https://sankrillion.com')),gateB=ck(await login('203.0.113.2'));
+ assert.equal((await req('/api/poll',{cookie:gateA})).status,401);
+ assert.equal((await form('/account/register',gateA,{username:'AsterAcct',password:'short'},'203.0.113.1')).status,400);
+ assert.equal((await form('/account/register',gateA,{username:'AsterAcct',password:'Fixture-Pass-1234'},'203.0.113.1','https://evil.example')).status,403);
+ const a=await register('AsterAcct','203.0.113.1',gateA),b=await register('BelaAcct','203.0.113.2',gateB);
+ assert.equal((await req('/api/poll',{cookie:a})).status,403);
+ assert.equal((await form('/account/register',gateB,{username:'asteracct',password:'Fixture-Pass-1234'},'203.0.113.2')).status,409);
+ const hashes=db.prepare('SELECT username,password_salt,password_hash,password_rounds FROM dnd_accounts ORDER BY username').all();assert.equal(hashes.length,2);assert.notEqual(hashes[0].password_salt,hashes[1].password_salt);assert.notEqual(hashes[0].password_hash,hashes[1].password_hash);assert(hashes.every(h=>h.password_hash.length===64&&h.password_hash!=='Fixture-Pass-1234'&&h.password_rounds===100000));
+ const hosted=await form('/campaign/host',a,{name:'Seaside Quest'},'203.0.113.1');assert.equal(hosted.status,303);assert.equal(hosted.headers.get('location'),'/campaign');
+ const hpage=await req('/campaign',{cookie:a});const hostHTML=await hpage.text();assert.match(hostHTML,/Dungeon Master/);const code=/aria-label="Campaign join code">([A-Z2-9]{8})/.exec(hostHTML)[1];
+ assert.equal((await form('/campaign/join',b,{code:'AAAAAAAA'},'203.0.113.2')).status,404);
+ assert.equal((await form('/campaign/join',b,{code},'203.0.113.2')).status,303);
+ const playerHTML=await (await req('/campaign',{cookie:b})).text();assert(!playerHTML.includes(code));assert.match(playerHTML,/adventurer/);
+ assert.equal((await req('/',{cookie:a})).headers.get('location'),'/play');
+ const asset=await req('/play',{cookie:a});assert.equal(asset.status,200);assert.match(await asset.text(),/socket.io\/socket.io.js/);assert.match(asset.headers.get('Content-Security-Policy'),/script-src 'self'/);
  const js=await req('/socket.io/socket.io.js',{cookie:a});assert.equal(js.status,200);const script=await js.text();assert.match(script,/RealmConnection/);assert(!script.includes(env.DND_INVITE_PASSWORD));assert(!script.includes(env.DM_PASSWORD));
  const A=await event(a,'join',{name:'Aster',race:6}),B=await event(b,'join',{name:'Bela',race:0,className:'Wizard'});
  const aid=A.ack.id,bid=B.ack.id;assert.notEqual(aid,bid);
@@ -43,8 +60,9 @@ try{
  assert.equal((await poll(a)).players[0].id,bid);
  const duplicateJoin=await event(a,'join',{name:'Changed'});assert.equal(duplicateJoin.ack.players.find(p=>p.id===aid).name,'Aster');
  assert((await event(b,'board-update',{action:'active',value:true})).ack.error);
- assert((await event(a,'dm-auth',{password:'wrong'})).ack.error);
- assert.equal((await event(a,'dm-auth',{password:env.DM_PASSWORD})).ack.ok,true);
+ assert.equal((await poll(a)).board.dm,true);assert.equal((await poll(a)).board.campaign.code,code);assert.equal((await poll(b)).board.dm,false);assert.equal((await poll(b)).board.campaign.code,undefined);
+ assert((await event(b,'dm-auth',{password:env.DM_PASSWORD})).ack.error);
+ assert.equal((await event(a,'dm-auth',{})).ack.ok,true);
  const mapImage='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/nt0AAAAASUVORK5CYII=';
  assert((await event(a,'board-update',{action:'map',image:'data:image/png;base64,notAnImage'})).ack.error);
  const build=await event(a,'board-update',{action:'build-map',image:mapImage,buildings:[{x:.25,y:.25,x2:.35,y2:.35,label:'Market'}],blocks:[{x:.6,y:.03,x2:.7,y2:.95}],names:['Mara','Rowan'],notes:'Private plan'});
@@ -52,6 +70,20 @@ try{
  const closed=await poll(b);assert.equal(closed.board.objects.length,0);assert.equal(closed.board.notes,undefined);assert.equal(closed.map,null);
  assert.equal((await req(url,{cookie:b})).status,404);
  assert.equal((await req(url,{cookie:a})).headers.get('content-type'),'image/png');
+ const gateC=ck(await login('203.0.113.3')),c=await register('CyrusAcct','203.0.113.3',gateC);
+ assert.equal((await form('/campaign/host',c,{name:'Other campaign'},'203.0.113.3')).status,303);
+ const C=await event(c,'join',{name:'Cyrus',race:2});assert.notEqual(C.ack.id,aid);
+ assert.equal((await poll(c)).players.length,0);assert.equal((await poll(c)).board.objects.length,0);
+ assert.equal((await req(url,{cookie:c})).status,404);
+ // Identical uploaded bytes in another campaign get a different campaign-scoped map URL.
+ const otherMap=await event(c,'board-update',{action:'map',image:mapImage});assert.notEqual(otherMap.snapshot.map,url);
+ assert.equal((await req(otherMap.snapshot.map,{cookie:a})).status,404);
+ // Attached account cannot join or host a second campaign.
+ assert.equal((await form('/campaign/join',c,{code},'203.0.113.3')).headers.get('location'),'/campaign');
+ assert.match(await (await req('/campaign',{cookie:c})).text(),/Other campaign/);
+ assert.equal(db.prepare('SELECT count(*) AS n FROM dnd_memberships WHERE account_id=?').get(C.ack.id).n,1);
+ assert.equal((await form('/campaign/host',b,{name:'Not allowed'},'203.0.113.2')).headers.get('location'),'/campaign');
+
  const privateId='private_test';
  await event(a,'board-update',{action:'upsert',object:{id:privateId,type:'text',x:.5,y:.4,label:'Secret',hidden:true,color:'gold'}});
  const concurrent=await Promise.all([
@@ -88,7 +120,7 @@ try{
  for(const [x,y,facing] of [[304,68,'left'],[304,48,'up'],[304,28,'up'],[320,26,'right']]){const m=await event(a,'move',{x,y,zone:'emberhaven',facing,moving:true});assert(m.ack.ok,JSON.stringify(m.ack))}
  const go=await event(a,'interact',{id:'gate:north'});assert.equal(go.ack.player.zone,'trail:0');assert.equal(go.ack.player.xp,50);
  // Genuine CAS conflict: simultaneous chat by both peers keeps both events.
- const two=await Promise.all([event(a,'chat','Hello from the forest'),event(b,'chat','Hello from town')]);assert(two.every(r=>r.ack.ok));const state=await poll(a);assert(state.events.some(e=>e.event==='chat'&&e.data.id===aid));assert(state.events.some(e=>e.event==='chat'&&e.data.id===bid));
+ const two=await Promise.all([event(a,'chat','Hello from the forest'),event(b,'chat','Hello from town')]);assert(two.every(r=>r.ack.ok));const state=await poll(a);assert(state.events.some(e=>e.event==='chat'&&e.data.id===aid));assert(state.events.some(e=>e.event==='chat'&&e.data.id===bid));assert(!(await poll(c)).events.some(e=>e.event==='chat'&&[aid,bid].includes(e.data.id)));
  // Direct cross-origin mutation blocked even with valid auth.
  const deny=await req('/api/event',{method:'POST',origin:'https://evil.example',cookie:a,body:JSON.stringify({event:'board-update',rid:'crosssite-0001',data:{action:'clear'}})});assert.equal(deny.status,403);
  // Presence and private state remain durable across stateless Worker requests.
@@ -96,6 +128,16 @@ try{
  assert.equal((await poll(b)).profile.inventory.ration,4);
  // Closing maps hides assets even if URL is known. Gate session expires naturally.
  await event(a,'board-update',{action:'active',value:false});assert.equal((await req(url,{cookie:b})).status,404);assert.equal((await poll(b)).board.objects.length,0);
- now+=24*60*60*1000+1;assert.equal((await req('/api/poll',{cookie:a})).status,401);
- console.log('PASS: invite origin and cookie gate, distinct players, private profiles, DM auth, R2 map visibility, CAS concurrent markers/chat, private/public dice idempotency, map walk/interior/shop, server-checked collisions/travel, stale session expiry');
+ // Logout and relogin after 2 days (past gate TTL) keeps account character, campaign, role and inventory.
+ const signout=await form('/logout',b,{},'203.0.113.2');assert.equal(signout.status,303);assert.match(signout.headers.get('set-cookie'),/Max-Age=0/);
+ assert.equal((await req('/api/poll',{cookie:b})).status,401);
+ now+=2*24*60*60*1000;const newGate=ck(await login('203.0.113.2'));
+ const wrong=await form('/account/login',newGate,{username:'belaacct',password:'wrong-password'},'203.0.113.2');assert.equal(wrong.status,401);
+ const newLogin=await form('/account/login',newGate,{username:'belaacct',password:'Fixture-Pass-1234'},'203.0.113.2');assert.equal(newLogin.headers.get('location'),'/play');const b2=ck(newLogin);
+ const rejoined=await event(b2,'join',{name:'Changed'},'persistent-rejoin-0001');assert.equal(rejoined.ack.id,bid);assert.equal(rejoined.ack.players.find(p=>p.id===bid).name,'Bela');assert.equal(rejoined.ack.players.find(p=>p.id===bid).inventory.ration,4);
+ assert.equal((await poll(b2)).board.campaign.role,'player');assert.equal((await poll(a)).profile.zone,'trail:0');assert.equal((await poll(a)).board.campaign.role,'host');
+ assert.equal(db.prepare('SELECT version FROM dnd_state WHERE id=1').get().version,7);assert.equal(db.prepare('SELECT payload FROM dnd_state WHERE id=1').get().payload,JSON.stringify({legacy:'untouched'}));
+ now+=31*24*60*60*1000;assert.equal((await req('/api/poll',{cookie:a})).status,401);
+
+ console.log('PASS: invite → personal accounts → host/join, salted peppered password hashes, campaign roles and isolated maps/events/membership, private profiles, CAS concurrent markers/chat, board walk/interior/shop, server collision/travel, logout/relogin persistence beyond gate expiry, account session expiry, legacy database untouched');
 }finally{Date.now=nativeNow;db.close()}

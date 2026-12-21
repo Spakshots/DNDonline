@@ -24,8 +24,9 @@ const rollInt=n=>{const range=0x100000000,ceil=range-range%n,r=new Uint32Array(1
 function appendEvent(s,event,data,target=null){s.events.push({seq:++s.seq,event,data,target});if(s.events.length>160)s.events.splice(0,s.events.length-160)}
 function spawn(b,unique=false){return Array.from({length:30},(_,i)=>({x:.1+(i%6)*.14,y:.86-Math.floor(i/6)*.15})).find(p=>!obstacle(b,p.x,p.y)&&(!unique||!b.objects.some(o=>o.type==='npc'&&Math.hypot(o.x-p.x,o.y-p.y)<.1)))||{x:.5,y:.95}}
 function visibleBoard(b,dm){const allowed=dm||b.active;return {active:b.active,grid:b.grid,revision:b.revision,objects:allowed?b.objects.filter(o=>dm||!o.hidden):[],turns:allowed?b.turns.filter(t=>dm||(!t.hidden&&!b.objects.find(o=>o.id===t.id)?.hidden)):[],...(dm?{notes:b.notes}:{})}}
+const boardFor=(b,session)=>({...visibleBoard(b,!!session.dm),dm:!!session.dm,campaign:{name:session.campaign_name,role:session.dm?'host':'player',...(session.dm?{code:session.campaign_code}:{})}});
 export function snapshot(s,session,live,since,version){const id=session.client_id,dm=!!session.dm,b=s.board,allowed=dm||b.active;
- return {id,dm,version,seq:s.seq,players:Object.values(s.players).filter(p=>live.has(p.id)&&p.id!==id).map(publicPlayer),profile:privateProfile(s.players[id]),board:visibleBoard(b,dm),map:allowed&&b.mapId?'/api/map/'+b.mapId:null,explorers:allowed?Object.values(b.explorers).filter(e=>live.has(e.id)&&(!e.inside||dm||!b.objects.find(o=>o.id===e.inside)?.hidden)).map(publicExplorer):[],events:s.events.filter(e=>e.seq>since&&(!e.target||e.target===id)).map(({target,...e})=>e)}
+ return {id,dm,version,seq:s.seq,players:Object.values(s.players).filter(p=>live.has(p.id)&&p.id!==id).map(publicPlayer),profile:privateProfile(s.players[id]),board:boardFor(b,session),map:allowed&&b.mapId?'/api/map/'+b.mapId:null,explorers:allowed?Object.values(b.explorers).filter(e=>live.has(e.id)&&(!e.inside||dm||!b.objects.find(o=>o.id===e.inside)?.hidden)).map(publicExplorer):[],events:s.events.filter(e=>e.seq>since&&(!e.target||e.target===id)).map(({target,...e})=>e)}
 }
 const no=(error,extra={})=>({changed:false,ack:{error,...extra}}),yes=(ack={ok:true})=>({changed:true,ack});
 function stairExit(b,e,now){const o=b.objects.find(o=>o.id===e.inside);
@@ -58,13 +59,13 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
  if(event==='join'){
   if(p)return {changed:false,ack:{id,players:roster(s,id,live)}};
   const count=Object.keys(s.players).filter(k=>live.has(k)).length;if(count>=30)return no('Realm is full');
-  // Expired sessions cannot re-enter; reclaim stale records before the state becomes too large.
-  for(const old of Object.values(s.players))if(!live.has(old.id)&&now-(old._updatedAt||0)>86400000){delete s.players[old.id];delete s.receipts[old.id];delete b.explorers[old.id]}
-  if(Object.keys(s.players).length>=100)return no('Realm storage full; ask the host to reset inactive characters');
+  // Account identities are durable. Never remove characters, inventory, or progress when a
+  // browser session expires; campaign membership imposes the independent 30-account cap.
+  if(Object.keys(s.players).length>=30)return no('Campaign character limit reached');
   const race=Number(d?.race),character={...newCharacter(d?.className,d?.abilities),id,name:text(d?.name,12)||'Player',...SPAWN,facing:'down',moving:false,race:Number.isInteger(race)&&RACES[race]?race:0,_moveAt:now,_updatedAt:now};
   s.players[id]=character;return yes({id,players:roster(s,id,live)});
  }
- if(event==='board-open')return {changed:false,ack:visibleBoard(b,dm)};
+ if(event==='board-open')return {changed:false,ack:boardFor(b,session)};
  if(event==='board-update'){
   if(!dm)return no('Dungeon Master permission required');
   const a=d?.action;

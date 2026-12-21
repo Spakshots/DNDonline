@@ -10,7 +10,7 @@ import worker from '../dist/server/index.js';
 const db=new DatabaseSync(':memory:');
 db.exec(await readFile(new URL('../drizzle/0000_hosted_dnd.sql',import.meta.url),'utf8'));
 db.prepare('INSERT INTO dnd_state(id,version,payload) VALUES(1,7,?)').run(JSON.stringify({legacy:'untouched'}));
-db.exec(await readFile(new URL('../drizzle/0001_accounts_campaigns.sql',import.meta.url),'utf8'));db.exec(await readFile(new URL('../drizzle/0002_dm_development_requests.sql',import.meta.url),'utf8'));db.exec(await readFile(new URL('../drizzle/0003_dm_request_text.sql',import.meta.url),'utf8'));db.exec(await readFile(new URL('../drizzle/0004_saved_realms.sql',import.meta.url),'utf8'));
+db.exec(await readFile(new URL('../drizzle/0001_accounts_campaigns.sql',import.meta.url),'utf8'));db.exec(await readFile(new URL('../drizzle/0002_dm_development_requests.sql',import.meta.url),'utf8'));db.exec(await readFile(new URL('../drizzle/0003_dm_request_text.sql',import.meta.url),'utf8'));db.exec(await readFile(new URL('../drizzle/0004_saved_realms.sql',import.meta.url),'utf8'));db.exec(await readFile(new URL('../drizzle/0005_multi_host_realms.sql',import.meta.url),'utf8'));
 class LocalStatement {
  constructor(sql,params=[]){this.sql=sql;this.params=params}
  bind(...params){return new LocalStatement(this.sql,params)}
@@ -48,7 +48,7 @@ try{
  const hashes=db.prepare('SELECT username,password_salt,password_hash,password_rounds FROM dnd_accounts ORDER BY username').all();assert.equal(hashes.length,2);assert.notEqual(hashes[0].password_salt,hashes[1].password_salt);assert.notEqual(hashes[0].password_hash,hashes[1].password_hash);assert(hashes.every(h=>h.password_hash.length===64&&h.password_hash!=='Fixture-Pass-1234'&&h.password_rounds===100000));
  const setup=await req('/campaign/setup',{cookie:a});assert.equal(setup.status,200);assert.match(await setup.text(),/Starting level/);assert.equal((await form('/campaign/host',a,{name:'Invalid',startLevel:'9',maxLevel:'5'},'203.0.113.1')).status,400);
  const hosted=await form('/campaign/host',a,{name:'Seaside Quest'},'203.0.113.1');assert.equal(hosted.status,303);assert.equal(hosted.headers.get('location'),'/campaign');
- const hpage=await req('/campaign',{cookie:a});const hostHTML=await hpage.text();assert.match(hostHTML,/Dungeon Master/);assert.match(hostHTML,/Copy join code/);assert.equal((await req('/invite-copy.js',{cookie:a})).status,200);const code=/aria-label="Campaign join code">([A-Z2-9]{8})/.exec(hostHTML)[1];
+ const hpage=await req('/campaign',{cookie:a});const hostHTML=await hpage.text();assert.match(hostHTML,/Dungeon Master/);assert.match(hostHTML,/Invite/);assert.match(hostHTML,/invite-details" hidden/);assert.equal((await req('/invite-copy.js',{cookie:a})).status,200);const cid0=db.prepare('SELECT id FROM dnd_campaigns').get().id;const code=(await (await req('/campaign/invite?realm='+cid0,{cookie:a})).json()).code;assert(!hostHTML.includes(code));assert.equal((await req('/campaign/invite?realm='+cid0,{cookie:b})).status,404);
  assert.equal((await form('/campaign/join',b,{code:'AAAAAAAA'},'203.0.113.2')).status,404);
  assert.equal((await form('/campaign/join',b,{code},'203.0.113.2')).status,303);
  const playerHTML=await (await req('/campaign',{cookie:b})).text();assert(!playerHTML.includes(code));assert(!playerHTML.includes('id="copy-join-code"'));assert.equal((await req('/invite-copy.js',{cookie:b})).status,404);assert.match(playerHTML,/adventurer/);
@@ -126,7 +126,7 @@ try{
  const second=await (await realmReq('/api/poll',ca)).json();assert.equal(second.profile,null);assert.equal(second.board.dm,false);assert.equal(second.realmId,ca);
  assert.equal((await form('/campaign/select',c,{realm:cc},'203.0.113.3')).headers.get('location'),'/play');
  assert.equal((await poll(c)).profile.level,6);assert((await poll(c)).profile.visited.includes('emberhaven'));
- assert.equal((await form('/campaign/host',c,{name:'No duplicate host'},'203.0.113.3')).status,409);
+ assert.equal((await form('/campaign/host',c,{name:'Second hosted realm'},'203.0.113.3')).status,303);const ownRealms=db.prepare('SELECT id,join_code FROM dnd_campaigns WHERE host_account_id=?').all(C.ack.id);assert.equal(ownRealms.length,2);assert.notEqual(ownRealms[0].join_code,ownRealms[1].join_code);assert.equal((await form('/campaign/select',c,{realm:cc},'203.0.113.3')).headers.get('location'),'/play');assert.equal((await poll(c)).profile.level,6);
  const whisper=await event(a,'whisper-send',{playerId:bid,message:'Secret test note'});assert(whisper.ack.entry);
  assert((await poll(b)).events.some(e=>e.event==='whisper-message'&&e.data.message==='Secret test note'));assert(!(await poll(c)).events.some(e=>e.event==='whisper-message'));
  assert((await event(b,'whisper-history',{playerId:aid})).ack.error);assert((await event(b,'whisper-history',{})).ack.history[0].message==='Secret test note');
@@ -348,7 +348,7 @@ assert(late.ack.id);assert.equal(late.snapshot.board.campaign.role,'player');ass
  assert((await event(hostAgain,'dm-ability',{id:late.ack.id,action:'remove',abilityId:granted.id})).ack.message);
  assert(!(await poll(d)).profile.customAbilities.some(x=>x.id===granted.id));
  assert.equal((await poll(hostAgain)).board.campaign.code,code);assert.equal((await poll(hostAgain)).profile.zone,'trail:0');assert((await poll(hostAgain)).board.objects.some(o=>o.id==='marker_a'));
- const inviteAgain=await (await req('/campaign',{cookie:hostAgain})).text();assert(inviteAgain.includes(code));assert(inviteAgain.includes('Copy join code'));
+ const inviteAgain=await (await req('/campaign',{cookie:hostAgain})).text();assert(!inviteAgain.includes(code));assert(inviteAgain.includes('Copy join code'));assert.equal((await (await req('/campaign/invite?realm='+ca,{cookie:hostAgain})).json()).code,code);
  // A personal sign-in on the new hostname creates a fresh cookie but retains membership.
  const brand='https://dnd.sankrillion.com';
  const brandSignIn=await worker.fetch(new Request(brand+'/account/login',{method:'POST',headers:{origin:brand,'cf-connecting-ip':'203.0.113.5','content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({username:'belaacct',password:'Fixture-Pass-1234'}).toString()}),env);

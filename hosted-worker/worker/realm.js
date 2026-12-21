@@ -3,6 +3,7 @@ import {SPAWN,canStand,findInteraction,zoneInfo} from '../shared/map.js';
 import {RACES} from '../shared/races.js';
 import {newCharacter,travel,explore,useItem,service,levelUp,selectSubclass,d20,SERVICES} from '../shared/rules.js';
 import {claimLoot,talkToNpc} from '../shared/population.js';
+import {tokenRoster,preserveTokenFields,assignToken,setTokenStats,moveToken} from '../shared/tabletop-tokens.js';
 import {normalizeTurns,reconcileInitiative,changeTurn,visibleInitiative} from '../shared/initiative.js';
 import {boardNpcPosition} from '../shared/board-npc.js';
 
@@ -25,9 +26,9 @@ const rollInt=n=>{const range=0x100000000,ceil=range-range%n,r=new Uint32Array(1
 function appendEvent(s,event,data,target=null){s.events.push({seq:++s.seq,event,data,target});if(s.events.length>160)s.events.splice(0,s.events.length-160)}
 function spawn(b,unique=false){return Array.from({length:30},(_,i)=>({x:.1+(i%6)*.14,y:.86-Math.floor(i/6)*.15})).find(p=>!obstacle(b,p.x,p.y)&&(!unique||!b.objects.some(o=>o.type==='npc'&&Math.hypot(o.x-p.x,o.y-p.y)<.1)))||{x:.5,y:.95}}
 function visibleBoard(b,dm){const allowed=dm||b.active;return {active:b.active,grid:b.grid,revision:b.revision,objects:allowed?b.objects.filter(o=>dm||!o.hidden):[],...visibleInitiative(b,dm,allowed),...(dm?{notes:b.notes}:{})}}
-const boardFor=(b,session)=>({...visibleBoard(b,!!session.dm),dm:!!session.dm,campaign:{name:session.campaign_name,role:session.dm?'host':'player',...(session.dm?{code:session.campaign_code}:{})}});
+const boardFor=(b,session,players={})=>({...visibleBoard(b,!!session.dm),dm:!!session.dm,...(session.dm?{roster:tokenRoster(Object.values(players))}:{}),campaign:{name:session.campaign_name,role:session.dm?'host':'player',...(session.dm?{code:session.campaign_code}:{})}});
 export function snapshot(s,session,live,since,version){const id=session.client_id,dm=!!session.dm,b=s.board,allowed=dm||b.active;
- return {id,dm,version,seq:s.seq,players:Object.values(s.players).filter(p=>live.has(p.id)&&p.id!==id).map(publicPlayer),profile:privateProfile(s.players[id]),board:boardFor(b,session),map:allowed&&b.mapId?'/api/map/'+b.mapId:null,explorers:allowed?Object.values(b.explorers).filter(e=>live.has(e.id)&&(!e.inside||dm||!b.objects.find(o=>o.id===e.inside)?.hidden)).map(publicExplorer):[],events:s.events.filter(e=>e.seq>since&&(!e.target||e.target===id)).map(({target,...e})=>e)}
+ return {id,dm,version,seq:s.seq,players:Object.values(s.players).filter(p=>live.has(p.id)&&p.id!==id).map(publicPlayer),profile:privateProfile(s.players[id]),board:boardFor(b,session,s.players),map:allowed&&b.mapId?'/api/map/'+b.mapId:null,explorers:allowed?Object.values(b.explorers).filter(e=>live.has(e.id)&&(!e.inside||dm||!b.objects.find(o=>o.id===e.inside)?.hidden)).map(publicExplorer):[],events:s.events.filter(e=>e.seq>since&&(!e.target||e.target===id)).map(({target,...e})=>e)}
 }
 const no=(error,extra={})=>({changed:false,ack:{error,...extra}}),yes=(ack={ok:true})=>({changed:true,ack});
 function stairExit(b,e,now){const o=b.objects.find(o=>o.id===e.inside);
@@ -66,7 +67,7 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
   const race=Number(d?.race),character={...newCharacter(d?.className,d?.abilities),id,name:text(d?.name,12)||'Player',...SPAWN,facing:'down',moving:false,race:Number.isInteger(race)&&RACES[race]?race:0,_moveAt:now,_updatedAt:now};
   s.players[id]=character;return yes({id,players:roster(s,id,live)});
  }
- if(event==='board-open')return {changed:false,ack:boardFor(b,session)};
+ if(event==='board-open')return {changed:false,ack:boardFor(b,session,s.players)};
  if(event==='board-update'){
   if(!dm)return no('Dungeon Master permission required');
   const a=d?.action;
@@ -83,9 +84,11 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
   }
   else if(a==='clear'){b.objects=[];b.turns=[]}
   else if(a==='delete'){b.objects=b.objects.filter(o=>o.id!==d.id);b.turns=b.turns.filter(o=>o.id!==d.id)}
-  else if(a==='upsert'){const o=boardObject(d.object);if(!o)return no('Invalid object');const at=b.objects.findIndex(x=>x.id===o.id);if(at<0){if(b.objects.length>=300)return no('Map is full');b.objects.push(o)}else b.objects[at]=o;b.turns=b.turns.map(t=>t.id===o.id?{...t,hidden:o.hidden}:t)}
+  else if(a==='upsert'){const o=boardObject(d.object);if(!o)return no('Invalid object');const at=b.objects.findIndex(x=>x.id===o.id);if(at<0){if(b.objects.length>=300)return no('Map is full');b.objects.push(o)}else b.objects[at]=preserveTokenFields(o,b.objects[at]);b.turns=b.turns.map(t=>t.id===o.id?{...t,hidden:o.hidden}:t)}
   else if(a==='turns'&&Array.isArray(d.turns)&&d.turns.length<=100){b.turns=normalizeTurns(d.turns,b.objects)}
-  else if(a==='turn-step'&&['next','previous','reset'].includes(d.step)){if(!changeTurn(b,d.step))return no('No turn in that direction')}
+  else if(a==='assign-token'){const error=assignToken(b.objects.find(o=>o.id===d.id),has(s.players,d.ownerId)?s.players[d.ownerId]:null,d.ownerId,b.objects);if(error)return no(error)}
+  else if(a==='token-stats'){const error=setTokenStats(b.objects.find(o=>o.id===d.id),d);if(error)return no(error)}
+  else if(a==='turn-step'&&['next','previous','reset'].includes(d.step)){if(!changeTurn(b,d.step))return no('No turn in that direction');if(d.step==='reset')for(const o of b.objects){delete o.moveRound;delete o.moveSpent}}
   else return no('Invalid board action');
   reconcileInitiative(b);b.revision++;purgeBoardDoors(b);return yes();
  }
@@ -97,6 +100,7 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
   appendEvent(s,event,r,r.private?id:null);return yes();
  }
  if(!p)return no('Join the realm first');
+ if(event==='board-token-move'){const error=moveToken(b,b.objects.find(o=>o.id===d?.id),id,d);if(error)return no(error);b.revision++;return yes()}
  if(event.startsWith('board-')){
   const e=b.explorers[id];
   if(event==='board-enter'){if(!b.active)return no('The DM has not opened a map.');if(e)return {changed:false,ack:{ok:true}};b.explorers[id]={id,name:p.name,race:p.race,...spawn(b),inside:null,moving:false,facing:'down',at:now};return yes()}

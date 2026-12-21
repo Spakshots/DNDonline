@@ -17,7 +17,7 @@ app.use('/vendor', express.static(dir('../node_modules/phaser/dist')));
 const http = createServer(app);
 const io = new Server(http,{maxHttpBufferSize:2200000});
 const players = new Map();
-attachTabletop(io,{getPlayer:id=>players.get(id)});
+attachTabletop(io,{getPlayer:id=>players.get(id),getPlayers:()=>[...players.values()]});
 const FACING = ['up', 'down', 'left', 'right'];
 const publicPlayer=p=>({id:p.id,name:p.name,race:p.race,x:p.x,y:p.y,zone:p.zone,facing:p.facing,moving:p.moving,level:p.level});
 const profilePlayer=p=>{const {visited,studied,quests,travelDistance,lastRest,...pub}=p;return pub};

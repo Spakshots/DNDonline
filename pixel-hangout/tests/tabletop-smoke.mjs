@@ -29,6 +29,22 @@ try{
  assert((await turn({action:'turn-step',step:'next'})).ok);assert.equal((await req(player,'board-open',{})).round,2);
  assert((await turn({action:'turn-step',step:'previous'})).ok);assert.equal((await req(player,'board-open',{})).round,1);
  assert((await turn({action:'turn-step',step:'reset'})).ok);assert.equal((await req(player,'board-open',{})).round,0);
+ assert((await req(dm,'board-open',{})).roster.some(p=>p.id===player.id));
+ assert(!(await req(player,'board-open',{})).roster);
+ assert((await turn({action:'assign-token',id:'visible_one',ownerId:player.id})).ok);
+ assert((await turn({action:'assign-token',id:'visible_two',ownerId:player.id})).error);
+ assert((await turn({action:'token-stats',id:'visible_one',hp:8,maxHp:12,ac:15,condition:'None'})).ok);
+ assert((await req(player,'board-update',{action:'token-stats',id:'visible_one',hp:999,maxHp:999,ac:40,condition:'None'})).error);
+ assert((await turn({action:'token-stats',id:'visible_one',hp:28,maxHp:12,ac:15,condition:'None'})).error);
+ assert((await req(player,'board-token-move',{id:'visible_two',x:.6,y:.6})).error);
+ assert((await turn({action:'turn-step',step:'next'})).ok);
+ assert((await req(player,'board-token-move',{id:'visible_one',x:.625,y:.5})).ok);
+ assert((await req(player,'board-token-move',{id:'visible_one',x:.8,y:.5})).error);
+ assert((await turn({action:'turn-step',step:'next'})).ok);
+ assert((await req(player,'board-token-move',{id:'visible_one',x:.65,y:.5})).error);
+ const token=(await req(player,'board-open',{})).objects.find(o=>o.id==='visible_one');assert.equal(token.hp,8);assert.equal(token.ownerId,player.id);assert.equal(token.x,.625);
+ assert((await turn({action:'turn-step',step:'reset'})).ok);
+
 
  assert((await req(player,'board-enter',{})).ok);
  assert((await req(player,'board-door',{id:publicBoard.objects.find(o=>o.type==='building').id})).error);

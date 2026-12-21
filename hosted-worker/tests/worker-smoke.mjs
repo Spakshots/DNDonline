@@ -98,6 +98,21 @@ try{
  for(const [active,round] of [['turn_a',1],[null,1],['turn_b',1],['turn_a',2]]){assert((await event(a,'board-update',{action:'turn-step',step:'next'})).ack.ok);const board=(await poll(b)).board;assert.equal(board.activeTurn,active);assert.equal(board.round,round);assert(!JSON.stringify(board).includes('turn_secret'))}
  assert((await event(a,'board-update',{action:'turn-step',step:'previous'})).ack.ok);assert.equal((await poll(b)).board.round,1);
  assert((await event(a,'board-update',{action:'turn-step',step:'reset'})).ack.ok);assert.equal((await poll(b)).board.round,0);
+ assert((await poll(a)).board.roster.some(p=>p.id===bid));assert.equal((await poll(b)).board.roster,undefined);
+ assert((await event(a,'board-update',{action:'assign-token',id:'turn_a',ownerId:bid})).ack.ok);
+ assert((await event(a,'board-update',{action:'assign-token',id:'turn_b',ownerId:bid})).ack.error);
+ assert((await event(a,'board-update',{action:'assign-token',id:'turn_b',ownerId:C.ack.id})).ack.error);
+ assert((await event(a,'board-update',{action:'token-stats',id:'turn_a',hp:8,maxHp:12,ac:15,condition:'None'})).ack.ok);
+ assert((await event(b,'board-update',{action:'token-stats',id:'turn_a',hp:999,maxHp:999,ac:40,condition:'None'})).ack.error);
+ assert((await event(b,'board-token-move',{id:'turn_b',x:.6,y:.6})).ack.error);
+ assert((await event(a,'board-update',{action:'turn-step',step:'next'})).ack.ok);
+ assert((await event(b,'board-token-move',{id:'turn_a',x:.625,y:.5})).ack.ok);
+ assert((await event(b,'board-token-move',{id:'turn_a',x:.8,y:.5})).ack.error);
+ assert((await event(a,'board-update',{action:'turn-step',step:'next'})).ack.ok);
+ assert((await event(b,'board-token-move',{id:'turn_a',x:.65,y:.5})).ack.error);
+ const owned=(await poll(b)).board.objects.find(o=>o.id==='turn_a');assert.equal(owned.hp,8);assert.equal(owned.ownerId,bid);assert.equal(owned.x,.625);
+ assert((await event(a,'board-update',{action:'turn-step',step:'reset'})).ack.ok);
+
 
  const opened=await poll(b);assert(opened.board.objects.some(o=>o.id==='marker_a'));assert(opened.board.objects.some(o=>o.id==='marker_b'));assert(!opened.board.objects.some(o=>o.id===privateId));assert.equal(opened.board.notes,undefined);assert.equal(opened.map,url);assert.equal((await req(url,{cookie:b})).status,200);
  const rollid='same-roll-request-0001';const roll=await event(a,'board-roll',{sides:20,count:3,modifier:1,private:true},rollid);

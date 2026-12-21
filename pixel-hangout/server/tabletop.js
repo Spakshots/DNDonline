@@ -1,5 +1,6 @@
 // Shared virtual tabletop. All privileged actions require authenticated server-side role.
 import {createHash,randomBytes,randomInt,timingSafeEqual} from 'node:crypto';
+import {tokenRoster,preserveTokenFields,assignToken,setTokenStats,moveToken} from '../shared/tabletop-tokens.js';
 import {normalizeTurns,reconcileInitiative,changeTurn,visibleInitiative} from '../shared/initiative.js';
 import {boardNpcPosition} from '../shared/board-npc.js';
 import {SERVICES,service} from '../shared/rules.js';
@@ -9,7 +10,7 @@ const bounded=(v,lo,hi)=>Number.isFinite(v)&&v>=lo&&v<=hi;
 const point=v=>v&&bounded(v.x,0,1)&&bounded(v.y,0,1);
 const short=(v,n=80)=>typeof v==='string'?v.trim().slice(0,n):'';
 const types=new Set(['token','marker','text','rect','line','fog','building','npc','wall']);
-export function attachTabletop(io,{getPlayer=()=>null}={}){
+export function attachTabletop(io,{getPlayer=()=>null,getPlayers=()=>[]}={}){
  const secret=process.env.DM_PASSWORD||randomBytes(12).toString('hex');
  if(!process.env.DM_PASSWORD)console.log('Dungeon Master password (server terminal only): '+secret);
  const expected=hash(secret),attempts=new Map(),objects=new Map();let globalAttempts=[];
@@ -23,7 +24,7 @@ export function attachTabletop(io,{getPlayer=()=>null}={}){
  function spawn(){for(let i=0;i<30;i++){const x=.1+(i%6)*.14,y=.86-Math.floor(i/6)*.15;if(!occupied(x,y))return{x,y}}return{x:.5,y:.9}}
  const initiative=()=>({turns,objects:[...objects.values()],activeTurn,round});
  function syncInitiative(b=initiative()){reconcileInitiative(b);({turns,activeTurn,round}=b)}
- function snapshot(dm){return {active,grid,revision,objects:[...objects.values()].filter(o=>dm||!o.hidden),...visibleInitiative(initiative(),dm),...(dm?{notes}:{})}}
+ function snapshot(dm){return {active,grid,revision,objects:[...objects.values()].filter(o=>dm||!o.hidden),...visibleInitiative(initiative(),dm),...(dm?{notes,roster:tokenRoster(getPlayers())}:{})}}
  function sync(){revision++;for(const s of io.sockets.sockets.values())s.emit('board-state',snapshot(!!s.data.dm))}
  function mapSync(){io.emit('board-map',image)}
  function requireDM(s,ack){if(!s.data.dm){ack?.({error:'Dungeon Master permission required'});return false}return true}
@@ -66,12 +67,15 @@ export function attachTabletop(io,{getPlayer=()=>null}={}){
     const id=typeof o.id==='string'&&/^[a-zA-Z0-9_-]{1,70}$/.test(o.id)?o.id:randomBytes(9).toString('hex');
     const item={id,type:o.type,x:o.x,y:o.y,label:short(o.label,120),color:colors.has(o.color)?o.color:'gold',hidden:!!o.hidden,size:bounded(o.size,.015,.2)?o.size:.05};
     if(['rect','line','fog','building','wall'].includes(o.type)){if(!bounded(o.x2,0,1)||!bounded(o.y2,0,1))return ack({error:'Invalid endpoints'});item.x2=o.x2;item.y2=o.y2}
-    objects.set(id,item);
+    objects.set(id,preserveTokenFields(item,objects.get(id)));
    }else if(d?.action==='turns'&&Array.isArray(d.turns)&&d.turns.length<=100){turns=normalizeTurns(d.turns,[...objects.values()])}
-   else if(d?.action==='turn-step'&&['next','previous','reset'].includes(d.step)){const b=initiative();if(!changeTurn(b,d.step))return ack({error:'No turn in that direction'});syncInitiative(b)}
+   else if(d?.action==='assign-token'){const error=assignToken(objects.get(d.id),getPlayer(d.ownerId),d.ownerId,[...objects.values()]);if(error)return ack({error})}
+   else if(d?.action==='token-stats'){const error=setTokenStats(objects.get(d.id),d);if(error)return ack({error})}
+   else if(d?.action==='turn-step'&&['next','previous','reset'].includes(d.step)){const b=initiative();if(!changeTurn(b,d.step))return ack({error:'No turn in that direction'});syncInitiative(b);if(d.step==='reset')for(const o of objects.values()){delete o.moveRound;delete o.moveSpent}}
    else return ack({error:'Invalid board action'});
    syncInitiative();sync();ack({ok:true});
   });
+  s.on('board-token-move',(d,ack)=>{if(typeof ack!=='function')return;const p=getPlayer(s.id);if(!p)return ack({error:'Join the realm first'});const error=moveToken({active,grid,round,activeTurn},objects.get(d?.id),p.id,d);if(error)return ack({error});sync();ack({ok:true})});
   s.on('board-enter',(_,ack)=>{
    if(typeof ack!=='function')return;const p=getPlayer(s.id);
    if(!active||!p)return ack({error:'Join the realm and wait for the DM to open a map.'});

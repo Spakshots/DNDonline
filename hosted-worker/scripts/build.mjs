@@ -4,7 +4,7 @@ import {readFile,readdir,mkdir,writeFile,rm,cp} from 'node:fs/promises';
 import {resolve,dirname,extname,relative} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
-const modules=['shared/map.js','shared/races.js','shared/rules.js','shared/population.js','shared/board-npc.js','shared/initiative.js','worker/realm.js'];
+const modules=['shared/map.js','shared/races.js','shared/rules.js','shared/population.js','shared/board-npc.js','shared/initiative.js','shared/tabletop-tokens.js','worker/realm.js'];
 const alias=path=>path.split('/').at(-1).replace(/\.js$/,'');
 function transform(source,filename){return source.replace(/^import\s*\{([^}]+)\}\s*from\s*['"]([^'"]+)['"];?\s*$/gm,(_,names,path)=>'const {'+names.replace(/\s+as\s+/g,':')+'}=__modules['+JSON.stringify(alias(path))+'];').replace(/^export\s+(?=(const|let|var|function|async function|class)\s)/gm,'')}
 let out='// Generated. Edit worker/ or client/, then run npm run build.\nconst __modules=Object.create(null);\n';

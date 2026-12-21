@@ -116,3 +116,5 @@ body[data-light="night"] #game::after{display:none}
 #board-services[hidden]{display:none}
 
 #turn-tracker{display:flex;align-items:center;gap:12px;min-height:38px;padding:5px 9px;border:1px solid #75998366;border-radius:9px;background:#18382f;color:#e9c88e}#turn-tracker[hidden]{display:none}#turn-round{white-space:nowrap;font-size:12px}#turn-list{display:flex;gap:6px;overflow-x:auto;align-items:center}.initiative-chip{white-space:nowrap;padding:5px 9px;border-radius:6px;border:1px solid #75998345;color:#dce9c8}.initiative-chip.current{background:#e0b96f;color:#172f26;border-color:#f9df9d;box-shadow:0 0 10px #e0b96f50;animation:turn-pop .25s ease-out}@keyframes turn-pop{from{transform:scale(.94);opacity:.6}to{transform:scale(1);opacity:1}}@media(prefers-reduced-motion:reduce){.initiative-chip.current{animation:none}}
+
+#token-editor{display:grid;gap:6px;padding:7px;border:1px solid #75998355;border-radius:8px;background:#19372e}#token-editor[hidden]{display:none}#token-editor .board-inline>label{min-width:0;flex:1}#token-editor .board-inline input{min-width:0} #token-editor>label{color:#dfcf9e}

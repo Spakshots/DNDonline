@@ -264,8 +264,10 @@ assert(late.ack.id);assert.equal(late.snapshot.board.campaign.role,'player');ass
  const changed=(await event(hostAgain,'dm-character',{id:late.ack.id,action:'abilities',scores})).ack.character;
  assert.deepEqual(changed.abilities,scores);assert(changed.maxHp>=beforeHP);assert.deepEqual((await poll(d)).profile.abilities,scores);
  assert((await event(d,'roll-check',{kind:'save',ability:'DEX'})).ack.roll);
- const check=(await event(d,'roll-check',{kind:'skill',skill:'Perception'})).ack.roll;assert.equal(check.modifier,5);
+ now+=1100;const check=(await event(d,'roll-check',{kind:'skill',skill:'Perception'})).ack.roll;assert.equal(check.modifier,5);
  assert((await event(d,'roll-check',{kind:'skill',skill:'fake'})).ack.error);
+ const checkEvent=(await poll(hostAgain)).events.filter(e=>e.event==='check-result').at(-1);assert.equal(checkEvent.data.total,check.face+check.modifier);assert.equal(checkEvent.data.name,'Late Scout');assert(!(await poll(c)).events.some(e=>e.event==='check-result'));
+ assert((await event(d,'dm-roll-check',{id:late.ack.id,ability:'CON'})).ack.error);now+=1100;const dmCheck=(await event(hostAgain,'dm-roll-check',{id:late.ack.id,ability:'CON'})).ack.roll;assert(dmCheck);assert.equal((await poll(d)).events.filter(e=>e.event==='check-result').at(-1).data.name,'DM for Late Scout');now+=1100;
 
  // DM-defined abilities are persisted, only their owner and host see definitions.
  const ability={name:'Thunderstep',description:'A thunderous strike',type:'attack',ability:'WIS',count:2,sides:8,flat:1,range:60,damageType:'Thunder',trained:true,addModifier:true};
@@ -301,6 +303,12 @@ assert(late.ack.id);assert.equal(late.snapshot.board.campaign.role,'player');ass
  const brandState=await (await worker.fetch(new Request(brand+'/api/poll',{headers:{cookie:bBrand}}),env)).json();assert.equal(brandState.profile.id,bid);assert.equal(brandState.profile.inventory.ration,4);assert.equal(brandState.board.campaign.role,'player');
 
 
+
+ const environment={time:'night',weather:'rain',intensity:70,light:85,ambient:'rain',volume:40};
+ assert((await event(b2,'dm-environment',environment)).ack.error);
+ assert((await event(hostAgain,'dm-environment',{...environment,light:999})).ack.error);
+ assert.deepEqual((await event(hostAgain,'dm-environment',environment)).ack.environment,environment);
+ assert.deepEqual((await poll(b2)).board.environment,environment);assert.equal((await poll(c)).board.environment.time,'auto');
  // Campaign-wide suspense flag is host-only and accompanies each authoritative roll.
  assert((await event(b2,'dm-suspenseful-dice',{enabled:true})).ack.error);
  assert((await event(hostAgain,'dm-suspenseful-dice',{enabled:true})).ack.enabled);

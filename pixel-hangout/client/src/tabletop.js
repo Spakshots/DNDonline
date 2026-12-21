@@ -170,6 +170,10 @@ export function setupTabletop(socket,getSelf){
  }
  for(const p of people)if((p.inside||null)===(inside||null))character(p,true,t);
  if(!inside){if(!exploring)drawCombatEffects(t);for(const o of state.objects)if(o.type==='fog')draw(o);if(measurement){ctx.strokeStyle='#f3d8a0';ctx.beginPath();ctx.moveTo(measurement.p.x*w,measurement.p.y*h);ctx.lineTo(measurement.q.x*w,measurement.q.y*h);ctx.stroke()}}
+ if(!inside&&!reduceMotion){const weather=document.body.dataset.weather,intensity=Number(document.body.dataset.weatherIntensity||0)/100;if(weather&&weather!=='clear'&&intensity>0){
+ const count=Math.round((weather==='mist'?14:weather==='snow'?45:100)*intensity),speed=weather==='storm'?.18:weather==='rain'?.12:weather==='snow'?.023:.006;
+ for(let i=0;i<count;i++){const x=(i*137+t*speed*.36+Math.sin(t*.001+i)*4+w)%w,y=(i*73+t*speed)%h;ctx.fillStyle=weather==='mist'?'rgba(220,225,207,.06)':weather==='snow'?'rgba(246,245,220,.7)':'rgba(198,219,200,.44)';ctx.fillRect(x,y,weather==='mist'?40:weather==='snow'?3:1.5,weather==='mist'?6:weather==='snow'?3:weather==='storm'?10:6)}
+ }}
  // Pixel fireflies and floating particles on every imported map, including empty terrain.
  for(let i=0;i<38;i++){const x=((i*137+t*.013)%w),y=((i*211+Math.sin(i+t*.001)*18)%h+h)%h;ctx.fillStyle='rgba(255,225,142,'+(.14+.35*(1+Math.sin(t*.002+i))/2)+')';ctx.fillRect(x,y,2,2)}
  if(exploring&&local){const dt=Math.min(45,t-(lastFrame||t));const dx=+(keys.has('d')||keys.has('arrowright'))-+(keys.has('a')||keys.has('arrowleft')),dy=+(keys.has('s')||keys.has('arrowdown'))-+(keys.has('w')||keys.has('arrowup'));if((dx||dy)&&t-lastSend>60){const d=.00014*Math.max(60,t-lastSend>150?60:t-lastSend)/(Math.hypot(dx,dy)||1);socket.emit('board-walk',{x:clamp(local.x+dx*d),y:clamp(local.y+dy*d),facing:dx?dx>0?'right':'left':dy>0?'down':'up'});lastSend=t}$('board-door').hidden=!(inside||nearestDoor());$('board-door').textContent=inside?'Leave building':'Enter building';$('board-talk').hidden=inside?Math.hypot(local.x-.5,local.y-.28)>.18:!state.objects.some(o=>o.type==='npc'&&Math.hypot(local.x-o.x,local.y-o.y)<.12)}

@@ -13,17 +13,22 @@ export function setupWorldDice(socket,getSelf,log){
   socket.timeout(5000).emit('world-dice',{sides:n,private:dm&&$('world-dice-private').checked},(err,r)=>{busy=false;update();if(err||r?.error){$('world-dice-error').textContent=r?.error||'Roll timed out';sound('error')}else hide()})
  };
  socket.on('board-state',state=>{dm=state.dm===true&&(!state.campaign||state.campaign.role==='host');$('world-dice-private-label').hidden=!dm;if(!dm)$('world-dice-private').checked=false});
- function rollToast({titleText,result,description,rollingText='Rolling…',min=1,max=20,suspenseful=false,report=()=>{}}){
-  const card=document.createElement('div');card.className='dice-toast panel'+(suspenseful?' suspenseful':'');
+ function rollToast({titleText,result,description,rollingText='Rolling…',min=1,max=20,suspenseful=false,equation=null,report=()=>{}}){
+  const card=document.createElement('div');card.className='dice-toast panel'+(suspenseful?' suspenseful':'')+(equation?' check-toast':'');
   const title=document.createElement('strong');title.textContent=titleText;const die=document.createElement('div');die.className='dice-visual';const face=document.createElement('span');face.textContent=reduce?result:'?';die.append(face);
-  const caption=document.createElement('small');caption.textContent=rollingText;const sparks=document.createElement('span');sparks.className='dice-sparks';sparks.textContent='✦  ✧  ✦';card.append(title,die,caption);if(suspenseful)card.append(sparks);toasts.prepend(card);while(toasts.children.length>4)toasts.lastChild.remove();
+  const caption=document.createElement('small');caption.textContent=rollingText;const sparks=document.createElement('span');sparks.className='dice-sparks';sparks.textContent='✦  ✧  ✦';if(equation){const line=document.createElement('div');line.className='check-die-line';const calc=document.createElement('span');calc.className='check-equation';calc.textContent=(equation.modifier>=0?'+ ':'− ')+Math.abs(equation.modifier)+' = '+equation.total;line.append(die,calc);card.append(title,line,caption)}else card.append(title,die,caption);if(suspenseful&&!equation)card.append(sparks);toasts.prepend(card);while(toasts.children.length>4)toasts.lastChild.remove();
   const duration=suspenseful?2500:720,start=performance.now();let ended=false;
-  function reveal(){if(ended)return;ended=true;face.textContent=result;die.classList.remove('rolling','slow');caption.textContent=description;if(suspenseful){card.classList.add('revealed');die.classList.add('landing')}report();sound(suspenseful?'dice-grand-land':'dice-land');setTimeout(()=>{card.classList.add('dice-out');setTimeout(()=>card.remove(),220)},suspenseful?3500:3200)}
+  function reveal(){if(ended)return;ended=true;face.textContent=result;die.classList.remove('rolling','slow');caption.textContent=description;if(equation){card.classList.add('check-revealed');card.setAttribute('aria-label',titleText+': '+result+(equation.modifier<0?' minus ':' plus ')+Math.abs(equation.modifier)+' equals '+equation.total)}if(suspenseful){card.classList.add('revealed');die.classList.add('landing')}report();sound(suspenseful?'dice-grand-land':'dice-land');setTimeout(()=>{card.classList.add('dice-out');setTimeout(()=>card.remove(),220)},suspenseful?3500:3200)}
   if(reduce){reveal();return}
   die.classList.add('rolling');sound(suspenseful?'dice-suspense':'dice-roll');
   function flicker(){if(ended)return;const progress=Math.min(1,(performance.now()-start)/duration);if(progress>=1){reveal();return}face.textContent=String(min+Math.floor(Math.random()*(max-min+1)));if(suspenseful&&progress>.66)die.classList.add('slow');setTimeout(flicker,suspenseful?Math.min(duration*(1-progress),55+330*progress*progress*progress):75)}
   flicker();setTimeout(reveal,duration);
  }
+ socket.on('check-result',r=>{
+  if(!r||!Number.isInteger(r.face)||r.face<1||r.face>20||!Number.isInteger(r.modifier)||r.total!==r.face+r.modifier)return;
+  const name=String(r.name||'Adventurer').slice(0,96),label=String(r.label||'Check').slice(0,70),calc=r.face+(r.modifier<0?' − ':' + ')+Math.abs(r.modifier)+' = '+r.total;
+  rollToast({titleText:name+' · '+label,result:r.face,description:'Check result',min:1,max:20,suspenseful:r.suspenseful===true,equation:{modifier:r.modifier,total:r.total},report:()=>log(name+' · '+label+': '+calc,true)})
+ });
  socket.on('world-dice-result',r=>{
   if(!r||!Number.isInteger(r.sides)||r.sides<2||r.sides>1000||!Number.isInteger(r.result)||r.result<1||r.result>r.sides)return;
   const name=String(r.name||'Adventurer').slice(0,80);rollToast({titleText:(r.private?'Private · ':'')+name+' · d'+r.sides,result:r.result,description:'Rolled '+r.result,min:1,max:r.sides,suspenseful:r.suspenseful===true,report:()=>log((r.private?'Private · ':'')+name+' rolled '+r.result+' on d'+r.sides,true)});

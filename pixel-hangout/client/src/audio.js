@@ -1,6 +1,6 @@
-let context, muted = localStorage.getItem('pixel-sound') === 'off';
+let context,ambientNode=null,ambientGain=null,ambientKind='off',ambientVol=0, muted = localStorage.getItem('pixel-sound') === 'off';
 export function isMuted(){return muted}
-export function toggleMuted(){muted=!muted;localStorage.setItem('pixel-sound',muted?'off':'on');return muted}
+export function toggleMuted(){muted=!muted;if(ambientGain&&context)ambientGain.gain.setTargetAtTime(muted?0:ambientVol,context.currentTime,.12);localStorage.setItem('pixel-sound',muted?'off':'on');return muted}
 export function sound(kind='click'){
   if(muted)return;
   try {
@@ -16,6 +16,20 @@ export function sound(kind='click'){
     const notes={'dice-suspense':[[150,.10,0,.025],[190,.10,.13,.025],[214,.10,.26,.027],[242,.12,.42,.028],[270,.13,.60,.03],[303,.14,.82,.034],[340,.16,1.08,.036],[394,.19,1.39,.039],[440,.23,1.81,.043]],'dice-grand-land':[[92,.44,0,.063],[185,.26,0,.044],[392,.31,.04,.037],[523,.42,.09,.036],[784,.43,.16,.032]],'dice-roll':[[145,.08,0,.018],[192,.08,.11,.02],[162,.08,.22,.018],[236,.08,.35,.019]],'dice-land':[[240,.06,0,.035],[523,.18,.045,.028]],'loot-rare':[[392,.17,0,.035],[587,.22,.09,.035],[784,.34,.18,.045]],'loot-epic':[[440,.18,0,.036],[659,.21,.09,.04],[880,.26,.18,.045],[1109,.4,.28,.035]],'loot-mythic':[[330,.30,0,.032],[523,.20,.09,.036],[659,.2,.18,.038],[784,.3,.27,.04],[1047,.48,.38,.04],[1568,.52,.48,.022]],discover:[[523.25,.38,0,.035],[659.25,.36,.09,.031],[783.99,.4,.19,.03],[1046.5,.6,.31,.027],[1318.51,.54,.40,.016]],impact:[[130,.13,0,.045],[240,.08,.015,.025]],critical:[[155,.15,0,.045],[523,.10,.045,.028],[784,.18,.10,.03]],miss:[[260,.1,0,.024],[195,.12,.045,.018]],dash:[[360,.07,0,.027],[520,.10,.035,.024]],dodge:[[480,.10,0,.024],[660,.13,.06,.023]],click:[[420,.07,0,.035],[630,.06,.015,.021]],choose:[[540,.08,0,.024]],join:[[392,.17,0,.035],[523,.19,.08,.035],[659,.26,.16,.038]],spell:[[349,.16,0,.028],[698,.18,.06,.024]],chat:[[780,.1,0,.021],[980,.08,.04,.012]],jump:[[210,.07,0,.023],[320,.1,.025,.017]],travel:[[330,.17,0,.03],[495,.18,.07,.03],[660,.21,.14,.025]],error:[[210,.13,0,.035],[150,.18,.08,.026]]}[kind]||[];
     for(const [f,d,offset,volume] of notes){const o=context.createOscillator(),g=context.createGain();o.type='sine';o.frequency.setValueAtTime(f,t+offset);o.frequency.exponentialRampToValueAtTime(f*.87,t+offset+d);g.gain.setValueAtTime(.0001,t+offset);g.gain.exponentialRampToValueAtTime(volume,t+offset+.009);g.gain.exponentialRampToValueAtTime(.0001,t+offset+d);o.connect(g);g.connect(context.destination);o.start(t+offset);o.stop(t+offset+d+.01)}
   }catch{}
+}
+// Procedurally generated quiet loop. All users hear the host-selected ambience
+// after a local audio gesture, and retain their own mute control.
+export function ambientSound(kind='off',volume=35){
+ const specs={rain:[1600,.055],wind:[380,.036],ocean:[540,.045],forest:[940,.020]},spec=specs[kind];ambientVol=spec?spec[1]*Math.max(0,Math.min(100,volume))/100:0;
+ try{
+  if(!context){if(kind==='off')return;context=new (window.AudioContext||window.webkitAudioContext)()}
+  if(ambientNode&&ambientKind!==kind){const old=ambientNode;ambientGain?.gain.setTargetAtTime(0,context.currentTime,.12);setTimeout(()=>{try{old.stop()}catch{}},500);ambientNode=null;ambientGain=null}
+  if(!spec){ambientKind='off';return}
+  if(!ambientNode){const len=context.sampleRate*4,buffer=context.createBuffer(1,len,context.sampleRate),data=buffer.getChannelData(0);let low=0;
+   for(let i=0;i<len;i++){low=.92*low+.08*(Math.random()*2-1);const wave=kind==='ocean'?.42+.58*(.5+.5*Math.sin(i/len*Math.PI*2)):kind==='wind'?.55+.45*Math.sin(i/len*Math.PI*2)**2:1;data[i]=(kind==='rain'?Math.random()*2-1:low)*wave}
+   const node=context.createBufferSource(),filter=context.createBiquadFilter(),gain=context.createGain();node.buffer=buffer;node.loop=true;filter.type='lowpass';filter.frequency.value=spec[0];gain.gain.value=0;node.connect(filter);filter.connect(gain);gain.connect(context.destination);node.start();ambientNode=node;ambientGain=gain;ambientKind=kind
+  }ambientGain.gain.setTargetAtTime(muted?0:ambientVol,context.currentTime,.2);
+ }catch{}
 }
 export function installFeedback(){
   document.addEventListener('click',event=>{

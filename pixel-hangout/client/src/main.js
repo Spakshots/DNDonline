@@ -7,7 +7,8 @@ import { TILE,COLS,ROWS,interactions,zoneInfo,worldLocations } from '/shared/map
 import { drawCharacter,drawEquipment,paintMysticForest,paintZone,FRAME_W,FRAME_H } from './art.js';
 import {gearInfo,equipmentFor,armorClass,armorEligible,RARITIES,weaponTrained} from '/shared/equipment.js';
 import {CLASSES,ABILITIES,ITEMS,XP_THRESHOLDS,defaultScores,canMulticlass,levelForXP,SERVICES,modifier,sellPrice} from '/shared/rules.js';
-import { applyLightPeriod } from './light-cycle.js';
+import {DEFAULT_ENVIRONMENT,environmentFor} from '/shared/environment.js';
+import { applyLightPeriod,setEnvironment,getEnvironment } from './light-cycle.js';
 import {abilityProfile,listAbilities} from '/shared/custom-abilities.js';
 import {renderCharacterSheet} from './character-sheet.js';
 import {setupTabletop} from './tabletop.js';
@@ -52,6 +53,7 @@ function refreshPlayer(p){
  if(!$('inventory-panel').hidden)inventory();if(!$('sheet-panel').hidden&&!dmSheet)sheet();if(!$('service-panel').hidden)drawBuildingService();
 }
 function request(event,data){
+ if(event==='roll-check'||event==='dm-roll-check'){$('sheet-panel').hidden=true;$('action-dropdown').hidden=true;$('character-toggle').setAttribute('aria-expanded','false');document.activeElement?.blur?.()}
  socket.timeout(4000).emit(event,data,(err,r)=>{if(err||r?.error){show(r?.error||'Action timed out');sound('error');return}if(r?.profile)refreshPlayer(r.profile);if(r?.message){log(r.message,true);sound('join');show(r.message);setTimeout(()=>{if(status.textContent===r.message)status.hidden=true},2400)}});
 }
 function updateKeyLabels(){const bindings=getBindings();document.querySelectorAll('[data-binding]').forEach(e=>e.textContent=labelKey(bindings[e.dataset.binding]));document.querySelectorAll('.action-key').forEach((e,i)=>e.textContent=labelKey(bindings['ability'+(i+1)])+'.')}
@@ -124,12 +126,18 @@ $('dm-teleport').onclick=()=>{const zone=$('dm-teleport-location').value,scope=$
 socket.on('world-teleport',data=>{if(!data?.zone||!zoneInfo(data.zone))return;if(tabletop.isOpen())tabletop.close();scene()?.remoteTeleport?.(data);window.worldNotice?.('Party teleported to '+(renamedLocations[data.zone]||zoneInfo(data.zone).name));$('dm-advanced-panel').hidden=true});
 populateLocationSelectors();
 $('dm-simple-advanced').onclick=()=>{$('dm-party-panel').hidden=true;$('dm-party-toggle').setAttribute('aria-expanded','false');$('dm-advanced-open').click()};
-$('dm-advanced-open').onclick=()=>{populateLocationSelectors();resetTeleport();$('dm-dropdown').hidden=true;$('dm-menu').setAttribute('aria-expanded','false');$('dm-advanced-panel').hidden=false;$('dm-advanced-status').textContent=''};
+$('dm-advanced-open').onclick=()=>{populateLocationSelectors();resetTeleport();fillEnvironment(getEnvironment());$('dm-dropdown').hidden=true;$('dm-menu').setAttribute('aria-expanded','false');$('dm-advanced-panel').hidden=false;$('dm-advanced-status').textContent=''};
 $('dm-advanced-close').onclick=()=>{$('dm-advanced-panel').hidden=true};
 const toggleGhost=()=>socket.timeout(5000).emit('dm-ghost',{enabled:!profile?.ghost},(err,r)=>{if(err||r?.error){$('dm-advanced-status').textContent=$('dm-party-status').textContent=r?.error||'Connection timed out';sound('error');return}if(r.profile)refreshPlayer(r.profile);$('dm-advanced-status').textContent=$('dm-party-status').textContent=r.message;sound('join')});$('dm-ghost-toggle').onclick=$('dm-ghost-quick').onclick=toggleGhost;
+const envKeys=['time','weather','intensity','light','ambient','volume'],numbers=['intensity','light','volume'];
+function fillEnvironment(value){for(const k of envKeys){$('dm-env-'+k).value=value[k];if(numbers.includes(k))$('dm-env-'+k+'-out').textContent=value[k]+'%'}}
+for(const k of numbers)$('dm-env-'+k).oninput=()=>{$('dm-env-'+k+'-out').textContent=$('dm-env-'+k).value+'%'};
+$('dm-env-reset').onclick=()=>fillEnvironment(DEFAULT_ENVIRONMENT);
+$('dm-env-save').onclick=()=>{const payload=Object.fromEntries(envKeys.map(k=>[k,numbers.includes(k)?Number($('dm-env-'+k).value):$('dm-env-'+k).value]));socket.timeout(5000).emit('dm-environment',payload,(err,r)=>{if(err||r?.error){$('dm-advanced-status').textContent=r?.error||'Could not update environment.';sound('error');return}setEnvironment(r.environment);$('dm-advanced-status').textContent=r.message;sound('join')})};
+let environmentKey='';
 let suspensefulDice=false;function showSuspense(enabled){suspensefulDice=!!enabled;const btn=$('dm-suspense-quick');btn.textContent='Suspenseful Dice · '+(enabled?'On':'Off');btn.setAttribute('aria-pressed',String(!!enabled))}
 $('dm-suspense-quick').onclick=()=>socket.timeout(5000).emit('dm-suspenseful-dice',{enabled:!suspensefulDice},(err,r)=>{if(err||r?.error){$('dm-party-status').textContent=r?.error||'Connection timed out';sound('error');return}showSuspense(r.enabled);$('dm-party-status').textContent=r.message;sound('join')});
-socket.on('board-state',state=>{showSuspense(state.suspensefulDice);const host=state.dm===true&&(!state.campaign||state.campaign.role==='host');$('dm-party-toggle').hidden=!host;$('dm-advanced-open').hidden=!host;if(!host){$('dm-advanced-panel').hidden=true;if(dmSheet){dmSheet=null;$('sheet-panel').hidden=true}}if(!host){$('dm-party-panel').hidden=true;dmRoster=[];dmRosterKey='';return}const players=Array.isArray(state.partyRoster)?state.partyRoster:[];const key=JSON.stringify(players);if(key!==dmRosterKey){dmRoster=players;dmRosterKey=key;if(!$('dm-party-panel').hidden)drawDMParty()}});
+socket.on('board-state',state=>{const keyEnv=JSON.stringify(environmentFor(state.environment));if(keyEnv!==environmentKey){environmentKey=keyEnv;setEnvironment(state.environment)}showSuspense(state.suspensefulDice);const host=state.dm===true&&(!state.campaign||state.campaign.role==='host');$('dm-party-toggle').hidden=!host;$('dm-advanced-open').hidden=!host;if(!host){$('dm-advanced-panel').hidden=true;if(dmSheet){dmSheet=null;$('sheet-panel').hidden=true}}if(!host){$('dm-party-panel').hidden=true;dmRoster=[];dmRosterKey='';return}const players=Array.isArray(state.partyRoster)?state.partyRoster:[];const key=JSON.stringify(players);if(key!==dmRosterKey){dmRoster=players;dmRosterKey=key;if(!$('dm-party-panel').hidden)drawDMParty()}});
 socket.on('dm-character-notice',d=>{if(d?.message)log(d.message,true)});
 function drawBuildingService(){
  const z=zoneInfo(scene()?.zone);if(z?.biome!=='interior')return;

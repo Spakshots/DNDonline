@@ -2,7 +2,8 @@ import * as Phaser from '/vendor/phaser.esm.js';
 import { TILE, COLS, ROWS, zoneInfo, interactions, closestInteraction, canStand, surfaceAt } from '/shared/map.js';
 import { RACES } from '/shared/races.js';
 import { createArt, ensureZoneArt, createEquipmentArt } from './art.js';
-import { sound } from './audio.js';
+import {getEnvironment} from './light-cycle.js';
+import { sound,ambientSound } from './audio.js';
 import { PopulationView } from './population.js';
 
 const SPEED = 80; // pixels per second
@@ -181,6 +182,17 @@ export class World extends Phaser.Scene {
       const night=document.body.dataset.light==='night';
       for(const m of this.motes){const x=m.x+7*Math.sin(time*.00046+m.p),y=(m.y-time*.005+4800)%430,alpha=night?.2+.8*(1+Math.sin(time*.0017+m.p))/2:.10+.1*(1+Math.sin(time*.0017+m.p))/2;this.fireflies.fillStyle(0xf7cc76,alpha*.16);this.fireflies.fillRect(x-1,y-1,4,4);this.fireflies.fillStyle(0xffe9a3,alpha);this.fireflies.fillRect(x,y,1.5,1.5)}
     }
+    const environment=getEnvironment(),weather=environment.weather,outdoor=zoneInfo(this.zone)?.biome!=='interior',intensity=environment.intensity/100;
+    if(outdoor&&!this.reduced&&weather!=='clear'&&intensity>0){
+      const count=Math.round((weather==='snow'?36:weather==='mist'?12:80)*intensity);
+      for(let i=0;i<count;i++){const speed=weather==='storm'?0.19:weather==='rain'?.13:weather==='snow'?.022:.006,x=((i*137+time*speed*.37)%640+Math.sin(time*.001+i)*4+640)%640,y=(i*73+time*speed)%480;
+       if(weather==='rain'||weather==='storm'){this.fireflies.fillStyle(0xc6dbc8,weather==='storm'?.45:.35);this.fireflies.fillRect(Math.floor(x),Math.floor(y),1,weather==='storm'?7:4)}
+       else if(weather==='snow'){this.fireflies.fillStyle(0xf6f5dc,.7);this.fireflies.fillRect(Math.floor(x),Math.floor(y),2,2)}
+       else{this.fireflies.fillStyle(0xd9dfc8,.05);this.fireflies.fillRect(Math.floor(x),Math.floor(y),30,5)}
+      }
+    }
+    const biome=zoneInfo(this.zone)?.biome,kind=environment.ambient==='auto'?(weather==='rain'||weather==='storm'?'rain':biome==='coast'?'ocean':outdoor?'forest':'off'):environment.ambient;
+    const ambientKey=JSON.stringify([kind,environment.volume,outdoor]);if(this.ambientKey!==ambientKey){this.ambientKey=ambientKey;ambientSound(kind,outdoor?environment.volume:Math.round(environment.volume*.45))}
     const { W, A, S, D, UP, DOWN, LEFT, RIGHT } = this.keys;
     const h=this.held;
     const motion=(key,arrow,dir)=>Number(key.isDown||arrow.isDown||h.has(dir));

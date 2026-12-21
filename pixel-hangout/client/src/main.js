@@ -23,7 +23,7 @@ import {itemLabel,itemDisclosure,serviceDetails,serviceIcon} from './item-icons.
 import {DEFAULT_KEYS,KEY_LABELS,ALLOWED_KEYS,labelKey,getBindings,setBindings,isBinding} from './keybindings.js';
 import {createJumpHold} from './jump-hold.js';
 import {setupGift} from './gift-ui.js';
-import { installFeedback,sound,isMuted,toggleMuted } from './audio.js';
+import { installFeedback,sound,isMuted,toggleMuted,npcScaredVoices } from './audio.js';
 const $=id=>document.getElementById(id), form=$('join'), status=$('status');
 const socket=io(),players=new Map();let selfId=null, game=null,joining=false;
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -152,7 +152,7 @@ $('dm-teleport').onclick=()=>{const zone=$('dm-teleport-location').value,scope=$
 socket.on('world-teleport',data=>{if(!data?.zone||!zoneInfo(data.zone))return;if(tabletop.isOpen())tabletop.close();scene()?.remoteTeleport?.(data);if(!$('exploration-panel').hidden)renderMap();window.worldNotice?.('Party teleported to '+(renamedLocations[data.zone]||zoneInfo(data.zone).name));$('dm-advanced-panel').hidden=true});
 populateLocationSelectors();
 $('dm-price-toggle').onclick=()=>{const box=$('dm-price-controls');box.hidden=!box.hidden;$('dm-price-toggle').setAttribute('aria-expanded',String(!box.hidden))};
-$('dm-price-apply').onclick=()=>{const value=Number($('dm-price-multiplier').value);if(!validPriceMultiplier(value)){$('dm-party-status').textContent='Enter a multiplier from 0.1 to 10.';sound('error');return}socket.timeout(5000).emit('dm-price-multiplier',{value},(err,r)=>{$('dm-party-status').textContent=err?'Price update timed out.':r?.error||r?.message||'Prices updated.';sound(err||r?.error?'error':'join')})};
+$('dm-price-apply').onclick=()=>{const value=Number($('dm-price-multiplier').value);if(!validPriceMultiplier(value)){$('dm-party-status').textContent='Enter a multiplier from 0.1 to 10.';sound('error');return}socket.timeout(5000).emit('dm-price-multiplier',{value},(err,r)=>{$('dm-party-status').textContent=err?'Price update timed out.':r?.error||(r?.message||'Prices updated.')+(value<.5?' Prices below 0.5× can make resale profitable.':'');sound(err||r?.error?'error':'join')})};
 $('dm-simple-advanced').onclick=()=>{$('dm-party-panel').hidden=true;$('dm-party-toggle').setAttribute('aria-expanded','false');$('dm-advanced-open').click()};
 $('dm-advanced-open').onclick=()=>{populateLocationSelectors();resetTeleport();fillEnvironment(getEnvironment());$('dm-dropdown').hidden=true;$('dm-menu').setAttribute('aria-expanded','false');$('dm-advanced-panel').hidden=false;$('dm-advanced-status').textContent=''};
 $('dm-advanced-close').onclick=()=>{$('dm-advanced-panel').hidden=true};
@@ -176,7 +176,7 @@ function drawBuildingService(){
  if(z.building.kind==='shop'){
   const heading=document.createElement('h3');heading.textContent='Sell items';list.append(heading);
   const inventory=profile?.inventory||{},equipped=equipmentFor(profile);
-  for(const [key,n] of Object.entries(inventory)){const base=sellPrice(key);if(base===null)continue;const price=marketPrice(base,priceMultiplier);const row=document.createElement('div');row.className='item-row';row.append(itemDisclosure(key,(ITEMS[key]?.name||gearInfo(key)?.name||key)+' × '+n,'sell'));const b=createButton('Sell · '+price+' GP',()=>request('building-service',{id:'sell:'+key}));b.disabled=n===1&&Object.values(equipped).includes(key);if(b.disabled)b.title='Unequip before selling';row.append(b);list.append(row)}
+  for(const [key,n] of Object.entries(inventory)){const base=sellPrice(key);if(base===null)continue;const price=base;const row=document.createElement('div');row.className='item-row';row.append(itemDisclosure(key,(ITEMS[key]?.name||gearInfo(key)?.name||key)+' × '+n,'sell'));const b=createButton('Sell · '+price+' GP',()=>request('building-service',{id:'sell:'+key}));b.disabled=n===1&&Object.values(equipped).includes(key);if(b.disabled)b.title='Unequip before selling';row.append(b);list.append(row)}
  }
 }
 function buildingService(){drawBuildingService();modal('service-panel')}
@@ -194,7 +194,7 @@ socket.on('realm-resume',data=>{if(!selfId&&data?.id){joining=false;enter(data)}
 socket.on('connect_error',()=>{$('connection').textContent='Waiting for realm…';$('connection').classList.remove('online')});
 socket.on('disconnect',()=>{if(selfId){show('Connection lost. Reload to rejoin.');sound('error')}else{$('connection').textContent='Reconnecting…';$('connection').classList.remove('online')}});
 socket.on('conduct-notice',d=>{if(d?.until&&profile){refreshPlayer({bigotTaxUntil:d.until});window.worldNotice?.(d.message);sound('error')}});
-socket.on('npc-recoil',d=>{const w=scene();if(w?.zone===d?.zone&&w.me&&Math.hypot(w.me.x-d.x,w.me.y-d.y)<190){w.population?.recoil(d);sound('npc-gasp')}});
+socket.on('npc-recoil',d=>{const w=scene();if(w?.zone===d?.zone&&w.me&&Math.hypot(w.me.x-d.x,w.me.y-d.y)<190){w.population?.recoil(d);npcScaredVoices(d.npcs?.length||1)}});
 let lastTaxFactor=1;setInterval(()=>{const factor=window.realmTaxFactor();if(factor!==lastTaxFactor){lastTaxFactor=factor;if(!$('service-panel').hidden)drawBuildingService();window.refreshCustomNpcPrices?.();tabletop.refreshPrices?.()}for(const line of document.querySelectorAll('[data-tax-note]')){const note=window.realmTaxNote();line.textContent=note;line.hidden=!note}},5000);
 socket.on('chat',m=>{log(m.name+': '+m.text);scene()?.say?.(m.id,m.text);if(m.id===selfId)sound('chat')});
 socket.on('action',m=>{const action=RACES[m.race]?.actions?.[m.n];if(!action)return;scene()?.act?.(m.id,action);sound('spell')});

@@ -75,17 +75,17 @@ export class PopulationView {
   for(const n of [...this.npcs,...this.custom]){
    if(!ids.has(n.npc.id))continue;const p={x:n.box.x,y:n.box.y},a=Math.atan2(p.y-event.y,p.x-event.x),options=[0,.55,-.55,1.1,-1.1,Math.PI];
    let best={x:0,y:0},length=0;
-   for(const off of options){const angle=a+off;let safe=0;for(let d=3;d<=55;d+=3){if(!canStand(p.x+Math.cos(angle)*d,p.y+Math.sin(angle)*d,this.zone))break;safe=d}if(safe>length){length=safe;best={x:Math.cos(angle)*safe,y:Math.sin(angle)*safe}}}
+   for(const off of options){const angle=a+off;let safe=0;for(let d=3;d<=105;d+=3){if(!canStand(p.x+Math.cos(angle)*d,p.y+Math.sin(angle)*d,this.zone))break;safe=d}if(safe>length){length=safe;best={x:Math.cos(angle)*safe,y:Math.sin(angle)*safe}}}
    const marker=this.scene.add.text(0,-34,'!',{fontFamily:'Pixelify',fontSize:'11px',color:'#ffe6ac',stroke:'#243427',strokeThickness:2}).setOrigin(.5,1);
    n.box.add(marker);const prior=this.reactions.get(n.npc.id);prior?.marker?.destroy();this.reactions.set(n.npc.id,{at:now,dx:best.x,dy:best.y,marker,anchor:p})
   }
  }
  reacted(n,now){
   const r=this.reactions.get(n.npc.id);if(!r)return false;
-  const elapsed=now-r.at;if(elapsed>=2800){r.marker.destroy();this.reactions.delete(n.npc.id);return false}
-  const f=elapsed<250?0:elapsed<1000?(elapsed-250)/750:elapsed<1550?1:Math.max(0,1-(elapsed-1550)/1250);
-  const x=r.anchor.x+r.dx*f,y=r.anchor.y+r.dy*f,facing=Math.abs(r.dx)>Math.abs(r.dy)?'side':r.dy>=0?'down':'up';
-  n.box.setPosition(x,y).setDepth(y);n.sprite.setFlipX(r.dx<0);n.sprite.setFrame((elapsed>250&&elapsed<2400?facing+Math.floor(elapsed/95)%4:facing+'Idle0'));r.marker.setVisible(elapsed<750);return true;
+  const elapsed=now-r.at;if(elapsed>=6500){r.marker.destroy();this.reactions.delete(n.npc.id);return false}
+  const f=elapsed<250?0:elapsed<2300?(elapsed-250)/2050:elapsed<4200?1:Math.max(0,1-(elapsed-4200)/2300);
+  const x=r.anchor.x+r.dx*f,y=r.anchor.y+r.dy*f,back=elapsed>4200?-1:1,facing=Math.abs(r.dx)>Math.abs(r.dy)?'side':r.dy*back>=0?'down':'up';
+  n.box.setPosition(x,y).setDepth(y);n.sprite.setFlipX(r.dx*back<0);n.sprite.setFrame(((elapsed>250&&elapsed<2300||elapsed>4200&&elapsed<6500)?facing+Math.floor(elapsed/95)%4:facing+'Idle0'));r.marker.setVisible(elapsed<1100);return true;
  }
  near(x,y,now=Date.now()){
   const ordinary=nearbyPopulation(this.zone,x,y,[...this.claims],now),custom=this.custom.map(c=>c.npc).filter(n=>npcNearby({zone:this.zone,x,y},n,39)).map(n=>({id:n.id,x:n.x,y:n.y,kind:'npc',distance:Math.hypot(x-n.x,y-n.y),label:'Talk to '+n.role}));return [ordinary,...custom].filter(Boolean).filter(n=>!this.reactions.has(n.id)).sort((a,b)=>a.distance-b.distance)[0]||null;

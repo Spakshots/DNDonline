@@ -5,7 +5,7 @@ import {newCharacter} from '../shared/rules.js';
 import {PRESERVED_INTERIORS} from '../shared/interior-preserved.js';
 const interiors=worldLocations().filter(z=>z.id.startsWith('interior:')),plans=new Set(),themes=new Set(),layouts=new Set();let walls=0,left=0,right=0;
 for(const {id} of interiors){const z=zoneInfo(id),d=interiorDesign(z),old=interiorFixtures(z.building.kind);plans.add(JSON.stringify(d.fixtures.map(f=>f.slice(0,4)).concat(d.partitions)));themes.add(d.theme);layouts.add(d.layout);walls+=d.partitions.length;
- for(const [x,y,w,h] of d.fixtures)for(let tx=x;tx<x+w;tx++)for(let ty=y;ty<y+h;ty++)assert(old.some(([a,b,c,e])=>tx>=a&&tx<a+c&&ty>=b&&ty<b+e),id+' new furniture obstacle');
+ if(d.layout!=='nave')for(const [x,y,w,h] of d.fixtures)for(let tx=x;tx<x+w;tx++)for(let ty=y;ty<y+h;ty++)assert(old.some(([a,b,c,e])=>tx>=a&&tx<a+c&&ty>=b&&ty<b+e),id+' new furniture obstacle');
  assert(canStand(320,380,id));assert(canStand(320,394,id));assert.equal(teleportSpots(id,30).length,30);assert.equal(interactions(id)[0].destination,z.parent);
  const oldPop=PRESERVED_INTERIORS[id],pop=populationFor(id);assert.deepEqual(pop.caches,oldPop.caches.map(c=>({...c,reward:ordinaryCacheReward(c.reward)})));assert.deepEqual(pop.npcs.map(n=>[n.id,n.name,n.race]),oldPop.npcs.map(n=>[n.id,n.name,n.race]));
  assert(canStand(d.service.x,d.service.y,id));assert(nearInteriorService(id,d.service.x,d.service.y));left+=d.service.x<245?1:0;right+=d.service.x>395?1:0;
@@ -17,5 +17,6 @@ for(const {id} of interiors){const z=zoneInfo(id),d=interiorDesign(z),old=interi
  for(const [x,y] of d.partitions){const q=recoverInteriorPosition(id,x*16+8,y*16+12);assert(q&&canStand(q.x,q.y,id));assert(Math.hypot(q.x-(x*16+8),q.y-(y*16+12))<=48)}
  assert.equal(recoverInteriorPosition(id,320,380),null);
 }
+for(const zone of ['interior:emberhaven:0','interior:frostfall:2']){const d=interiorDesign(zone);assert.equal(d.layout,'nave');assert.equal(d.fixtures.filter(f=>f[4]==='pew').length,zone.includes('frostfall')?8:10);for(let y=155;y<394;y+=8)assert(canStand(320,y,zone))}
 assert.equal(plans.size,40);assert.equal(themes.size,40);assert(layouts.size>=8);assert(left>=10&&right>=10);assert(walls>200);
 console.log('PASS: 40 connected unique interiors, '+layouts.size+' room layouts, '+left+' left and '+right+' right service positions, original cache coordinates and rewards, saved position recovery.');

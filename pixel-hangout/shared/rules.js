@@ -171,7 +171,7 @@ export function taxQuoteMatches(quoted,p,now=Date.now()){return quoted===undefin
 export function quoteMatches(quoted,multiplier=1){return quoted===undefined||quoted===(validPriceMultiplier(multiplier)?multiplier:1)}
 export function service(p,kind,id,zone,now=Date.now(),multiplier=1){
  if(kind==='shop'&&typeof id==='string'&&id.startsWith('sell:')){
-  const key=id.slice(5),base=sellPrice(key),price=marketPrice(base,multiplier);if(base===null||!(p.inventory[key]>0))return {error:'Item not available to sell'};
+  const key=id.slice(5),base=sellPrice(key),price=base;if(base===null||!(p.inventory[key]>0))return {error:'Item not available to sell'};
   if(p.inventory[key]===1&&Object.values(equipmentFor(p)).includes(key))return {error:'Unequip this item before selling it'};
   p.inventory[key]--;if(!p.inventory[key])delete p.inventory[key];p.gold+=price;return {message:'Sold '+(gearInfo(key)?.name||ITEMS[key].name)+' for '+price+' GP'}
  }

@@ -278,7 +278,7 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
    if(e.inside&&Math.hypot(e.x-.5,e.y-.28)<.18){const o=b.objects.find(o=>o.id===e.inside);return {changed:false,ack:{message:'Welcome to '+(o?.label||'the house')+'. How can I help?',options:SERVICES[buildingKind(o)]}}}
    const o=b.objects.find(o=>o.id===d?.id&&o.type==='npc'&&!o.hidden);if(o){const n=boardNpcPosition(o,b.objects,now);if(Math.hypot(e.x-n.x,e.y-n.y)<.13)return {changed:false,ack:{message:(o.label||'Resident')+': Safe travels, adventurer.'}}}return no('Walk closer to the resident.')
   }
-  if(event==='board-service'){if((!quoteMatches(d?.priceMultiplier,s.priceMultiplier||1)||!taxQuoteMatches(d?.taxFactor,p,now)))return no('Prices changed. Review the new prices.');
+  if(event==='board-service'){if(!String(d?.id||'').startsWith('sell:')&&(!quoteMatches(d?.priceMultiplier,s.priceMultiplier||1)||!taxQuoteMatches(d?.taxFactor,p,now)))return no('Prices changed. Review the new prices.');
    const o=b.objects.find(o=>o.id===e.inside&&o.type==='building'&&!o.hidden);if(!o||Math.hypot(e.x-.5,e.y-.28)>.18)return no('Walk closer to the resident.');
    const r=service(p,buildingKind(o),d?.id,'board:'+o.id,now,s.priceMultiplier||1);if(r.error)return no(r.error);p._updatedAt=now;return yes({...r,profile:privateProfile(p)});
   }
@@ -299,7 +299,7 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
     const nearby=[...populationFor(p.zone).npcs.map(n=>({id:n.id,...npcPosition(n,now)})),...(s.customNpcs||[]).filter(n=>n.zone===p.zone)].filter(n=>Math.hypot(p.x-n.x,p.y-n.y)<=130).map(n=>n.id);
     if(nearby.length)for(const q of Object.values(s.players))if(live.has(q.id)&&q.zone===p.zone&&Math.hypot(q.x-p.x,q.y-p.y)<=200)appendEvent(s,'npc-recoil',{zone:p.zone,x:p.x,y:p.y,npcs:nearby,at:now},q.id);
    }
-   if(slur){appendEvent(s,'conduct-notice',{message:'Abusive chat blocked. Bigot Tax: +50% merchant purchase prices for 20 minutes.',until},id);return yes({profile:privateProfile(p),blocked:true})}
+   if(slur){appendEvent(s,'conduct-notice',{message:'Bigot Tax: +50% merchant purchase prices for 20 minutes.',until},id);appendEvent(s,'chat',{id,name:p.name,text:message});return yes({profile:privateProfile(p),taxed:true})}
   }
   p._lastAct=now;appendEvent(s,event,event==='chat'?{id,name:p.name,text:message}:{id,name:p.name,race:p.race,n:d},p.ghost?id:null);return yes();
  }
@@ -342,7 +342,7 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
  else if(event==='use-item')r=useItem(p,d?.id,()=> (rollInt(0x1000000)-1)/0x1000000);
  else if(event==='level-up')r=levelUp(p,d?.className);
  else if(event==='subclass')r=selectSubclass(p,d?.className);
- else if(event==='building-service'){if((!quoteMatches(d?.priceMultiplier,s.priceMultiplier||1)||!taxQuoteMatches(d?.taxFactor,p,now)))return no('Prices changed. Review the new prices.');const z=zoneInfo(p.zone);if(z?.biome!=='interior'||!nearInteriorService(p.zone,p.x,p.y))return no('Move closer to the service desk');r=service(p,z.building.kind,d?.id,p.zone,now,s.priceMultiplier||1)}
+ else if(event==='building-service'){if(!String(d?.id||'').startsWith('sell:')&&(!quoteMatches(d?.priceMultiplier,s.priceMultiplier||1)||!taxQuoteMatches(d?.taxFactor,p,now)))return no('Prices changed. Review the new prices.');const z=zoneInfo(p.zone);if(z?.biome!=='interior'||!nearInteriorService(p.zone,p.x,p.y))return no('Move closer to the service desk');r=service(p,z.building.kind,d?.id,p.zone,now,s.priceMultiplier||1)}
  else return no('Unknown action');
  if(r.error)return no(r.error);if(event==='level-up'||event==='subclass')appendEvent(s,'progression-notice',{message:(p.ghost?'Dungeon Master':p.name)+' · '+r.message},p.ghost?id:null);p._updatedAt=now;return yes({...r,profile:privateProfile(p)});
 }

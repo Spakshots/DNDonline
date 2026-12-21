@@ -234,7 +234,8 @@ function paintInteriorFixture(c,d,[tx,ty,w,h,type]){
   case 'anvil':r('#493e31',center-13,hh-10,26,6);r('#535c59',center-7,7,14,Math.max(7,hh-13));r('#b2b7b0',center-16,4,32,6);r('#797e77',center-19,8,34,4);break;
   case 'ore':case 'icebox':case 'crate':case 'supply':case 'chest':case 'barrel':case 'basket':case 'net':
    for(let a=4;a<ww-6;a+=14){r(type==='icebox'?'#97bab5':shade(wood,.9),a,3,10,hh-11);r(type==='icebox'?'#d2e6d8':top,a+1,4,8,3);r(dark,a+1,mid,8,2);r(gold,a+3,mid-1,3,4);if(type==='ore')r('#9eaba1',a+1,4,6,5);if(type==='net')r('#ddd1a6',a,8,7,1)}break;
-  case 'altar':case 'throne':case 'reliquary':case 'pew':case 'candle':case 'banner':
+  case 'pew':r('#563c29',0,2,ww,hh-3);r('#996744',1,1,ww-2,5);r('#d5a46e',2,2,ww-4,2);r('#6b4831',3,7,ww-6,Math.max(2,hh-10));r('#b38457',4,8,ww-8,2);break;
+  case 'altar':case 'throne':case 'reliquary':case 'candle':case 'banner':
    r(type==='altar'||type==='reliquary'?'#b1a992':accent,3,4,ww-6,hh-12);r(gold,4,5,ww-8,2);
    if(type==='throne'){r(accent,center-14,3,28,hh-8);r(gold,center-16,3,3,hh-11);r(gold,center+13,3,3,hh-11)}
    else if(type==='pew')r(dark,4,hh-11,ww-8,4);
@@ -260,7 +261,8 @@ function paintInterior(c,z){
  else for(let y=110;y<408;y+=d.material==='bamboo'?6:9){rect(c,shade(d.floor,.8),80,y,480,1);for(let x=80+(d.material==='bamboo'?0:Math.floor(r()*17));x<560;x+=d.material==='bamboo'?39:32){rect(c,shade(d.floor,.88),x,y,1,7);rect(c,shade(d.floor,1.15),x+2,y+2,Math.min(20,558-x),1)}}
  rect(c,d.wall,80,78,480,32);rect(c,shade(d.wall,1.18),82,78,476,5);rect(c,d.trim,80,108,480,3);rect(c,d.trim,80,110,5,298);rect(c,d.trim,555,110,5,298);
  for(let x=104;x<540;x+=d.wallStyle%2?82:66){
-  if(d.wallStyle===0||d.wallStyle===2){rect(c,d.trim,x,86,19,20);rect(c,shade(d.accent,1.45),x+3,89,13,13);rect(c,d.metal,x+8,89,2,13);rect(c,d.metal,x+3,95,13,1)}
+  if(d.layout==='nave'){const col=['#6e9c9a','#a76b69','#d9bf7e','#6c90a9'][Math.floor(x/66)%4];poly(c,d.trim,[[x,107],[x,89],[x+10,81],[x+20,89],[x+20,107]]);poly(c,col,[[x+3,104],[x+3,90],[x+10,85],[x+17,90],[x+17,104]]);poly(c,'#eedaa1',[[x+10,88],[x+14,95],[x+10,102],[x+6,95]])}
+  else if(d.wallStyle===0||d.wallStyle===2){rect(c,d.trim,x,86,19,20);rect(c,shade(d.accent,1.45),x+3,89,13,13);rect(c,d.metal,x+8,89,2,13);rect(c,d.metal,x+3,95,13,1)}
   else if(d.wallStyle===1){rect(c,d.trim,x,84,27,22);rect(c,d.accent2,x+2,87,23,17);poly(c,d.accent,[[x+2,103],[x+13,109],[x+25,103]]);rect(c,d.metal,x+11,89,4,12)}
   else{rect(c,d.trim,x,85,26,20);rect(c,shade(d.wall,1.12),x+3,88,20,13);rect(c,d.accent,x+7,91,12,6);rect(c,d.metal,x+12,89,2,10)}
  }
@@ -274,7 +276,10 @@ function paintInterior(c,z){
   if(pattern===2)for(let yy=y+10;yy<y+h-12;yy+=22){poly(c,d.metal,[[x+8,yy],[x+17,yy+8],[x+8,yy+16]]);poly(c,d.metal,[[x+w-8,yy],[x+w-17,yy+8],[x+w-8,yy+16]])}
  };
  if(theme==='forge'||theme==='frostforge'||theme==='glassworks'){for(const x of [98,400]){rect(c,shade(d.trim,.85),x,132,141,215);for(let yy=134;yy<345;yy+=16)for(let xx=x+2;xx<x+139;xx+=16){rect(c,shade(d.floor,.72+r()*.2),xx,yy,15,15);rect(c,shade(d.floor,.57),xx,yy+15,15,1)}}rect(c,shade(d.trim,.75),292,119,56,246);rect(c,d.metal,292,119,2,246);rect(c,d.metal,347,119,2,246)}
- else if(kind==='temple'){
+ else if(d.layout==='nave'){
+  const carpet=theme==='crystal'?'#536580':'#794a47';poly(c,d.trim,[[293,110],[293,89],[320,70],[347,89],[347,110]]);poly(c,theme==='crystal'?'#629ca4':'#7a9c95',[[297,107],[297,90],[320,75],[343,90],[343,107]]);poly(c,'#e1bb7d',[[320,81],[330,93],[320,104],[310,93]]);poly(c,'#ad7775',[[299,92],[308,93],[316,105],[299,105]]);poly(c,'#7fabc1',[[341,92],[332,93],[324,105],[341,105]]);rect(c,shade(d.trim,.85),244,111,152,41);rect(c,shade(d.wall,1.1),245,112,150,34);rug(285,160,70,223,carpet,1);
+  for(const side of [100,540])for(let y=160;y<=356;y+=48){rect(c,shade(d.trim,.75),side-5,y-7,10,15);rect(c,d.wall,side-3,y-6,6,11);rect(c,d.metal,side-5,y-7,10,2)}
+ }else if(kind==='temple'){
   const cy=268;for(let y=cy-53;y<=cy+53;y+=5)for(let x=320-53;x<=320+53;x+=5){const radius=Math.hypot(x-320,y-cy);if(radius>53)continue;rect(c,radius>48?d.metal:radius>40?d.accent:radius>34?shade(d.wall,.92):radius>27?d.metal:shade(d.accent,1.14),x,y,5,5)}
   for(const [x,y] of [[319,cy-33],[319,cy+28],[286,cy],[348,cy]])rect(c,d.metal,x-3,y-2,7,5);
   poly(c,d.metal,[[320,cy-19],[324,cy-4],[340,cy],[324,cy+4],[320,cy+19],[316,cy+4],[300,cy],[316,cy-4]]);

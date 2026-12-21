@@ -38,6 +38,14 @@ export function sound(kind='click'){
 }
 // Procedurally generated quiet loop. All users hear the host-selected ambience
 // after a local audio gesture, and retain their own mute control.
+// Several nearby NPCs make short, staggered startled voices. This is original
+// synthetic game audio, deliberately gentle, and uses the same mute control.
+export function npcScaredVoices(count=1){
+ if(muted)return;try{context ||=new (window.AudioContext||window.webkitAudioContext)();if(context.state==='suspended')context.resume().catch(()=>{});const t=context.currentTime;
+ const voices=Math.min(9,Math.max(1,Math.trunc(count)||1));
+ for(let i=0;i<voices;i++){const at=t+i*.075+Math.random()*.035,d=.22+Math.random()*.12,base=260+Math.random()*240,o=context.createOscillator(),h=context.createOscillator(),g=context.createGain(),f=context.createBiquadFilter();o.type='triangle';h.type='sine';o.frequency.setValueAtTime(base,at);o.frequency.exponentialRampToValueAtTime(base*1.7,at+.065);o.frequency.exponentialRampToValueAtTime(base*.72,at+d);h.frequency.setValueAtTime(base*2.1,at);h.frequency.exponentialRampToValueAtTime(base*3.4,at+.065);h.frequency.exponentialRampToValueAtTime(base*1.3,at+d);const overtone=context.createGain();overtone.gain.value=.14;h.connect(overtone);overtone.connect(g);o.connect(g);g.gain.setValueAtTime(.0001,at);g.gain.exponentialRampToValueAtTime(.024/Math.sqrt(voices),at+.025);g.gain.exponentialRampToValueAtTime(.0001,at+d);f.type='lowpass';f.frequency.value=1700;g.connect(f);f.connect(context.destination);o.start(at);h.start(at);o.stop(at+d+.015);h.stop(at+d+.015)}
+ }catch{}
+}
 export function ambientSound(kind='off',volume=35){
  const specs={rain:[1600,.055],wind:[380,.036],ocean:[540,.045],forest:[940,.020]},spec=specs[kind];ambientVol=spec?spec[1]*Math.max(0,Math.min(100,volume))/100:0;
  try{

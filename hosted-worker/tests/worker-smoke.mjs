@@ -479,8 +479,8 @@ assert(late.ack.id);assert.equal(late.snapshot.board.campaign.role,'player');ass
  // Conduct reactions are campaign/local only; ordinary profanities never levy a tax.
  now+=1000;const targetBefore=(await poll(b2)).profile;assert(!targetBefore.bigotTaxUntil);
  const curse=await event(b2,'chat','shit');assert(curse.ack.ok);assert(!(await poll(b2)).profile.bigotTaxUntil);
- now+=1000;const abusive='n i g g a';const blocked=await event(b2,'chat',abusive);assert(blocked.ack.blocked);const taxed=(await poll(b2)).profile;assert.equal(taxed.bigotTaxUntil,now+20*60*1000);assert.equal(taxed.gold,targetBefore.gold);
- assert(!(await poll(hostAgain)).events.some(e=>e.event==='chat'&&e.data.text===abusive));assert(!(await poll(c)).events.some(e=>e.event==='conduct-notice'));assert(!(await poll(hostAgain)).events.some(e=>e.event==='conduct-notice'));assert((await poll(b2)).events.some(e=>e.event==='conduct-notice'));
+ now+=1000;const abusive='n i g g a';const blocked=await event(b2,'chat',abusive);assert(blocked.ack.taxed);const taxed=(await poll(b2)).profile;assert.equal(taxed.bigotTaxUntil,now+20*60*1000);assert.equal(taxed.gold,targetBefore.gold);
+ assert((await poll(hostAgain)).events.some(e=>e.event==='chat'&&e.data.text===abusive));assert(!(await poll(c)).events.some(e=>e.event==='chat'&&e.data.text===abusive));assert(!(await poll(c)).events.some(e=>e.event==='conduct-notice'));assert(!(await poll(hostAgain)).events.some(e=>e.event==='conduct-notice'));assert((await poll(b2)).events.some(e=>e.event==='conduct-notice'));
  assert.equal((await poll(hostAgain)).players.find(p=>p.id===bid)?.bigotTaxUntil,undefined);now+=1000;assert((await event(b2,'chat','bullshit')).ack.ok);assert.equal((await poll(b2)).profile.bigotTaxUntil,taxed.bigotTaxUntil);
  assert((await event(b2,'building-service',{id:'buy-ration',priceMultiplier:1,taxFactor:1})).ack.error.includes('Prices changed'));
  now+=20*60*1000+1;assert((await event(b2,'building-service',{id:'buy-ration',priceMultiplier:1,taxFactor:1.5})).ack.error.includes('Prices changed'));

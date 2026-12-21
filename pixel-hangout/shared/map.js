@@ -206,7 +206,7 @@ export function interiorDesign(zone){
  const h=z.building,index=Number(h.id.split(':').at(-1)),region=z.parent,regionIndex=Object.keys(REGIONS).indexOf(region),number=regionIndex*8+index;
  const palette=INTERIOR_PALETTES[region],profile=INTERIOR_PROFILES[h.name]||['home','table','bed','chest','shelf'],[theme,...types]=profile;
  const old=interiorFixtures(h.kind);
- const fixtures=old.map(([x,y,w,ht],i)=>{
+ let fixtures=old.map(([x,y,w,ht],i)=>{
   // Six common slots encode building number as a unique plan: alternate between a
   // compact fixture and the full footprint, or remove one side shelf on a subset.
   if(i===4&&(number%5===1))return null;
@@ -217,7 +217,8 @@ export function interiorDesign(zone){
  }).filter(Boolean);
  // Rooms connect through two-tile-wide doorways, and the center aisle stays open.
  const type=h.kind==='temple'?'chapel':h.kind==='hall'?'hall':h.kind==='home'?'home':h.kind==='study'?'study':h.kind==='inn'?'inn':'shop';
- const layout=type==='chapel'?'open-sanctuary':type==='hall'?(number%2?'council-wings':'grand-hall'):type==='home'?(number%2?'left-suite':'right-suite'):type==='inn'?(number%2?'guest-rooms':'tavern-wing'):type==='study'?'archive-wing':number%2?'counter-right':'counter-left';
+ const chapel=theme==='chapel'||theme==='crystal';
+ const layout=chapel?'nave':type==='chapel'?'open-sanctuary':type==='hall'?(number%2?'council-wings':'grand-hall'):type==='home'?(number%2?'left-suite':'right-suite'):type==='inn'?(number%2?'guest-rooms':'tavern-wing'):type==='study'?'archive-wing':number%2?'counter-right':'counter-left';
  const raw=[];
  function horizontal(x1,x2,y,door){for(let x=x1;x<=x2;x++)if(x!==door&&x!==door+1)raw.push([x,y,1,1])}
  function vertical(y1,y2,x,door){for(let y=y1;y<=y2;y++)if(y!==door&&y!==door+1)raw.push([x,y,1,1])}
@@ -226,11 +227,18 @@ export function interiorDesign(zone){
  if(layout==='guest-rooms'||layout==='council-wings'){horizontal(5,14,17,10);horizontal(25,34,17,29)}
  if(layout==='open-sanctuary'){horizontal(5,10,11,7);horizontal(29,34,11,31)}
  const oldCache=PRESERVED_INTERIORS[z.id]?.caches||[];
+ if(chapel){
+  fixtures=[[17,7,6,2,'altar']];
+  for(const y of theme==='crystal'?[12,16,20,24]:[11,14,17,20,23])for(const x of [10,24])fixtures.push([x,y,6,1,'pew']);
+  for(const x of [7,32])fixtures.push([x,7,1,2,'candle']);
+  // A cache never moves or loses access; omit any obstructing fixture.
+  fixtures=fixtures.filter(([x,y,w,h])=>!oldCache.some(c=>c.x+5>=x*TILE&&c.x-5<(x+w)*TILE&&c.y>=y*TILE&&c.y-6<(y+h)*TILE));
+ }
  const partitions=raw.filter(([x,y])=>!inside(fixtures,x,y)&&!oldCache.some(c=>Math.abs(c.x-(x*TILE+8))<24&&Math.abs(c.y-(y*TILE+8))<26));
- const out={...palette,theme,region,index,number,fixtures,partitions,layout,accent2:h.roof,name:h.name,rugPattern:index%4,wallStyle:(regionIndex+index)%4};
+ const out={...palette,...(chapel?{floor:theme==='crystal'?'#8d9c9f':'#a29b85',wall:theme==='crystal'?'#c8d8d5':'#dfcfaf',trim:theme==='crystal'?'#485e67':'#584d3e',material:'stone'}:{}),theme,region,index,number,fixtures,partitions,layout,accent2:h.roof,name:h.name,rugPattern:index%4,wallStyle:(regionIndex+index)%4};
  DESIGN_CACHE.set(z.id,out);
  const side=layout.includes('left')||layout==='archive-wing'?-1:layout.includes('right')?1:number%3-1;
- const target={x:320+side*132,y:layout==='guest-rooms'?240:layout==='tavern-wing'?255:175+(number%4)*13};
+ const target=chapel?{x:320,y:158}:{x:320+side*132,y:layout==='guest-rooms'?240:layout==='tavern-wing'?255:175+(number%4)*13};
  const choices=[];for(let yy=7;yy<23;yy++)for(let xx=6;xx<34;xx++){const p={x:xx*TILE+8,y:yy*TILE+12};if(canStand(p.x,p.y,z.id)&&!oldCache.some(c=>Math.hypot(c.x-p.x,c.y-p.y)<42))choices.push(p)}
  choices.sort((a,b)=>Math.hypot(a.x-target.x,a.y-target.y)-Math.hypot(b.x-target.x,b.y-target.y));
  out.service=choices[0]||{x:320,y:185};return out

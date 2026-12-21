@@ -100,7 +100,7 @@ io.on('connection', (socket) => {
   socket.on('building-service',(data,reply)=>{
     const p=players.get(socket.id);if(!p||typeof reply!=='function')return;
     const z=zoneInfo(p.zone);if(z?.biome!=='interior'||!nearInteriorService(p.zone,p.x,p.y))return reply({error:'Move closer to the service desk'});
-    if((!quoteMatches(data?.priceMultiplier,tabletop.priceMultiplier())||!taxQuoteMatches(data?.taxFactor,p)))return reply({error:'Prices changed. Review the new prices.'});actionResult(p,reply,service(p,z.building.kind,data?.id,p.zone,Date.now(),tabletop.priceMultiplier()));
+    if(!String(data?.id||'').startsWith('sell:')&&(!quoteMatches(data?.priceMultiplier,tabletop.priceMultiplier())||!taxQuoteMatches(data?.taxFactor,p)))return reply({error:'Prices changed. Review the new prices.'});actionResult(p,reply,service(p,z.building.kind,data?.id,p.zone,Date.now(),tabletop.priceMultiplier()));
   });
   socket.on('level-up',(data,reply)=>{const p=players.get(socket.id);if(p&&typeof reply==='function'){const r=levelUp(p,data?.className);if(!r.error)(p.ghost?socket:io.to('world')).emit('progression-notice',{message:p.name+' · '+r.message});actionResult(p,reply,r)}});
   socket.on('subclass',(data,reply)=>{const p=players.get(socket.id);if(p&&typeof reply==='function'){const r=selectSubclass(p,data?.className);if(!r.error)(p.ghost?socket:io.to('world')).emit('progression-notice',{message:p.name+' · '+r.message});actionResult(p,reply,r)}});
@@ -117,7 +117,7 @@ io.on('connection', (socket) => {
     if(!player||player.ghost||!text||tooSoon())return;
     const slur=abusiveChat(text),profane=slur||profaneChat(text),now=Date.now();
     if(profane&&now-(player._lastConductReaction||0)>=8000){player._lastConductReaction=now;const npcs=[...populationFor(player.zone).npcs.map(n=>({id:n.id,...npcPosition(n,now)})),...customNpcs.filter(n=>n.zone===player.zone)].filter(n=>Math.hypot(n.x-player.x,n.y-player.y)<=130).map(n=>n.id);if(npcs.length)for(const q of players.values())if(q.zone===player.zone&&Math.hypot(q.x-player.x,q.y-player.y)<=200)io.to(q.id).emit('npc-recoil',{zone:player.zone,x:player.x,y:player.y,npcs,at:now})}
-    if(slur){const until=applyConductTax(player,now);socket.emit('profile',profilePlayer(player));socket.emit('conduct-notice',{message:'Abusive chat blocked. Bigot Tax: +50% merchant purchase prices for 20 minutes.',until});return}
+    if(slur){const until=applyConductTax(player,now);socket.emit('profile',profilePlayer(player));socket.emit('conduct-notice',{message:'Bigot Tax: +50% merchant purchase prices for 20 minutes.',until})}
     io.to('world').emit('chat', { id: socket.id, name: player.name, text });
   });
   socket.on('action', (n) => {

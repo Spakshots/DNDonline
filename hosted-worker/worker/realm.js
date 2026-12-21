@@ -14,7 +14,7 @@ import {createAbilityRoll,validateAssignment} from '../shared/ability-rolls.js';
 import {SPAWN,canStand,findInteraction,zoneInfo,worldLocations,teleportSpots,nearInteriorService} from '../shared/map.js';
 import {RACES} from '../shared/races.js';
 import {newCharacter,travel,explore,recordVisit,useItem,service,levelUp,levelDown,selectSubclass,characterCheck,setAbilities,setSkillTraining,validateCharacterTraining,chooseStartingTraining,SERVICES,campaignRules,validPriceMultiplier,quoteMatches,taxQuoteMatches,conductDialogue,activeBigotTax} from '../shared/rules.js';
-import {editNpc,publicNpc,customNpcInfo,customNpcAction} from '../shared/custom-npcs.js';
+import {editNpc,publicNpc,customNpcInfo,customNpcAction,questJournal} from '../shared/custom-npcs.js';
 import {claimLoot,talkToNpc,populationFor,npcPosition,conductAvoidanceTargets,nearbyConductActors,applyNpcConductMotion,livingNpcPosition,normalizeCrowdedPatrols} from '../shared/population.js';
 import {equipmentFor,equipGear} from '../shared/equipment.js';
 import {syncTokenGear,tokenRoster,preserveTokenFields,assignToken,setTokenStats,moveToken,setTokenAttack,resolveAttack,tokenAction} from '../shared/tabletop-tokens.js';
@@ -34,7 +34,7 @@ const obstacle=(b,x,y)=>b.objects.some(o=>['building','wall'].includes(o.type)&&
 const roomBlocked=(x,y)=>x<.085||x>.915||y<.20||y>.94||[.17,.72].some(a=>[.33,.63].some(b=>x>a&&x<a+.11&&y>b&&y<b+.13));
 const buildingKind=b=>/inn|tavern|lodge|hotel/i.test(b?.label)?'inn':/market|shop|trader|smith|merchant/i.test(b?.label)?'shop':/temple|church|shrine|chapel/i.test(b?.label)?'temple':/hall|guild|palace/i.test(b?.label)?'hall':/library|study|school/i.test(b?.label)?'study':'home';
 export const publicPlayer=p=>({id:p.id,name:p.name,race:p.race,x:p.x,y:p.y,zone:p.zone,facing:p.facing,moving:p.moving,level:p.level,equipment:equipmentFor(p)});
-export function privateProfile(p){if(!p)return null;const {studied,quests,travelDistance,lastRest,_moveAt,_updatedAt,_lastAct,_lastJump,_lastDice,_lastWhisper,_lastGift,_giftReceipts,_lastConductReaction,_lastAvoidance,...safe}=p;return {...safe,equipment:equipmentFor(p)}}
+export function privateProfile(p){if(!p)return null;const {studied,quests,travelDistance,lastRest,_moveAt,_updatedAt,_lastAct,_lastJump,_lastDice,_lastWhisper,_lastGift,_giftReceipts,_lastConductReaction,_lastAvoidance,customQuestRecords,...safe}=p;return {...safe,equipment:equipmentFor(p)}}
 const publicExplorer=e=>({id:e.id,name:e.name,race:e.race,x:e.x,y:e.y,inside:e.inside,moving:e.moving,facing:e.facing,at:e.at});
 export function roster(s,id,live){return Object.values(s.players).filter(p=>p.id===id||live.has(p.id)&&!p.ghost).map(p=>p.id===id?privateProfile(p):publicPlayer(p))}
 const rollInt=n=>{const range=0x100000000,ceil=range-range%n,r=new Uint32Array(1);do{crypto.getRandomValues(r)}while(r[0]>=ceil);return r[0]%n+1};
@@ -383,6 +383,7 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
   if(now-(p._lastDice||0)<1200)return no('Wait a moment before rolling again.');
   p._lastDice=now;appendEvent(s,'world-dice-result',{suspenseful:!!b.suspensefulDice,id:p.ghost&&!privateRoll?null:id,name:privateRoll||p.ghost?'Dungeon Master':p.name,sides:d.sides,result:rollInt(d.sides),private:privateRoll},privateRoll?id:null);return yes();
  }
+ if(event==='quest-journal'||event==='dm-quest-journal'){if(event==='dm-quest-journal'&&!dm)return no('Dungeon Master permission required.');const target=event==='dm-quest-journal'?(has(s.players,d?.id)?s.players[d.id]:null):p;if(!target)return no('Character not found.');return {changed:false,ack:{quests:questJournal(target,s.customNpcs||[],s.locationNames||{},s.customWorld)}}}
  if(event==='choose-training'){const r=chooseStartingTraining(p,d?.training);if(r.error)return no(r.error);p._updatedAt=now;return yes({...r,profile:privateProfile(p)})}
  if(event==='dm-request-check'||event==='dm-cancel-check'){
   if(!dm)return no('Dungeon Master permission required.');const target=has(s.players,d?.id)?s.players[d.id]:null;if(!target)return no('Character not found in this campaign.');

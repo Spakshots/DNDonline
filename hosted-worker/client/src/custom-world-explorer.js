@@ -1,3 +1,4 @@
+import {customAutoTransit} from '/shared/custom-world-doors.js';
 import {canWalkZone,clearWorldPath,customNpcPosition} from '/shared/campaign-world.js';
 import {roomWalk,roomPath,customResidentPosition} from '/shared/campaign-world-session.js';
 import {SERVICES,ITEMS,marketPrice,sellPrice} from '/shared/rules.js';
@@ -12,10 +13,10 @@ const hosted=()=>!!document.querySelector('meta[name="dnd-realm"]');
 export function setupCustomExplorer({socket,getProfile,onProfile,onOpen,onClose,joined,getHeld,reduced}){
  const stage=$('custom-world-stage'),canvas=$('custom-world-canvas'),ctx=canvas.getContext('2d'),openButton=$('custom-world-enter'),shop=$('custom-service-panel'),atlas=$('custom-atlas-panel'),status=$('custom-world-status');
  const base=document.createElement('canvas');base.width=canvas.width=WORLD_W;base.height=canvas.height=WORLD_H;const ground=base.getContext('2d');
- let summary=null,world=null,fetching='',me=null,peers=[],active=false,busy=false,frame=0,last=0,sendAt=0,lastSent='',lastStep=0,sceneKey='',loadEpoch=0,imageReady=true,shopKind='',shopKey='',jumpAt=0,noticeTimer,ambientKey='',visited=new Set(),peerVisual=new Map();
+ let summary=null,world=null,fetching='',me=null,peers=[],active=false,busy=false,frame=0,last=0,sendAt=0,lastSent='',lastStep=0,sceneKey='',loadEpoch=0,imageReady=true,shopKind='',shopKey='',jumpAt=0,noticeTimer,ambientKey='',transitAt=0,titleTimer=null,visited=new Set(),peerVisual=new Map();
  const keys=new Set();
  const typing=()=>document.activeElement?.matches('input,textarea,select,[contenteditable=true]');
- const blocked=()=>typing()||document.body.dataset.board==='true'||[...document.querySelectorAll('.realm-modal:not([hidden])')].some(v=>v.getClientRects().length);
+ const blocked=()=>typing()||document.body.dataset.board==='true'||['settings-panel','encounter-editor','spectator-panel','possession-panel','world-draft-panel','npc-editor-panel','dm-advanced-panel','trigger-panel','world-snapshot-panel'].some(id=>$(id)&&!$(id).hidden);
  const tell=(text,urgent=false)=>{status.textContent=text||'';status.classList.toggle('custom-error',urgent);clearTimeout(noticeTimer);if(text)noticeTimer=setTimeout(()=>{status.textContent=''},4500)};
  const rpc=(event,data,cb)=>socket.timeout(9000).emit(event,data,(err,r)=>{if(err||r?.error){tell(r?.error||'Connection timed out. Try again.',true);sound('error');cb?.(null,r);return}cb?.(r)});
  function location(){const z=world?.zones.find(z=>z.id===me?.zone),room=z?.buildings.find(b=>b.id===me?.room)?.interior;return {z,room}}
@@ -44,10 +45,11 @@ export function setupCustomExplorer({socket,getProfile,onProfile,onOpen,onClose,
  let jumpPending=false;
  function jump(){if(!active||jumpPending)return false;jumpAt=performance.now();jumpPending=true;sound('jump');setTimeout(()=>jumpPending=false,450);return true}
  function updateTitle(z,room){$('custom-world-name').textContent=room?.name||z.name;$('custom-world-caption').textContent=(room?'Interior · ':z.biome+' · ')+world.title;
+  const banner=$('custom-world-location');banner.classList.remove('location-fade');if(!reduced)requestAnimationFrame(()=>banner.classList.add('location-fade'));clearTimeout(titleTimer);banner.style.opacity='1';titleTimer=setTimeout(()=>{banner.style.opacity='0'},2300);
   const v=room?.id||z.id;if(!visited.has(v)){visited.add(v);sound('discover')}
  }
  function prepareScene(){
-  if(!active)return;const {z,room}=location();if(!z)return;const key=world.revision+':'+z.id+':'+(room?.id||'');if(sceneKey===key)return;sceneKey=key;loadEpoch++;peerVisual.clear();keys.clear();shop.hidden=true;shopKind='';shopKey='';updateTitle(z,room);
+  if(!active)return;const {z,room}=location();if(!z)return;const key=world.revision+':'+z.id+':'+(room?.id||'');if(sceneKey===key)return;sceneKey=key;loadEpoch++;peerVisual.clear();keys.clear();shop.hidden=true;shopKind='';shopKey='';updateTitle(z,room);transitAt=performance.now();if(!reduced){canvas.classList.remove('custom-arrival');requestAnimationFrame(()=>canvas.classList.add('custom-arrival'))}
   const token=loadEpoch;imageReady=!z.mapId||!!room;if(room)paintCustomRoom(ground,room);else paintCustomTerrain(ground,z,null);
   if(z.mapId&&!room){
    const openImage=src=>{const img=new Image();img.onload=()=>{if(token!==loadEpoch)return;paintCustomTerrain(ground,z,img);imageReady=true};img.onerror=()=>{if(token!==loadEpoch)return;imageReady=true;tell('Map image unavailable. Showing walkable terrain.',true)};img.src=src};
@@ -70,8 +72,8 @@ export function setupCustomExplorer({socket,getProfile,onProfile,onOpen,onClose,
   return options.sort((a,b)=>a.d-b.d)[0]||null
  }
  function updateInteract(){const b=$('interact'),target=near();b.hidden=!target;if(target)b.querySelector('span').textContent=target.label}
- function interact(){if(!active||busy||blocked())return;const n=near();if(!n){tell('Move closer to a doorway, portal or resident.');return}
-  busy=true;me.moving=false;sendPosition(true);rpc('custom-world',{action:n.action,id:n.id,revision:world.revision},r=>{busy=false;updateOpenButton();if(!r)return;if(r.explorer){me={...r.explorer};lastSent='';prepareScene();updateInteract();if(n.action==='door'||n.action==='portal')sound('travel')}
+ function interact(candidate=null){if(!active||busy||blocked())return;const n=candidate||near();if(!n){tell('Move closer to a doorway, portal or resident.');return}
+  busy=true;me.moving=false;if(!reduced&&['door','portal'].includes(n.action))canvas.classList.add('custom-departing');sendPosition(true);rpc('custom-world',{action:n.action,id:n.id,revision:world.revision},r=>{busy=false;canvas.classList.remove('custom-departing');updateOpenButton();if(!r)return;if(r.explorer){me={...r.explorer};lastSent='';prepareScene();updateInteract();if(n.action==='door'||n.action==='portal')sound('travel')}
    if(r.profile)onProfile(r.profile);if(r.rewards)window.worldLoot?.(r.rewards,r.message);else if(r.message)tell(r.message);if(r.discoveryXP)tell('Discovered '+location().z.name+' · +'+r.discoveryXP+' XP');if(r.kind){shopKind=r.kind;shopKey='';shop.hidden=false;renderShop()}if(r.lesson)sound('discover')
   })
  }
@@ -98,6 +100,7 @@ export function setupCustomExplorer({socket,getProfile,onProfile,onOpen,onClose,
   const safe=(a,b)=>room?roomPath(room,a,b):clearWorldPath(z,a,b);
   const a={x:me.x+stepX,y:me.y};if(safe(me,a))me.x=a.x;const b={x:me.x,y:me.y+stepY};if(safe(me,b))me.y=b.y;
   me.moving=oldX!==me.x||oldY!==me.y;if(dx)me.facing=dx>0?'right':'left';if(dy)me.facing=dy>0?'down':'up';
+  if(me.moving&&t-transitAt>650){const automatic=customAutoTransit(z,room,{x:oldX,y:oldY},me);if(automatic){interact(automatic);return}}
   if(me.moving&&t-lastStep>270){lastStep=t;sound('step-'+(room?'wood':z.biome==='desert'?'sand':z.biome==='snow'?'snow':z.biome==='swamp'?'mud':z.biome==='city'||z.biome==='dungeon'?'stone':'grass'))}
   if(t-sendAt>=110){sendAt=t;sendPosition()}
   const env=getEnvironment(),ambient=env.ambient==='auto'?(room?'off':z.biome==='coast'?'ocean':'forest'):env.ambient,key=ambient+':'+env.volume+':'+!!room;if(key!==ambientKey){ambientKey=key;ambientSound(ambient,room?Math.round(env.volume*.45):env.volume)}

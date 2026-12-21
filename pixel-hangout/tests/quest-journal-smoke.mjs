@@ -1,0 +1,6 @@
+import assert from 'node:assert/strict';
+import {newCharacter} from '../shared/rules.js';
+import {customNpcAction,questJournal,customNpcInfo} from '../shared/custom-npcs.js';
+const p={...newCharacter('Fighter'),zone:'emberhaven',x:320,y:248},n={id:'npc-fixture',name:'Mara',role:'Quest giver',zone:'emberhaven',race:0,x:320,y:248,dialogue:'Hello',stock:[],quest:{title:'Bring supplies',description:'Find one ration.',requiredItem:'ration',requiredCount:1,gold:2,xp:15,rewardItem:'potion'}};
+assert.equal(questJournal(p,[n]).length,0);assert(!customNpcAction(p,n,'accept').error);assert.equal(questJournal(p,[n])[0].status,'accepted');assert.equal(questJournal(p,[n])[0].owned,1);assert.equal(questJournal(p,[n])[0].npcName,'Mara');
+n.quest={...n.quest,gold:20,requiredCount:20};assert.equal(customNpcInfo(p,n).customNpc.quest.requiredCount,1);const gold=p.gold;assert(!customNpcAction(p,n,'complete').error);assert.equal(p.gold,gold+2);assert(customNpcAction(p,n,'complete').error);assert.equal(questJournal(p,[n])[0].status,'complete');assert.equal(questJournal(p,[])[0].available,false);assert.equal(questJournal(p,[])[0].title,'Bring supplies');console.log('PASS: accepted quest terms preserved after edits, progress counts, one-time rewards, journal survives removed quest giver.');

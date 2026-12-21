@@ -312,7 +312,11 @@ assert(late.ack.id);assert.equal(late.snapshot.board.campaign.role,'player');ass
  assert((await event(d,'custom-npc-action',{id:createdNpc.id,action:'buy',key:'ration'})).ack.error);
  assert((await event(d,'custom-npc-action',{id:createdNpc.id,action:'complete'})).ack.error);
  assert((await event(d,'custom-npc-action',{id:createdNpc.id,action:'accept'})).ack.message);
- const quest=(await event(d,'custom-npc-action',{id:createdNpc.id,action:'complete'})).ack;assert.equal(quest.profile.gold,initialGold+1);assert.equal(quest.profile.inventory.ration,initialRations);assert.equal(quest.profile.customQuests[createdNpc.id],'complete');
+ const journal=(await event(d,'quest-journal',{})).ack.quests.filter(q=>q.id===createdNpc.id);assert.equal(journal.length,1);assert.equal(journal[0].status,'accepted');assert.equal(journal[0].title,npcDraft.quest.title);assert.equal(journal[0].owned,1);assert(!(await event(b2,'quest-journal',{})).ack.quests.some(q=>q.id===createdNpc.id));assert((await event(b2,'dm-quest-journal',{id:late.ack.id})).ack.error);assert((await event(hostAgain,'dm-quest-journal',{id:late.ack.id})).ack.quests.some(q=>q.id===createdNpc.id));assert((await event(c,'dm-quest-journal',{id:late.ack.id})).ack.error);
+ // Later NPC edits cannot swap the already-accepted objective or reward.
+ assert((await event(hostAgain,'dm-npc',{action:'save',id:createdNpc.id,npc:{...npcDraft,quest:{...npcDraft.quest,requiredCount:3,gold:99}}})).ack.npc);
+ 
+ const quest=(await event(d,'custom-npc-action',{id:createdNpc.id,action:'complete'})).ack;assert.equal(quest.profile.gold,initialGold+1);assert.equal(quest.profile.inventory.ration,initialRations);assert.equal(quest.profile.customQuests[createdNpc.id],'complete');assert.equal((await event(d,'quest-journal',{})).ack.quests.find(q=>q.id===createdNpc.id).status,'complete');assert.equal((await event(d,'quest-journal',{})).ack.quests.find(q=>q.id===createdNpc.id).gold,3);assert.equal(quest.profile.customQuestRecords,undefined);
  assert((await event(d,'custom-npc-action',{id:createdNpc.id,action:'complete'})).ack.error);
  assert((await event(hostAgain,'dm-npc',{action:'save',id:createdNpc.id,npc:{...npcDraft,dialogue:'Quest done?',stock:[]}})).ack.npc);
  assert((await event(d,'custom-npc-action',{id:createdNpc.id,action:'complete'})).ack.error);

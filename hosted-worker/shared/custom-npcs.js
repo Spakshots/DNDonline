@@ -26,7 +26,7 @@ export function validNpcPayload(raw,id,existing=[]){
  if(!Array.isArray(raw.stock)||raw.stock.length>8)return null;const stock=[];
  for(const line of raw.stock){if(!itemOk(line?.key)||gearInfo(line.key)?.rarity==='mythic'||!integer(line.price,0,5000)||!integer(line.count,0,99)||stock.some(s=>s.key===line.key))return null;stock.push({key:line.key,price:line.price,count:line.count})}
  let quest=null;if(raw.quest){const q=raw.quest,title=clean(q.title,75),description=clean(q.description,450);
-  if(!title||!description||!integer(q.gold,0,500)||!integer(q.xp,0,5000)||q.rewardItem&&!itemOk(q.rewardItem)||q.requiredItem&&!itemOk(q.requiredItem)||q.requiredItem&&!integer(q.requiredCount,1,20))return null;
+  if(!title||!description||!integer(q.gold,0,500)||!integer(q.xp,0,5000)||q.rewardItem&&(!itemOk(q.rewardItem)||gearInfo(q.rewardItem)?.rarity==='mythic'&&old?.quest?.rewardItem!==q.rewardItem)||q.requiredItem&&!itemOk(q.requiredItem)||q.requiredItem&&!integer(q.requiredCount,1,20))return null;
   quest={title,description,gold:q.gold,xp:q.xp,rewardItem:q.rewardItem||null,requiredItem:q.requiredItem||null,requiredCount:q.requiredItem?q.requiredCount:0};
  }
  return {id,name,dialogue,role,zone,race:raw.race,x:position.x,y:position.y,facing:'down',stock,quest}
@@ -43,22 +43,34 @@ export function npcNearby(p,n,radius=44){
  if(!p||!n||p.zone!==n.zone||!point(p)||near(p,n)>radius||!canStand(p.x,p.y,p.zone))return false;
  const count=Math.max(1,Math.ceil(near(p,n)/4));for(let i=0;i<=count;i++){if(!canStand(p.x+(n.x-p.x)*i/count,p.y+(n.y-p.y)*i/count,p.zone))return false}return true;
 }
+function questDefinition(p,n){return p.customQuestRecords?.[n.id]?.quest||n.quest}
+function rememberQuest(p,n,q,now){p.customQuestRecords??={};p.customQuestRecords[n.id]??={id:n.id,npcName:n.name,zone:n.zone,quest:{...q},acceptedAt:now};return p.customQuestRecords[n.id]}
+export function questJournal(p,npcs=[],locationNames={},world=null){
+ const entries=[];for(const [id,state] of Object.entries(p?.customQuests||{})){if(!['accepted','complete'].includes(state))continue;
+  const n=npcs.find(q=>q.id===id),record=p.customQuestRecords?.[id],q=record?.quest||n?.quest,zone=n?.zone||record?.zone||null;
+  if(!q){entries.push({id,title:'Archived quest',status:state,available:false,npcName:n?.name||record?.npcName||'Unavailable'});continue}
+  const have=q.requiredItem?Math.min(q.requiredCount,p.inventory?.[q.requiredItem]||0):0,equipped=q.requiredItem&&Object.values(equipmentFor(p)).includes(q.requiredItem)&&(p.inventory?.[q.requiredItem]||0)<=q.requiredCount,ready=!!n&&have>=(q.requiredCount||0)&&!equipped;
+  entries.push({id,title:q.title,description:q.description,status:state,available:!!n,npcName:n?.name||record?.npcName||'Unavailable',location:locationNames[zone]||zoneInfo(zone)?.name||zone||'Unknown',requiredItem:q.requiredItem,requiredName:q.requiredItem?itemName(q.requiredItem):null,requiredCount:q.requiredCount||0,owned:have,ready,...(equipped?{blockedReason:'Unequip the requested item before turning it in.'}:{}),gold:q.gold,xp:q.xp,rewardItem:q.rewardItem,rewardName:q.rewardItem?itemName(q.rewardItem):null,acceptedAt:record?.acceptedAt||0,completedAt:record?.completedAt||0})
+ }
+ for(const key of new Set(p?.quests||[])){const built=zoneInfo(key),custom=world?.zones.flatMap(z=>z.buildings.map(b=>({...b,region:z.name}))).find(b=>b.interior?.serviceKey===key);if(!built&&!custom)continue;entries.push({id:'commission:'+key,title:'Town exploration commission',description:'Commission collected.',status:'complete',available:true,npcName:'Steward',location:custom?custom.region+' · '+custom.name:locationNames[key]||built.name,gold:3,xp:100,requiredCount:0,owned:0,acceptedAt:0,completedAt:0})}
+ return entries.sort((a,b)=>Number(a.status==='complete')-Number(b.status==='complete')||(b.acceptedAt||0)-(a.acceptedAt||0)||a.title.localeCompare(b.title))
+}
 export function customNpcInfo(p,n,multiplier=1,now=Date.now()){
  const remote=!npcNearby(p,n);if(remote&&!(activeBigotTax(p,now)!==1&&npcNearby(p,n,TAX_DIALOGUE_REACH+7)))return {error:'Move closer to this NPC.'};
  if(remote)return {customNpc:{...publicNpc(n),name:n.name,dialogue:conductDialogue(p,n.id,now),stock:[],quest:null,remote:true}};
- const q=p.customQuests?.[n.id]||null,quest=n.quest?{...n.quest,accepted:!!q,completed:q==='complete'}:null;
+ const q=p.customQuests?.[n.id]||null,definition=questDefinition(p,n),quest=definition?{...definition,accepted:!!q,completed:q==='complete'}:null;
  return {customNpc:{...publicNpc(n),name:n.name,dialogue:conductDialogue(p,n.id,now)||n.dialogue,stock:n.stock.filter(s=>gearInfo(s.key)?.rarity!=='mythic').map(s=>({...s,basePrice:s.price,price:marketPrice(s.price,multiplier,activeBigotTax(p,now)),name:itemName(s.key)})),quest}};
 }
 export function customNpcAction(p,n,action,key,multiplier=1,now=Date.now()){
  if(!npcNearby(p,n))return {error:'Move closer to this NPC.'};if(p.ghost)return {error:'Exit ghost mode before trading or accepting quests.'};
  if(action==='buy'){const line=n.stock.find(s=>s.key===key);if(!line||line.count<1||gearInfo(key)?.rarity==='mythic')return {error:'Item unavailable. Mythic gear is earned in major encounters.'};const price=marketPrice(line.price,multiplier,activeBigotTax(p,now));if(p.gold<price)return {error:'Not enough gold.'};if((p.inventory[key]||0)>=999)return {error:'Inventory limit reached.'};p.gold-=price;line.count--;addItem(p,key);return {...customNpcInfo(p,n,multiplier,now),message:'Purchased '+itemName(key)+' for '+price+' GP.'}}
- if(!n.quest)return {error:'No quest available.'};p.customQuests??={};if(p.customQuests[n.id]==='complete')return {error:'Quest already completed.'};
- if(action==='accept'){if(p.customQuests[n.id])return {error:'Quest already accepted.'};p.customQuests[n.id]='accepted';return {...customNpcInfo(p,n,multiplier,now),message:'Quest accepted: '+n.quest.title}}
- if(action!=='complete'||p.customQuests[n.id]!=='accepted')return {error:'Accept the quest first.'};const q=n.quest;
+ const definition=questDefinition(p,n);if(!definition)return {error:'No quest available.'};p.customQuests??={};if(p.customQuests[n.id]==='complete')return {error:'Quest already completed.'};
+ if(action==='accept'){if(p.customQuests[n.id])return {error:'Quest already accepted.'};p.customQuests[n.id]='accepted';rememberQuest(p,n,definition,now);return {...customNpcInfo(p,n,multiplier,now),message:'Quest accepted: '+n.quest.title}}
+ if(action!=='complete'||p.customQuests[n.id]!=='accepted')return {error:'Accept the quest first.'};const q=definition;
  if(q.requiredItem){if((p.inventory[q.requiredItem]||0)<q.requiredCount)return {error:'Bring '+q.requiredCount+' × '+itemName(q.requiredItem)+'.'};
   if(Object.values(equipmentFor(p)).includes(q.requiredItem)&&(p.inventory[q.requiredItem]||0)<=q.requiredCount)return {error:'Unequip the requested item first.'};
  }
  if(q.rewardItem&&((p.inventory[q.rewardItem]||0)-(q.requiredItem===q.rewardItem?q.requiredCount:0))>=999)return {error:'Inventory limit reached.'};
  if(q.requiredItem){p.inventory[q.requiredItem]-=q.requiredCount;if(p.inventory[q.requiredItem]<=0)delete p.inventory[q.requiredItem]}
- p.gold+=q.gold;awardXP(p,q.xp);if(q.rewardItem)addItem(p,q.rewardItem);p.customQuests[n.id]='complete';return {...customNpcInfo(p,n,multiplier,now),message:'Quest completed: +'+q.gold+' GP · +'+q.xp+' XP'+(q.rewardItem?' · '+itemName(q.rewardItem):'')}
+ p.gold+=q.gold;awardXP(p,q.xp);if(q.rewardItem)addItem(p,q.rewardItem);p.customQuests[n.id]='complete';rememberQuest(p,n,q,now).completedAt=now;return {...customNpcInfo(p,n,multiplier,now),message:'Quest completed: +'+q.gold+' GP · +'+q.xp+' XP'+(q.rewardItem?' · '+itemName(q.rewardItem):'')}
 }

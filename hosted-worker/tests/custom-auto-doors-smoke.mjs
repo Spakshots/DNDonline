@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {customAutoTransit} from '../shared/custom-world-doors.js';
+const zone={buildings:[{id:'house',name:'House',door:{x:.3,y:.4},x:.25,y:.28,x2:.35,y2:.35}],portals:[{id:'p',name:'Woods',x:.85,y:.5}],blocks:[]};
+assert.equal(customAutoTransit(zone,null,{x:.3,y:.43},{x:.3,y:.415,moving:true}).id,'house');
+assert.equal(customAutoTransit(zone,null,{x:.3,y:.4},{x:.3,y:.42,moving:true}),null);
+assert.equal(customAutoTransit(zone,null,{x:.3,y:.42},{x:.3,y:.415,moving:false}),null);
+assert.equal(customAutoTransit(zone,null,{x:.82,y:.5},{x:.84,y:.5,moving:true}).action,'portal');
+assert.equal(customAutoTransit(zone,{name:'House'},{x:.5,y:.895},{x:.5,y:.91,moving:true}).action,'door');
+assert.equal(customAutoTransit(zone,{name:'House'},{x:.5,y:.92},{x:.5,y:.91,moving:true}),null);
+console.log('PASS: natural doorway/portal approach, room exit, no re-entry while moving away, no idle triggering.');

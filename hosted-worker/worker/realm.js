@@ -11,7 +11,7 @@ import {SPAWN,canStand,findInteraction,zoneInfo,worldLocations,teleportSpots,nea
 import {RACES} from '../shared/races.js';
 import {newCharacter,travel,explore,recordVisit,useItem,service,levelUp,levelDown,selectSubclass,characterCheck,setAbilities,SERVICES,campaignRules,validPriceMultiplier,quoteMatches,taxQuoteMatches,conductDialogue,activeBigotTax} from '../shared/rules.js';
 import {editNpc,publicNpc,customNpcInfo,customNpcAction} from '../shared/custom-npcs.js';
-import {claimLoot,talkToNpc,populationFor,npcPosition,conductAvoidanceTargets,nearbyConductActors,applyNpcConductMotion,livingNpcPosition} from '../shared/population.js';
+import {claimLoot,talkToNpc,populationFor,npcPosition,conductAvoidanceTargets,nearbyConductActors,applyNpcConductMotion,livingNpcPosition,normalizeCrowdedPatrols} from '../shared/population.js';
 import {equipmentFor,equipGear} from '../shared/equipment.js';
 import {syncTokenGear,tokenRoster,preserveTokenFields,assignToken,setTokenStats,moveToken,setTokenAttack,resolveAttack,tokenAction} from '../shared/tabletop-tokens.js';
 import {normalizeTurns,reconcileInitiative,changeTurn,visibleInitiative} from '../shared/initiative.js';
@@ -288,6 +288,7 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
  if(event==='move'){
   if(!dir.has(d?.facing)||d.zone&&d.zone!==p.zone||!Number.isFinite(d.x)||!Number.isFinite(d.y)||!legalMove(p,d.x,d.y,now))return no('Invalid movement',{correction:publicPlayer(p)});
   travel(p,Math.hypot(d.x-p.x,d.y-p.y));Object.assign(p,{x:d.x,y:d.y,facing:d.facing,moving:!!d.moving,_moveAt:now,_updatedAt:now});
+  normalizeCrowdedPatrols(p.zone,s.customNpcs||[],s.npcMotions,now);
   if(!p.ghost&&activeBigotTax(p,now)!==1&&!b.explorers[id]&&now-(p._lastAvoidance||0)>=350){s.npcMotions??={};p._lastAvoidance=now;applyNpcConductMotion(p,s.customNpcs||[],s.npcMotions,now,'avoid')}
   return yes();
  }

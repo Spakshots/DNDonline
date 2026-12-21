@@ -190,19 +190,20 @@ export const NPC_SPACING=20;
 export function crowdSafeStep(zone,from,target,others,maxStep=5,spacing=NPC_SPACING){
  const d=distance(from,target),near=others.filter(o=>distance(from,o)<spacing+maxStep+2),overlap=near.some(o=>distance(from,o)<spacing-1e-5);
  if(d<.01&&!overlap)return atPoint(from);
- const direction=Math.atan2(target.y-from.y,target.x-from.x),step=Math.min(maxStep,Math.max(d,overlap?maxStep:0));if(step<=0)return atPoint(from);
- if(!near.length&&d>.001){const p={x:from.x+(target.x-from.x)*Math.min(step/d,1),y:from.y+(target.y-from.y)*Math.min(step/d,1)};if(clearSegment(zone,from,p))return p}
- const options=[0,Math.PI/5,-Math.PI/5,Math.PI/3,-Math.PI/3,Math.PI/2,-Math.PI/2,Math.PI*.75,-Math.PI*.75,Math.PI,...Array.from({length:24},(_,i)=>i*Math.PI/12-direction)];
- const front=near.some(o=>{const dx=o.x-from.x,dy=o.y-from.y;return dx*Math.cos(direction)+dy*Math.sin(direction)>0&&Math.abs(-dx*Math.sin(direction)+dy*Math.cos(direction))<spacing*.85});
+ const aim=Math.atan2(target.y-from.y,target.x-from.x);
+ const legal=p=>clearSegment(zone,from,p)&&!near.some(o=>{const before=distance(from,o),after=distance(p,o);return before>=spacing?after<spacing-1e-5:after<before-1e-5});
+ // The direct authoritative movement is always preferred. A nearby NPC who
+ // is not actually blocking the next footstep cannot influence this actor.
+ if(d>.001&&!overlap){const f=Math.min(maxStep/d,1),p={x:from.x+(target.x-from.x)*f,y:from.y+(target.y-from.y)*f};if(legal(p))return p}
+ const step=Math.min(maxStep,Math.max(d,maxStep*.65));if(step<=0)return atPoint(from);
+ const options=[0,Math.PI/6,-Math.PI/6,Math.PI/3,-Math.PI/3,Math.PI/2,-Math.PI/2,Math.PI*.75,-Math.PI*.75,Math.PI,...Array.from({length:16},(_,i)=>i*Math.PI/8-aim)];
  let best=null,score=-Infinity;
- for(const off of options)for(const factor of [1,.5]){const p={x:from.x+Math.cos(direction+off)*step*factor,y:from.y+Math.sin(direction+off)*step*factor};
-  if(!clearSegment(zone,from,p))continue;
-  if(near.some(o=>{const before=distance(from,o),after=distance(p,o);return before>=spacing?after<spacing-1e-5:after<before-1e-5}))continue;
-  const gain=d-distance(p,target),clearance=near.length?Math.min(...near.map(o=>distance(p,o))):spacing+10;
-  const lateral=Math.sin(off)*step*factor,steer=front&&!overlap?(Math.abs(lateral)*1.35+lateral*.35):0;
-  const v=gain+steer+(overlap?Math.min(clearance,spacing)*2:0);if(v>score){best=p;score=v}
+ for(const off of options)for(const factor of [1,.5]){const p={x:from.x+Math.cos(aim+off)*step*factor,y:from.y+Math.sin(aim+off)*step*factor};if(!legal(p))continue;
+  const gain=d-distance(p,target),clearance=near.length?Math.min(...near.map(o=>distance(p,o))):spacing+10,lateral=Math.sin(off)*step*factor;
+  // Deterministic passing side only when the direct movement is blocked.
+  const v=overlap?Math.min(clearance,spacing+3)*4+gain*.15:gain+Math.abs(lateral)*1.35+lateral*.35;
+  if(v>score){best=p;score=v}
  }
- if(best&&(!overlap&&score<-maxStep*.4))return atPoint(from);
  return best||atPoint(from)
 }
 function crowdClear(plan,crowd,now){
@@ -219,7 +220,8 @@ export function planConductMotion(zone,n,start,speaker,now,mode='panic',crowd=[]
  const r=routesFrom(zone,start,mode==='panic'?11:8);if(!r)return null;
  const currentDistance=distance(start,speaker),candidates=r.q.map(k=>({k,p:r.nodes.get(k),depth:r.depth.get(k)})).filter(v=>v.depth>=2&&!nearGate(v.p,r.gates,22));
  // Sideways nodes are allowed, and graph search can turn around a wall/corner.
- const scored=candidates.map(v=>({...v,score:Math.min(mode==='panic'?175:120,distance(v.p,speaker))-distance(v.p,speaker)*.025-v.depth*.72}));
+ const crowdedEndpoint=v=>crowd.length?Math.min(...crowd.map(o=>distance(v.p,livingNpcPosition(o.npc,o.motions,now+1800)))):100;
+ const scored=candidates.map(v=>({...v,score:Math.min(mode==='panic'?175:120,distance(v.p,speaker))-distance(v.p,speaker)*.025-v.depth*.72+Math.min(45,crowdedEndpoint(v))*.55-(crowdedEndpoint(v)<24?22:0)}));
  scored.sort((a,b)=>b.score-a.score||a.depth-b.depth||a.k-b.k);
  const viable=scored.filter(v=>distance(v.p,speaker)>=currentDistance+8||v.depth>=3&&distance(v.p,speaker)>=currentDistance-8);
  const stationary=n.resident||!n.segments&&['Merchant','Innkeeper','Priest','Craftsperson'].includes(n.role);
@@ -231,10 +233,10 @@ export function planConductMotion(zone,n,start,speaker,now,mode='panic',crowd=[]
   else{
    const next=routesFrom(zone,end,7);
    if(next){const options=next.q.map(k=>({k,p:next.nodes.get(k),d:next.depth.get(k)})).filter(v=>v.d>=2&&v.d<=6&&!nearGate(v.p,next.gates,24)&&distance(v.p,start)>26);
-    options.sort((a,b)=>distance(b.p,speaker)-distance(a.p,speaker)||a.k-b.k);const goal=options[0];if(goal)loop=makeSegments(next.routeTo(goal.k),29)}
+    const patrolScore=v=>{const clearance=crowd.length?Math.min(...crowd.map(o=>distance(v.p,livingNpcPosition(o.npc,o.motions,now+3800)))):55;return Math.min(clearance,55)*.9-Math.hypot(v.p.x-COLS*TILE/2,v.p.y-ROWS*TILE/2)*.13+Math.min(distance(v.p,speaker),100)*.13+(v.k%17)*.1};options.sort((a,b)=>patrolScore(b)-patrolScore(a)||a.k-b.k);const goal=options[0];if(goal)loop=makeSegments(next.routeTo(goal.k),29)}
    if(!loop.length)loop=[still(end,1600)];
   }
-  const plan={id:n.id,zone,at:now,segments,duration:totalTime(segments),loop,stationary};
+  const plan={id:n.id,zone,at:now,segments,duration:totalTime(segments),loop,stationary,speaker:atPoint(speaker),mode,version:2};
   // Prefer a fully clear trajectory, including against actors already assigned a retreat path.
   if(crowdClear(plan,crowd,now))return plan;
   if(!fallback)fallback=plan;
@@ -243,25 +245,51 @@ export function planConductMotion(zone,n,start,speaker,now,mode='panic',crowd=[]
  // route is temporarily shared, use the best escape intent and yield at crossings.
  return fallback
 }
+// Old escape loops may have clustered against a wall. Replace them with a
+// new patrol that starts at the exact present position, not the original spawn.
+export function normalizeCrowdedPatrols(zone,custom,motions,now=Date.now()){
+ if(!motions||!Object.values(motions).some(m=>m.zone===zone&&!m.stationary&&m.version!==2&&now-m.at>=m.duration))return [];
+ const all=[...populationFor(zone).npcs,...custom.filter(n=>n.zone===zone)],changed=[];
+ for(const n of all){const old=motions[n.id];if(!old||old.stationary||old.version===2||now-old.at<old.duration)continue;
+  const from=livingNpcPosition(n,motions,now),r=routesFrom(zone,from,8);if(!r)continue;
+  const others=all.filter(o=>o.id!==n.id).map(o=>livingNpcPosition(o,motions,now));
+  const options=r.q.map(k=>({k,p:r.nodes.get(k),d:r.depth.get(k)})).filter(v=>v.d>=3&&v.d<=8&&!nearGate(v.p,r.gates,24));
+  const score=v=>(others.length?Math.min(70,...others.map(o=>distance(v.p,o))):70)-.18*Math.hypot(v.p.x-COLS*TILE/2,v.p.y-ROWS*TILE/2)+.1*(v.k%13);
+  options.sort((a,b)=>score(b)-score(a)||a.k-b.k);const goal=options[0];if(!goal)continue;
+  const route=r.routeTo(goal.k),segments=walkSegments(route,30),back=routesFrom(zone,goal.p,5),next=back?.q.map(k=>({k,p:back.nodes.get(k),d:back.depth.get(k)})).filter(v=>v.d>=2&&v.d<=5&&!nearGate(v.p,back.gates,24)).sort((a,b)=>score(b)-score(a)||a.k-b.k)[0];
+  const loop=next?makeSegments(back.routeTo(next.k),27):[still(goal.p,1500)];
+  motions[n.id]={id:n.id,zone,at:now,segments,duration:totalTime(segments),loop,stationary:false,mode:'patrol',version:2};changed.push(n.id)
+ }return changed
+}
 export function nearbyConductActors(p,custom=[],motions={},now=Date.now(),radius=130,roamOnly=false){
  return [...populationFor(p.zone).npcs,...custom.filter(n=>n.zone===p.zone)].filter(n=>!roamOnly||!n.resident&&(n.segments||!['Merchant','Innkeeper','Priest','Craftsperson'].includes(n.role))).map(n=>({npc:n,pos:livingNpcPosition(n,motions,now)})).filter(o=>distance(o.pos,p)<=radius)
 }
 export function applyNpcConductMotion(p,custom,motions,now,mode){
  const isAvoid=mode==='avoid',heard=nearbyConductActors(p,custom,motions,now,isAvoid?80:130,isAvoid);
  const changed=[];
- for(const {npc,pos} of heard){const current=motions[npc.id];if(isAvoid&&current&&now-current.at<300)continue;
+ for(const {npc,pos} of heard){const current=motions[npc.id];if(isAvoid&&current){
+   const separation=distance(pos,p),elapsed=now-current.at;
+   if(elapsed<(separation<24?300:550))continue;
+   // Don't restart a good escape on every movement packet. Replan only when
+   // the pursuer actually changes the approach or blocks the current path.
+   if(elapsed<current.duration&&current.speaker){
+    const moved=distance(current.speaker,p),future=motionPosition(current,now+400),gain=future?distance(future,p)-separation:0;
+    if(moved<9&&gain>=-2||moved<22&&gain>4&&separation>26)continue;
+   }
+  }
   const crowd=[...populationFor(p.zone).npcs,...custom.filter(n=>n.zone===p.zone)].filter(n=>n.id!==npc.id).map(n=>({npc:n,motions}));const motion=planConductMotion(p.zone,npc,pos,p,now,mode,crowd);if(motion){motions[npc.id]=motion;changed.push(npc.id)}}
  return {heard:heard.map(o=>o.npc.id),changed}
 }
 
 const REACH=30, TALK_REACH=39;
+export const TAX_DIALOGUE_REACH=120;
 const claimed=(claims,id)=>Array.isArray(claims)?claims.includes(id):false;
-export function nearbyPopulation(zone,x,y,claims=[],now=Date.now(),motions={}){
+export function nearbyPopulation(zone,x,y,claims=[],now=Date.now(),motions={},taxed=false){
  const {npcs,caches}=populationFor(zone),p={x,y};if(!Number.isFinite(x)||!Number.isFinite(y))return null;
  const loot=caches.filter(c=>!claimed(claims,c.id)&&distance(p,c)<=REACH&&clearSegment(zone,p,c))
    .map(c=>({id:c.id,x:c.x,y:c.y,kind:'loot',distance:distance(p,c),label:c.style==='stash'?'Search hidden cache':'Open chest'}));
- const people=npcs.map(n=>({...livingNpcPosition(n,motions,now),npc:n})).filter(o=>o.npc.resident?nearInteriorService(zone,x,y):distance(p,o)<=TALK_REACH&&clearSegment(zone,p,o))
-  .map(o=>({id:o.npc.id,x:o.x,y:o.y,kind:o.npc.resident?'resident':'npc',distance:distance(p,o),label:'Talk to '+o.npc.role}));
+ const people=npcs.map(n=>({...livingNpcPosition(n,motions,now),npc:n})).filter(o=>o.npc.resident&&nearInteriorService(zone,x,y)||(!o.npc.resident||taxed)&&distance(p,o)<=(taxed?TAX_DIALOGUE_REACH:TALK_REACH)&&clearSegment(zone,p,o))
+  .map(o=>({id:o.npc.id,x:o.x,y:o.y,kind:o.npc.resident&&nearInteriorService(zone,x,y)?'resident':'npc',distance:distance(p,o),label:'Talk to '+o.npc.role}));
  return [...loot,...people].sort((a,b)=>a.distance-b.distance)[0]||null;
 }
 function closeEnough(p,obj,r){return distance(p,obj)<=r&&canStand(p.x,p.y,p.zone)&&clearSegment(p.zone,p,obj)}
@@ -284,7 +312,8 @@ export function talkToNpc(p,id,now=Date.now(),motions={}){
  if(!p||typeof id!=='string'||id.length>100)return {error:'Unknown person'};
  const npc=populationFor(p.zone).npcs.find(n=>n.id===id);
  if(!npc)return {error:'No such person here'};
- if(npc.resident?!nearInteriorService(p.zone,p.x,p.y):!closeEnough(p,livingNpcPosition(npc,motions,now),TALK_REACH+7))return {error:'Move closer to talk'};
- const rebuke=conductDialogue(p,npc.id,now);if(rebuke)return {message:npc.name+' · '+npc.role+': '+rebuke,resident:npc.resident,name:npc.name,role:npc.role,shunned:true};
+ const rebuke=conductDialogue(p,npc.id,now),serviceNear=npc.resident&&nearInteriorService(p.zone,p.x,p.y),range=rebuke?TAX_DIALOGUE_REACH+7:TALK_REACH+7;
+ if(!serviceNear&&(npc.resident&&!rebuke||!closeEnough(p,livingNpcPosition(npc,motions,now),range)))return {error:'Move closer to talk'};
+ if(rebuke)return {message:npc.name+' · '+npc.role+': '+rebuke,resident:!!serviceNear,name:npc.name,role:npc.role,shunned:true};
  const lesson=learnNpc(p,npc.role);return {message:npc.name+' · '+npc.role+': '+(npc.resident?'Welcome. How can I help you?':npc.greeting)+(lesson?' · '+lesson.label+': +1 '+lesson.ability:''),resident:npc.resident,name:npc.name,role:npc.role,...(lesson?{lesson}:{})};
 }

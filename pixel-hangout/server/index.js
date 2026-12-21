@@ -13,7 +13,7 @@ import {createAbilityRoll,validateAssignment} from '../shared/ability-rolls.js';
 import {equipmentFor,equipGear} from '../shared/equipment.js';
 import {attachTabletop} from './tabletop.js';
 import {editNpc,publicNpc,customNpcInfo,customNpcAction} from '../shared/custom-npcs.js';
-import {claimLoot,talkToNpc,populationFor,npcPosition,conductAvoidanceTargets,nearbyConductActors,applyNpcConductMotion,livingNpcPosition} from '../shared/population.js';
+import {claimLoot,talkToNpc,populationFor,npcPosition,conductAvoidanceTargets,nearbyConductActors,applyNpcConductMotion,livingNpcPosition,normalizeCrowdedPatrols} from '../shared/population.js';
 import { SPAWN, canStand, findInteraction, zoneInfo, worldLocations, teleportSpots, nearInteriorService } from '../shared/map.js';
 import { RACES } from '../shared/races.js';
 import {newCharacter,travel,explore,recordVisit,useItem,service,levelUp,levelDown,selectSubclass,characterCheck,setAbilities,validPriceMultiplier,quoteMatches,taxQuoteMatches,activeBigotTax} from '../shared/rules.js';
@@ -52,6 +52,7 @@ io.on('connection', (socket) => {
     socket.join('world');socket.emit('world-locations',locationNames);broadcastNpcs();
     reply({id:socket.id,players:roster(player)});
     sendNpcMotion(player);
+    if(normalizeCrowdedPatrols(player.zone,customNpcs,npcMotions,Date.now()).length)broadcastNpcMotion(player.zone);
     if(!player.ghost)socket.to('world').emit('player', publicPlayer(player));
   });
 

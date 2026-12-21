@@ -1,7 +1,7 @@
 // Persistent, campaign-scoped DM-created actors. Only proximity-authorized players
 // receive dialogue/shop/quest details; visuals expose no private quest text.
 import {worldLocations,zoneInfo,teleportSpots,canStand,interactions} from './map.js';
-import {populationFor,npcPosition} from './population.js';
+import {populationFor,npcPosition,TAX_DIALOGUE_REACH} from './population.js';
 import {RACES} from './races.js';
 import {ITEMS,addItem,awardXP,marketPrice,activeBigotTax,conductDialogue} from './rules.js';
 import {BASE_GEAR,RARITIES,gearInfo,gearKey,equipmentFor} from './equipment.js';
@@ -44,7 +44,8 @@ export function npcNearby(p,n,radius=44){
  const count=Math.max(1,Math.ceil(near(p,n)/4));for(let i=0;i<=count;i++){if(!canStand(p.x+(n.x-p.x)*i/count,p.y+(n.y-p.y)*i/count,p.zone))return false}return true;
 }
 export function customNpcInfo(p,n,multiplier=1,now=Date.now()){
- if(!npcNearby(p,n))return {error:'Move closer to this NPC.'};
+ const remote=!npcNearby(p,n);if(remote&&!(activeBigotTax(p,now)!==1&&npcNearby(p,n,TAX_DIALOGUE_REACH+7)))return {error:'Move closer to this NPC.'};
+ if(remote)return {customNpc:{...publicNpc(n),name:n.name,dialogue:conductDialogue(p,n.id,now),stock:[],quest:null,remote:true}};
  const q=p.customQuests?.[n.id]||null,quest=n.quest?{...n.quest,accepted:!!q,completed:q==='complete'}:null;
  return {customNpc:{...publicNpc(n),name:n.name,dialogue:conductDialogue(p,n.id,now)||n.dialogue,stock:n.stock.filter(s=>gearInfo(s.key)?.rarity!=='mythic').map(s=>({...s,basePrice:s.price,price:marketPrice(s.price,multiplier,activeBigotTax(p,now)),name:itemName(s.key)})),quest}};
 }

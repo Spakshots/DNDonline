@@ -1,6 +1,6 @@
 // Pixel-art residents, travelers and discoverable containers.
 // NPCs deliberately have NO overhead text. The world keeps player labels unchanged.
-import {populationFor,npcPosition,nearbyPopulation,livingNpcPosition,motionPosition,crowdSafeStep} from '/shared/population.js';
+import {populationFor,npcPosition,nearbyPopulation,livingNpcPosition,motionPosition,crowdSafeStep,TAX_DIALOGUE_REACH} from '/shared/population.js';
 import {npcNearby} from '/shared/custom-npcs.js';
 import {canStand} from '/shared/map.js';
 import {RACES} from '/shared/races.js';
@@ -85,11 +85,11 @@ export class PopulationView {
   const motion=this.motions[n.npc.id];if(!motion&&!n.motionClock)return false;
   const box=n.box,sprite=n.sprite;
   if(motion){
-   if(n.motionClock?.at!==motion.at)n.motionClock={at:motion.at,t:motion.at};
-   const clock=n.motionClock,delay=now-110,advance=Math.min(Math.max(0,delay-clock.t),dt*(clock.t<delay-300?1.35:1));
+   if(n.motionClock?.at!==motion.at){const prev=n.motionClock?.t??now-110;n.motionClock={at:motion.at,t:Math.max(motion.at,Math.min(now-110,prev))}};
+   const clock=n.motionClock,delay=now-110,advance=Math.min(Math.max(0,delay-clock.t),dt*(clock.t<delay-300?1.20:1));
    const p=motionPosition(motion,clock.t+advance),dx=p.x-box.x,dy=p.y-box.y,d=Math.hypot(dx,dy);
    // Catch up at walking speed rather than snapping on receipt of a new route.
-   const before={x:box.x,y:box.y},next=this.separate(n,p,dt*.14),vx=next.x-before.x,vy=next.y-before.y,step=Math.hypot(vx,vy);
+   const before={x:box.x,y:box.y},next=this.separate(n,p,dt*.115),vx=next.x-before.x,vy=next.y-before.y,step=Math.hypot(vx,vy);
    box.setPosition(next.x,next.y).setDepth(next.y);if(Math.hypot(p.x-next.x,p.y-next.y)<Math.max(2,dt*.10))clock.t+=advance;
    const dir=step>.05?(Math.abs(vx)>Math.abs(vy)?'side':vy<0?'up':'down'):(p.facing==='left'||p.facing==='right'?'side':p.facing);sprite.setFlipX(step>.05?vx<0:p.facing==='left');sprite.setFrame(step>.05?dir+Math.floor(now/Math.max(75,170-step/Math.max(1,dt)*600))%4:dir+'Idle0');
    return true
@@ -97,13 +97,13 @@ export class PopulationView {
   n.motionClock=null;return false
  }
  near(x,y,now=Date.now()){
-  const ordinary=nearbyPopulation(this.zone,x,y,[...this.claims],now,this.motions),custom=this.custom.map(c=>({...c.npc,...livingNpcPosition(c.npc,this.motions,now)})).filter(n=>npcNearby({zone:this.zone,x,y},n,39)).map(n=>({id:n.id,x:n.x,y:n.y,kind:'npc',distance:Math.hypot(x-n.x,y-n.y),label:'Talk to '+n.role}));return [ordinary,...custom].filter(Boolean).sort((a,b)=>a.distance-b.distance)[0]||null;
+  const taxed=window.realmTaxFactor?.()>1,ordinary=nearbyPopulation(this.zone,x,y,[...this.claims],now,this.motions,taxed),custom=this.custom.map(c=>({...c.npc,...livingNpcPosition(c.npc,this.motions,now)})).filter(n=>npcNearby({zone:this.zone,x,y},n,taxed?TAX_DIALOGUE_REACH:39)).map(n=>({id:n.id,x:n.x,y:n.y,kind:'npc',distance:Math.hypot(x-n.x,y-n.y),label:'Talk to '+n.role}));return [ordinary,...custom].filter(Boolean).sort((a,b)=>a.distance-b.distance)[0]||null;
  }
  update(now=Date.now()){
   const dt=Math.min(60,Math.max(1,now-this.frameAt));this.frameAt=now;for(const [id,r] of this.reactions)if(now-r.at>1100){r.marker.destroy();this.reactions.delete(id)}
   for(const n of this.npcs){const {npc,box,sprite}=n;if(this.motionPose(n,now,dt))continue;
    const p=npcPosition(npc,now);
-   const next=npc.resident?{x:box.x,y:box.y}:this.separate(n,p,dt*.06),dx=next.x-box.x,dy=next.y-box.y,moving=Math.hypot(dx,dy)>.035,dir=moving?(Math.abs(dx)>Math.abs(dy)?'side':dy>0?'down':'up'):(p.facing==='left'||p.facing==='right'?'side':p.facing),
+   const next=npc.resident?{x:box.x,y:box.y}:this.separate(n,p,dt*.043),dx=next.x-box.x,dy=next.y-box.y,moving=Math.hypot(dx,dy)>.035,dir=moving?(Math.abs(dx)>Math.abs(dy)?'side':dy>0?'down':'up'):(p.facing==='left'||p.facing==='right'?'side':p.facing),
     phase=moving?Math.floor((now+npc.phase)/160)%4:Math.floor((now+npc.phase)/600)%4;
    sprite.setFrame(moving?dir+phase:dir+'Idle'+(this.scene.reduced?0:phase)).setFlipX(moving?dx<0:p.facing==='left');
    box.setPosition(next.x,next.y).setDepth(next.y);

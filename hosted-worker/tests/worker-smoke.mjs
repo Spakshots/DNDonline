@@ -10,7 +10,7 @@ import worker from '../dist/server/index.js';
 const db=new DatabaseSync(':memory:');
 db.exec(await readFile(new URL('../drizzle/0000_hosted_dnd.sql',import.meta.url),'utf8'));
 db.prepare('INSERT INTO dnd_state(id,version,payload) VALUES(1,7,?)').run(JSON.stringify({legacy:'untouched'}));
-db.exec(await readFile(new URL('../drizzle/0001_accounts_campaigns.sql',import.meta.url),'utf8'));
+db.exec(await readFile(new URL('../drizzle/0001_accounts_campaigns.sql',import.meta.url),'utf8'));db.exec(await readFile(new URL('../drizzle/0002_dm_development_requests.sql',import.meta.url),'utf8'));
 class LocalStatement {
  constructor(sql,params=[]){this.sql=sql;this.params=params}
  bind(...params){return new LocalStatement(this.sql,params)}
@@ -18,7 +18,7 @@ class LocalStatement {
  async all(){return {results:db.prepare(this.sql).all(...this.params)}}
  async run(){const r=db.prepare(this.sql).run(...this.params);return {meta:{changes:Number(r.changes)}}}
 }
-const maps=new Map(),env={DND_INVITE_PASSWORD:'local-fixture-invite',DM_PASSWORD:'local-fixture-dm',PORTAL_ORIGINS:'https://sankrillion.com',DND_AUTH_PEPPER:'fixture-high-entropy-auth-pepper-not-production',DB:{prepare:s=>new LocalStatement(s),async batch(stmts){db.exec('BEGIN');try{const results=stmts.map(t=>{const r=db.prepare(t.sql).run(...t.params);return {meta:{changes:Number(r.changes)}}});db.exec('COMMIT');return results}catch(e){db.exec('ROLLBACK');throw e}}},BUCKET:{async put(k,data,options){maps.set(k,{body:data.slice(),httpMetadata:options.httpMetadata})},async get(k){return maps.get(k)||null}}};
+const maps=new Map(),env={DND_INVITE_PASSWORD:'local-fixture-invite',DM_PASSWORD:'local-fixture-dm',PORTAL_ORIGINS:'https://sankrillion.com',DND_AUTH_PEPPER:'fixture-high-entropy-auth-pepper-not-production',DND_REVIEW_TOKEN:'local-fixture-review-not-production',DB:{prepare:s=>new LocalStatement(s),async batch(stmts){db.exec('BEGIN');try{const results=stmts.map(t=>{const r=db.prepare(t.sql).run(...t.params);return {meta:{changes:Number(r.changes)}}});db.exec('COMMIT');return results}catch(e){db.exec('ROLLBACK');throw e}}},BUCKET:{async put(k,data,options){maps.set(k,{body:data.slice(),httpMetadata:options.httpMetadata})},async get(k){return maps.get(k)||null}}};
 const origin='https://realm.example',nativeNow=Date.now;let now=nativeNow();
 Date.now=()=>now;
 function req(path,{method='GET',cookie,origin:from=origin,body,ip='203.0.113.1'}={}){return worker.fetch(new Request(origin+path,{method,headers:{origin:from,'cf-connecting-ip':ip,...(cookie?{cookie}:{}),...(body?{'content-type':path.startsWith('/api/')?'application/json':'application/x-www-form-urlencoded'}:{})},...(body?{body}:{} )}),env)}
@@ -53,6 +53,26 @@ try{
  assert.equal((await form('/campaign/join',b,{code},'203.0.113.2')).status,303);
  const playerHTML=await (await req('/campaign',{cookie:b})).text();assert(!playerHTML.includes(code));assert(!playerHTML.includes('id="copy-join-code"'));assert.equal((await req('/invite-copy.js',{cookie:b})).status,404);assert.match(playerHTML,/adventurer/);
  assert.equal((await req('/',{cookie:a})).headers.get('location'),'/play');
+
+ // DM submits a voluntary development request with private PDF; no login secret
+ // or other campaign content is collected. Only host/download and reviewer access.
+ assert.equal((await req('/dm-requests',{cookie:b})).status,403);
+ const feedbackPage=await req('/dm-requests',{cookie:a});assert.equal(feedbackPage.status,200);assert.match(await feedbackPage.text(),/project owner and development assistant/);
+ const fixturePdf='%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n';
+ const submitFeedback=(cookie,consent='yes',file=fixturePdf,source=origin)=>{const form=new FormData();form.set('title','Fixture feature');form.set('message','Fixture feedback only');form.set('consent',consent);form.set('pdf',new Blob([file],{type:'application/pdf'}),'fixture.pdf');return worker.fetch(new Request(origin+'/dm-requests',{method:'POST',headers:{origin:source,cookie,'cf-connecting-ip':'203.0.113.6'},body:form}),env)};
+ assert.equal((await submitFeedback(b)).status,403);
+ assert.equal((await submitFeedback(a,'yes',fixturePdf,'https://evil.example')).status,403);
+ assert.equal((await submitFeedback(a,'no')).status,400);
+ assert.equal((await submitFeedback(a,'yes','not a pdf')).status,400);
+ const submitted=await submitFeedback(a);assert.equal(submitted.status,303);assert.equal(submitted.headers.get('location'),'/dm-requests?sent=1');
+ const requests=db.prepare('SELECT id,pdf_name,title,status FROM dnd_development_requests').all();assert.equal(requests.length,1);const requestId=requests[0].id;assert.equal(requests[0].status,'new');
+ assert.equal((await req('/api/dm-requests/'+requestId+'/pdf',{cookie:b})).status,403);
+ const ownPdf=await req('/api/dm-requests/'+requestId+'/pdf',{cookie:a});assert.equal(ownPdf.status,200);assert.equal(await ownPdf.text(),fixturePdf);assert.match(ownPdf.headers.get('content-disposition'),/attachment/);
+ const review=(path,method='GET',token=env.DND_REVIEW_TOKEN)=>worker.fetch(new Request(origin+path,{method,headers:{Authorization:'Bearer '+token,'cf-connecting-ip':'203.0.113.9'}}),env);
+ assert.equal((await review('/api/owner-requests','GET','incorrect')).status,401);
+ const meta=await (await review('/api/owner-requests')).json();assert.equal(meta.requests.length,1);assert.equal(meta.requests[0].title,'Fixture feature');assert(!meta.requests[0].campaign_id);assert(!meta.requests[0].submitted_by);
+ assert.equal(await (await review('/api/owner-requests/'+requestId+'/pdf')).text(),fixturePdf);
+ assert((await (await review('/api/owner-requests/'+requestId+'/review','POST')).json()).ok);assert.equal(db.prepare('SELECT status FROM dnd_development_requests WHERE id=?').get(requestId).status,'reviewed');
  const asset=await req('/play',{cookie:a});assert.equal(asset.status,200);assert.match(await asset.text(),/socket.io\/socket.io.js/);assert.match(asset.headers.get('Content-Security-Policy'),/script-src 'self'/);
  const js=await req('/socket.io/socket.io.js',{cookie:a});assert.equal(js.status,200);const script=await js.text();assert.match(script,/RealmConnection/);assert(!script.includes(env.DND_INVITE_PASSWORD));assert(!script.includes(env.DM_PASSWORD));
  const A=await event(a,'join',{name:'Aster',race:6}),B=await event(b,'join',{name:'Bela',race:0,className:'Wizard'});
@@ -73,6 +93,7 @@ try{
  assert.equal((await req(url,{cookie:a})).headers.get('content-type'),'image/png');
  const gateC=null,c=await register('CyrusAcct','203.0.113.3',gateC);
  assert.equal((await form('/campaign/host',c,{name:'Other campaign',startLevel:'5',maxLevel:'6',subclasses:'off',multiclass:'off',hunger:'off',startingGold:'90',startingRations:'7',progression:'milestone'},'203.0.113.3')).status,303);
+ assert.equal((await req('/api/dm-requests/'+requestId+'/pdf',{cookie:c})).status,404);assert(!(await (await req('/dm-requests',{cookie:c})).text()).includes('Fixture feature'));
  const C=await event(c,'join',{name:'Cyrus',race:2});assert.notEqual(C.ack.id,aid);
  const cp=C.ack.players.find(p=>p.id===C.ack.id);assert.equal(cp.level,5);assert.equal(cp.gold,90);assert.equal(cp.inventory.ration,7);assert.equal(cp.rules.hunger,false);assert.equal(cp.rules.progression,'milestone');
  assert((await event(c,'subclass',{className:'Fighter'})).ack.error);

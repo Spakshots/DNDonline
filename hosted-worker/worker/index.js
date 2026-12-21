@@ -31,8 +31,8 @@ async function body(req,limit){
 const escapeHTML=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pageSecurity="default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; script-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 function accessPage(heading,content,note='',status=200){
- const markup='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DNDonline · '+escapeHTML(heading)+'</title><link rel="icon" type="image/svg+xml" sizes="96x96" href="/favicon.svg?v=5"><meta name="description" content="DNDonline: a multiplayer pixel-art tabletop adventure. Sign in, host a campaign or join friends with their campaign code."><style>*{box-sizing:border-box}body{margin:0;color:#f1dfb0;font:16px ui-monospace,monospace;background:radial-gradient(ellipse at 50% 25%,#284a3f,#0e211e 70%);min-height:100svh;display:grid;place-items:center;padding:18px}main{width:min(460px,100%);padding:30px;border:1px solid #63846a;border-radius:12px;background:#183129;box-shadow:0 18px 80px #0c1713}h1{font-size:34px;margin:0 0 12px}h2{font-size:21px;margin:8px 0}p{line-height:1.5;color:#c8c4aa}form{display:grid;gap:12px;margin:15px 0}input,select,button,.button{font:inherit;padding:13px;border-radius:6px}input,select{border:1px solid #63846a;background:#10231c;color:#f7e6be;min-width:0;width:100%}button,.button{display:block;text-align:center;background:#ddbd75;border:0;color:#14251c;font-weight:bold;cursor:pointer;text-decoration:none}a{color:#e9c981}.note{color:#f4a888}.secondary{background:#29483a;color:#f1dfb0;border:1px solid #6c8a6b}.box{padding:18px 0;border-top:1px solid #54715c}.key{padding:12px;border:1px dashed #b79e67;letter-spacing:.2em;background:#10231c;color:#f9df9b;font-weight:bold;user-select:all;overflow-wrap:anywhere}#copy-join-code{width:100%;margin:0 0 14px}.rule-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.rule-grid label{display:grid;gap:6px;font-size:13px}.rule-grid select,.rule-grid input{width:100%}.sub{font-size:13px}@media(max-width:390px){.rule-grid{grid-template-columns:1fr}}.tag{font-size:13px;letter-spacing:.1em;color:#b7c5a3}</style></head><body><main><p class="tag">THE COASTAL REALM</p><h1>'+escapeHTML(heading)+'</h1>'+(note?'<p class="note" role="alert">'+escapeHTML(note)+'</p>':'')+content+'</main></body></html>';
- return new Response(markup,{status,headers:{'Content-Type':'text/html; charset=utf-8',...noCache,'Content-Security-Policy':pageSecurity,...(['Your campaign','Choose a campaign','Campaign settings'].includes(heading)?{'X-Robots-Tag':'noindex, nofollow'}:{})}})
+ const markup='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DNDonline · '+escapeHTML(heading)+'</title><link rel="icon" type="image/svg+xml" sizes="96x96" href="/favicon.svg?v=5"><meta name="description" content="DNDonline: a multiplayer pixel-art tabletop adventure. Sign in, host a campaign or join friends with their campaign code."><style>*{box-sizing:border-box}body{margin:0;color:#f1dfb0;font:16px ui-monospace,monospace;background:radial-gradient(ellipse at 50% 25%,#284a3f,#0e211e 70%);min-height:100svh;display:grid;place-items:center;padding:18px}main{width:min(460px,100%);padding:30px;border:1px solid #63846a;border-radius:12px;background:#183129;box-shadow:0 18px 80px #0c1713}h1{font-size:34px;margin:0 0 12px}h2{font-size:21px;margin:8px 0}p{line-height:1.5;color:#c8c4aa}form{display:grid;gap:12px;margin:15px 0}input,select,textarea,button,.button{font:inherit;padding:13px;border-radius:6px}input,select,textarea{border:1px solid #63846a;background:#10231c;color:#f7e6be;min-width:0;width:100%}button,.button{display:block;text-align:center;background:#ddbd75;border:0;color:#14251c;font-weight:bold;cursor:pointer;text-decoration:none}a{color:#e9c981}.note{color:#f4a888}.secondary{background:#29483a;color:#f1dfb0;border:1px solid #6c8a6b}.box{padding:18px 0;border-top:1px solid #54715c}.key{padding:12px;border:1px dashed #b79e67;letter-spacing:.2em;background:#10231c;color:#f9df9b;font-weight:bold;user-select:all;overflow-wrap:anywhere}#copy-join-code{width:100%;margin:0 0 14px}.rule-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.rule-grid label{display:grid;gap:6px;font-size:13px}.rule-grid select,.rule-grid input{width:100%}.sub{font-size:13px}@media(max-width:390px){.rule-grid{grid-template-columns:1fr}}.tag{font-size:13px;letter-spacing:.1em;color:#b7c5a3}</style></head><body><main><p class="tag">THE COASTAL REALM</p><h1>'+escapeHTML(heading)+'</h1>'+(note?'<p class="note" role="alert">'+escapeHTML(note)+'</p>':'')+content+'</main></body></html>';
+ return new Response(markup,{status,headers:{'Content-Type':'text/html; charset=utf-8',...noCache,'Content-Security-Policy':pageSecurity,...(['Your campaign','Choose a campaign','Campaign settings','Development requests'].includes(heading)?{'X-Robots-Tag':'noindex, nofollow'}:{})}})
 }
 function accountPage(mode='login',note='',status=200){
  const signup=mode==='register';
@@ -262,6 +262,61 @@ async function image(req,env,session,id){
  const map=await env.BUCKET.get('campaigns/'+session.campaign_id+'/maps/'+id);if(!map)return new Response('Not found',{status:404,headers:noCache});
  return new Response(map.body,{headers:{'Content-Type':map.httpMetadata?.contentType||'application/octet-stream',...noCache}});
 }
+// Explicitly submitted development feedback is separate from private campaign content.
+const MAX_REQUEST_PDF=5*1024*1024;
+const reqID=/^[a-f0-9]{32}$/;
+const requestPath=(campaign,id)=>'campaigns/'+campaign+'/development-requests/'+id+'.pdf';
+async function limitedForm(req,max){
+ const length=Number(req.headers.get('content-length')||0);if(length>max)throw Error('oversize');
+ const reader=req.body?.getReader();if(!reader)throw Error('missing-body');const chunks=[];let total=0;
+ while(true){const {done,value}=await reader.read();if(done)break;total+=value.length;if(total>max){await reader.cancel();throw Error('oversize')}chunks.push(value)}
+ const bytes=new Uint8Array(total);let at=0;for(const c of chunks){bytes.set(c,at);at+=c.length}
+ return new Response(bytes,{headers:{'Content-Type':req.headers.get('Content-Type')||''}}).formData()
+}
+const shortText=(value,max)=>typeof value==='string'?value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g,'').trim().slice(0,max):'';
+async function feedbackPage(env,session,note='',status=200){
+ const rows=(await env.DB.prepare('SELECT id,title,message,pdf_name,pdf_size,created_at,status FROM dnd_development_requests WHERE campaign_id=? ORDER BY created_at DESC LIMIT 50').bind(session.campaign_id).all()).results||[];
+ const list=rows.map(r=>'<div class="box"><strong>'+escapeHTML(r.title)+'</strong><small> · '+escapeHTML(r.status)+' · '+escapeHTML(new Date(r.created_at).toISOString().slice(0,10))+'</small><p>'+escapeHTML(r.message)+'</p>'+(r.pdf_name?'<a href="/api/dm-requests/'+r.id+'/pdf">Download your submitted PDF</a>':'')+'</div>').join('');
+ return accessPage('Development requests','<p>Send feedback and written instructions directly to the DNDonline project owner and development assistant for review. This is not an in-campaign chat. Do not include passwords, private player information or unrelated campaign secrets.</p><form action="/dm-requests" method="post" enctype="multipart/form-data"><label>Request title<input name="title" maxlength="100" required placeholder="Feature or bug"></label><label>Details / summary<textarea name="message" rows="5" maxlength="2400" placeholder="What should change?"></textarea></label><label>PDF instructions (optional, up to 5 MB)<input type="file" name="pdf" accept="application/pdf,.pdf"></label><label class="sub"><input style="width:auto" type="checkbox" name="consent" value="yes" required> Share this submission with the project owner and development assistant.</label><button type="submit">Submit request</button></form><a class="button secondary" href="/play">Return to realm</a><h2>Submitted requests</h2>'+(list||'<p>No requests submitted yet.</p>'),note,status)
+}
+async function dmRequests(req,env,session,url){
+ if(!session.dm)return json({error:'Dungeon Master permission required.'},403);
+ if(req.method==='GET')return feedbackPage(env,session,url.searchParams.get('sent')==='1'?'Request received for development review.':'');
+ if(req.method!=='POST')return json({error:'Method not allowed'},405);if(!sameOrigin(req))return json({error:'Invalid request origin'},403);
+ if(!await rateAllowed(req,env,'dm-development-request',4,60))return feedbackPage(env,session,'Please wait before submitting another request.',429);
+ let form;try{form=await limitedForm(req,MAX_REQUEST_PDF+32768)}catch{return feedbackPage(env,session,'PDF or form is too large (maximum 5 MB).',400)}
+ const title=shortText(form.get('title'),100),message=shortText(form.get('message'),2400),file=form.get('pdf'),hasFile=file&&typeof file==='object'&&file.size>0;
+ if(form.get('consent')!=='yes'||!title||(!message&&!hasFile))return feedbackPage(env,session,'Add a title, details or PDF, and confirm sharing.',400);
+ const now=Date.now(),recent=await env.DB.prepare('SELECT count(*) AS n FROM dnd_development_requests WHERE campaign_id=? AND created_at>?').bind(session.campaign_id,now-86400000).first();
+ if(recent?.n>=12)return feedbackPage(env,session,'Daily limit reached; use the existing requests or try tomorrow.',429);
+ const id=rand(16);let name=null,size=null,hash=null;
+ if(hasFile){if(file.size>MAX_REQUEST_PDF||!env.BUCKET)return feedbackPage(env,session,'PDF storage is unavailable or the file exceeds 5 MB.',400);const bytes=new Uint8Array(await file.arrayBuffer());const header=new TextDecoder().decode(bytes.slice(0,8)),eof=new TextDecoder().decode(bytes.slice(-2048));if(!header.startsWith('%PDF-')||!eof.includes('%%EOF'))return feedbackPage(env,session,'Upload a valid PDF document.',400);
+  name=shortText(file.name,120).replace(/[^a-zA-Z0-9._ -]/g,'_')||'instructions.pdf';if(!name.toLowerCase().endsWith('.pdf'))name+='.pdf';size=bytes.length;hash=await digest(bytes);
+  await env.BUCKET.put(requestPath(session.campaign_id,id),bytes,{httpMetadata:{contentType:'application/pdf'}});
+ }
+ await env.DB.prepare('INSERT INTO dnd_development_requests(id,campaign_id,submitted_by,title,message,pdf_name,pdf_size,pdf_hash,created_at) VALUES(?,?,?,?,?,?,?,?,?)').bind(id,session.campaign_id,session.client_id,title,message,name,size,hash,now).run();
+ return redirect('/dm-requests?sent=1')
+}
+async function requestPDF(env,row){
+ if(!row?.pdf_name||!env.BUCKET)return new Response('Not found',{status:404,headers:noCache});
+ const item=await env.BUCKET.get(requestPath(row.campaign_id,row.id));if(!item)return new Response('Not found',{status:404,headers:noCache});
+ return new Response(item.body,{headers:{'Content-Type':'application/pdf','Content-Disposition':'attachment; filename="'+row.pdf_name.replace(/[^a-zA-Z0-9._ -]/g,'_')+'"',...noCache,'Content-Security-Policy':"default-src 'none'; sandbox",'X-Robots-Tag':'noindex, nofollow'}});
+}
+async function ownerRequests(req,env,url){
+ // This secret is separate from account credentials and never served to clients.
+ if(!env.DND_REVIEW_TOKEN||!await secretEquals(req.headers.get('Authorization')?.replace(/^Bearer /,'')||'',env.DND_REVIEW_TOKEN))return json({error:'Unauthorized'},401);
+ if(!await rateAllowed(req,env,'dnd-review',60,120))return json({error:'Try again later'},429);
+ if(url.pathname==='/api/owner-requests'&&req.method==='GET'){
+  const limit=25,offset=Math.min(10000,Math.max(0,Number(url.searchParams.get('offset'))||0));
+  const rows=(await env.DB.prepare('SELECT id,title,message,pdf_name,pdf_size,pdf_hash,created_at,status,reviewed_at FROM dnd_development_requests ORDER BY created_at DESC LIMIT ? OFFSET ?').bind(limit,offset).all()).results||[];
+  return json({requests:rows,next:rows.length===limit?offset+limit:null})
+ }
+ const matched=/^\/api\/owner-requests\/([a-f0-9]{32})\/(pdf|review)$/.exec(url.pathname);if(!matched)return json({error:'Not found'},404);
+ const row=await env.DB.prepare('SELECT id,campaign_id,pdf_name FROM dnd_development_requests WHERE id=?').bind(matched[1]).first();if(!row)return json({error:'Not found'},404);
+ if(matched[2]==='pdf'&&req.method==='GET')return requestPDF(env,row);
+ if(matched[2]==='review'&&req.method==='POST'){await env.DB.prepare("UPDATE dnd_development_requests SET status='reviewed', reviewed_at=? WHERE id=?").bind(Date.now(),row.id).run();return json({ok:true})}
+ return json({error:'Method not allowed'},405)
+}
 const csp="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; media-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 function staticAsset(path,req){
  const a=ASSETS[path];if(!a)return new Response('Not found',{status:404,headers:noCache});
@@ -278,6 +333,7 @@ export default {async fetch(req,env){
 
   if(path==='/favicon.svg'&&['GET','HEAD'].includes(req.method))return staticAsset(path,req);
   if(!env.DB||!accountPepper(env))return path.startsWith('/api/')?json({error:'Realm not configured'},503):accountPage('login','The realm host has not configured access yet.',503);
+  if(path==='/api/owner-requests'||path.startsWith('/api/owner-requests/'))return await ownerRequests(req,env,url);
   const session=await auth(req,env);
   if(path==='/enter')return redirect(landing(session));
   if(path==='/logout'&&req.method==='POST'&&sameOrigin(req)){if(session)await env.DB.prepare('DELETE FROM dnd_account_sessions WHERE token_hash=?').bind(session.token_hash).run();return redirect('/account',cookie('dnd_account_session','',0))}
@@ -288,6 +344,8 @@ export default {async fetch(req,env){
   if(path==='/invite-copy.js'&&(req.method==='GET'||req.method==='HEAD')&&session.dm){
    return new Response(req.method==='HEAD'?null:"const b=document.getElementById('copy-join-code'),c=document.getElementById('campaign-join-code');if(b&&c)b.onclick=async()=>{try{await navigator.clipboard.writeText(c.textContent.trim());b.textContent='Copied!'}catch{const r=document.createRange();r.selectNodeContents(c);getSelection().removeAllRanges();getSelection().addRange(r);b.textContent='Select & copy'}setTimeout(()=>b.textContent='Copy join code',1800)};",{headers:{'Content-Type':'application/javascript; charset=utf-8',...noCache}})
   }
+  if(path==='/dm-requests')return await dmRequests(req,env,session,url);
+  if(/^\/api\/dm-requests\/[a-f0-9]{32}\/pdf$/.test(path)){if(!session.dm||req.method!=='GET')return json({error:'Dungeon Master permission required'},403);const id=path.split('/')[3],row=await env.DB.prepare('SELECT id,campaign_id,pdf_name FROM dnd_development_requests WHERE id=? AND campaign_id=?').bind(id,session.campaign_id).first();return await requestPDF(env,row)}
   if(path==='/')return redirect('/play');
   if(path==='/api/poll'&&req.method==='GET')return await poll(req,env,session,url);
   if(path==='/api/event')return await action(req,env,session);

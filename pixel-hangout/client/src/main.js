@@ -13,7 +13,7 @@ import { RACES } from '/shared/races.js';
 import { TILE,COLS,ROWS,interactions,zoneInfo,worldLocations } from '/shared/map.js';
 import { drawCharacter,drawEquipment,paintMysticForest,paintZone,FRAME_W,FRAME_H } from './art.js';
 import {gearInfo,equipmentFor,armorClass,armorEligible,RARITIES,weaponTrained} from '/shared/equipment.js';
-import {CLASSES,ABILITIES,ITEMS,XP_THRESHOLDS,defaultScores,canMulticlass,levelForXP,SERVICES,servicesFor,merchantProfile,modifier,sellPrice} from '/shared/rules.js';
+import {CLASSES,ABILITIES,ITEMS,XP_THRESHOLDS,defaultScores,canMulticlass,levelForXP,SERVICES,servicesFor,merchantProfile,modifier,sellPrice,marketPrice,validPriceMultiplier} from '/shared/rules.js';
 import {DEFAULT_ENVIRONMENT,environmentFor} from '/shared/environment.js';
 import { applyLightPeriod,setEnvironment,getEnvironment } from './light-cycle.js';
 import {abilityProfile,listAbilities} from '/shared/custom-abilities.js';
@@ -49,7 +49,7 @@ setupWorldDice(socket,()=>selfId,log);
 const scene=()=>game?.scene.getScene('world');
 const show=text=>{status.textContent=text;status.hidden=false};
 const online=()=>{};
-let profile=null;
+let profile=null,priceMultiplier=1;window.realmPriceMultiplier=()=>priceMultiplier;
 const createButton=(text,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=text;b.onclick=fn;return b};
 function refreshPlayer(p){
  if(!p)return;profile={...profile,...p};p=profile;const max=Math.max(1,p.maxHp||10),hp=Math.max(0,Math.min(max,p.hp??10)),food=Math.max(0,Math.min(100,p.hunger??100));
@@ -63,7 +63,7 @@ function refreshPlayer(p){
 }
 setupCustomNpcs({socket,scene:()=>scene(),onProfile:refreshPlayer,getPosition:()=>scene()?.me,onClose:()=>{$('dm-advanced-panel').hidden=false}});
 function request(event,data){
- if(event==='building-service'){const me=scene()?.me;if(me)socket.emit('move',{x:me.x,y:me.y,zone:me.zone,facing:me.facing,moving:false})}
+ if(event==='building-service'){data={...data,priceMultiplier};const me=scene()?.me;if(me)socket.emit('move',{x:me.x,y:me.y,zone:me.zone,facing:me.facing,moving:false})}
  if(event==='roll-check'||event==='dm-roll-check'){$('sheet-panel').hidden=true;$('action-dropdown').hidden=true;$('character-toggle').setAttribute('aria-expanded','false');document.activeElement?.blur?.()}
  socket.timeout(4000).emit(event,data,(err,r)=>{if(err||r?.error){show(r?.error||'Action timed out');sound('error');return}if(r?.profile)refreshPlayer(r.profile);if(r?.message){log(r.message,true);sound('join');show(r.message);setTimeout(()=>{if(status.textContent===r.message)status.hidden=true},2400)}});
 }
@@ -148,6 +148,7 @@ $('dm-teleport-location').onchange=resetTeleport;$('dm-teleport-scope').onchange
 $('dm-teleport').onclick=()=>{const zone=$('dm-teleport-location').value,scope=$('dm-teleport-scope').value,key=zone+':'+scope;if(teleportConfirm!==key){teleportConfirm=key;$('dm-teleport').textContent='Confirm teleport';$('dm-advanced-status').textContent='This moves the selected party to '+$('dm-teleport-location').selectedOptions[0].textContent+'. Click again to confirm.';teleportTimer=setTimeout(resetTeleport,4500);return}resetTeleport();advancedRequest('dm-teleport',{zone,scope})};
 socket.on('world-teleport',data=>{if(!data?.zone||!zoneInfo(data.zone))return;if(tabletop.isOpen())tabletop.close();scene()?.remoteTeleport?.(data);if(!$('exploration-panel').hidden)renderMap();window.worldNotice?.('Party teleported to '+(renamedLocations[data.zone]||zoneInfo(data.zone).name));$('dm-advanced-panel').hidden=true});
 populateLocationSelectors();
+$('dm-price-apply').onclick=()=>{const value=Number($('dm-price-multiplier').value);if(!validPriceMultiplier(value)){$('dm-party-status').textContent='Enter a multiplier from 0.1 to 10.';sound('error');return}socket.timeout(5000).emit('dm-price-multiplier',{value},(err,r)=>{$('dm-party-status').textContent=err?'Price update timed out.':r?.error||r?.message||'Prices updated.';sound(err||r?.error?'error':'join')})};
 $('dm-simple-advanced').onclick=()=>{$('dm-party-panel').hidden=true;$('dm-party-toggle').setAttribute('aria-expanded','false');$('dm-advanced-open').click()};
 $('dm-advanced-open').onclick=()=>{populateLocationSelectors();resetTeleport();fillEnvironment(getEnvironment());$('dm-dropdown').hidden=true;$('dm-menu').setAttribute('aria-expanded','false');$('dm-advanced-panel').hidden=false;$('dm-advanced-status').textContent=''};
 $('dm-advanced-close').onclick=()=>{$('dm-advanced-panel').hidden=true};
@@ -160,17 +161,17 @@ $('dm-env-save').onclick=()=>{const payload=Object.fromEntries(envKeys.map(k=>[k
 let environmentKey='';
 let suspensefulDice=false;function showSuspense(enabled){suspensefulDice=!!enabled;const btn=$('dm-suspense-quick');btn.textContent='Suspenseful Dice · '+(enabled?'On':'Off');btn.setAttribute('aria-pressed',String(!!enabled))}
 $('dm-suspense-quick').onclick=()=>socket.timeout(5000).emit('dm-suspenseful-dice',{enabled:!suspensefulDice},(err,r)=>{if(err||r?.error){$('dm-party-status').textContent=r?.error||'Connection timed out';sound('error');return}showSuspense(r.enabled);$('dm-party-status').textContent=r.message;sound('join')});
-socket.on('board-state',state=>{const keyEnv=JSON.stringify(environmentFor(state.environment));if(keyEnv!==environmentKey){environmentKey=keyEnv;setEnvironment(state.environment)}showSuspense(state.suspensefulDice);const host=state.dm===true&&(!state.campaign||state.campaign.role==='host');$('dm-party-toggle').hidden=!host;$('dm-advanced-open').hidden=!host;if(!host){$('dm-advanced-panel').hidden=true;if(dmSheet){dmSheet=null;$('sheet-panel').hidden=true}}if(!host){$('dm-party-panel').hidden=true;dmRoster=[];dmRosterKey='';return}const players=Array.isArray(state.partyRoster)?state.partyRoster:[];const key=JSON.stringify(players);if(key!==dmRosterKey){dmRoster=players;dmRosterKey=key;if(!$('dm-party-panel').hidden)drawDMParty()}});
+socket.on('board-state',state=>{const nextPrice=validPriceMultiplier(state.priceMultiplier)?state.priceMultiplier:1;if(nextPrice!==priceMultiplier){priceMultiplier=nextPrice;if(!$('service-panel').hidden)drawBuildingService()}if(document.activeElement!==$('dm-price-multiplier'))$('dm-price-multiplier').value=String(priceMultiplier);const keyEnv=JSON.stringify(environmentFor(state.environment));if(keyEnv!==environmentKey){environmentKey=keyEnv;setEnvironment(state.environment)}showSuspense(state.suspensefulDice);const host=state.dm===true&&(!state.campaign||state.campaign.role==='host');$('dm-party-toggle').hidden=!host;$('dm-advanced-open').hidden=!host;if(!host){$('dm-advanced-panel').hidden=true;if(dmSheet){dmSheet=null;$('sheet-panel').hidden=true}}if(!host){$('dm-party-panel').hidden=true;dmRoster=[];dmRosterKey='';return}const players=Array.isArray(state.partyRoster)?state.partyRoster:[];const key=JSON.stringify(players);if(key!==dmRosterKey){dmRoster=players;dmRosterKey=key;if(!$('dm-party-panel').hidden)drawDMParty()}});
 socket.on('dm-character-notice',d=>{if(d?.message)log(d.message,true)});
 function drawBuildingService(){
  const z=zoneInfo(scene()?.zone);if(z?.biome!=='interior')return;
  $('service-title').textContent=z.name;const list=$('service-content');list.replaceChildren();
  const merchant=merchantProfile(z.id);if(merchant){const subtitle=document.createElement('small');subtitle.className='merchant-specialty';subtitle.textContent=merchant.role+' · '+merchant.specialty;list.append(subtitle)}
- for(const option of servicesFor(z.building.kind,z.id)){const row=document.createElement('div');row.className='item-row';const label=itemDisclosure(serviceIcon(option.id),option.name,'service:'+option.id,serviceDetails(option));const purchase=createButton(option.price?'Buy · '+option.price+' GP':'Use · Free',()=>request('building-service',{id:option.id}));purchase.disabled=option.price>(profile?.gold||0);if(purchase.disabled)purchase.title='Not enough gold';row.append(label,purchase);list.append(row)}
+ for(const option of servicesFor(z.building.kind,z.id)){const row=document.createElement('div');row.className='item-row';const label=itemDisclosure(serviceIcon(option.id),option.name,'service:'+option.id,serviceDetails(option));const price=marketPrice(option.price,priceMultiplier),purchase=createButton(price?'Buy · '+price+' GP':'Use · Free',()=>request('building-service',{id:option.id}));purchase.disabled=price>(profile?.gold||0);if(purchase.disabled)purchase.title='Not enough gold';row.append(label,purchase);list.append(row)}
  if(z.building.kind==='shop'){
   const heading=document.createElement('h3');heading.textContent='Sell items';list.append(heading);
   const inventory=profile?.inventory||{},equipped=equipmentFor(profile);
-  for(const [key,n] of Object.entries(inventory)){const price=sellPrice(key);if(price===null)continue;const row=document.createElement('div');row.className='item-row';row.append(itemDisclosure(key,(ITEMS[key]?.name||gearInfo(key)?.name||key)+' × '+n,'sell'));const b=createButton('Sell · '+price+' GP',()=>request('building-service',{id:'sell:'+key}));b.disabled=n===1&&Object.values(equipped).includes(key);if(b.disabled)b.title='Unequip before selling';row.append(b);list.append(row)}
+  for(const [key,n] of Object.entries(inventory)){const base=sellPrice(key);if(base===null)continue;const price=marketPrice(base,priceMultiplier);const row=document.createElement('div');row.className='item-row';row.append(itemDisclosure(key,(ITEMS[key]?.name||gearInfo(key)?.name||key)+' × '+n,'sell'));const b=createButton('Sell · '+price+' GP',()=>request('building-service',{id:'sell:'+key}));b.disabled=n===1&&Object.values(equipped).includes(key);if(b.disabled)b.title='Unequip before selling';row.append(b);list.append(row)}
  }
 }
 function buildingService(){drawBuildingService();modal('service-panel')}

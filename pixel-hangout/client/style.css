@@ -273,3 +273,5 @@ body:has(#trigger-panel:not([hidden])) .scene-cue{top:55px}
 
 #gift-panel{position:static;inset:auto;max-width:none;max-height:none;margin:10px 0 0;padding:10px;background:#182b22;border:1px solid #85a17d77;box-shadow:none;overflow:visible;border-radius:7px}
 #inventory-columns{position:relative}.gift-item-row{display:flex;justify-content:space-between;gap:6px;align-items:center}.gift-item-row>div:first-child{min-width:0}.gift-item-row small{display:block;font-size:10px;color:#adc1a8;margin-left:26px;margin-top:3px}.gift-qty-controls{display:flex;align-items:center;gap:4px;flex:none}.gift-qty-controls input{width:45px;text-align:center;appearance:textfield;padding:4px}.gift-qty-controls input::-webkit-inner-spin-button{appearance:none}.gift-qty-controls button{padding:3px 6px;min-width:24px;min-height:29px}.gift-mode #inventory-items-column{min-height:100px}
+
+.dm-price-control{display:grid;grid-template-columns:1fr 64px 14px auto;align-items:center;gap:6px;margin:10px 0;font-size:13px}.dm-price-control input{min-width:0;width:64px;text-align:center}.dm-price-control button{padding:6px 8px}

@@ -146,21 +146,24 @@ export function servicesFor(kind,zone){
  }
 }
 export function sellPrice(key){const gear=gearInfo(key);return gear?Math.max(1,Math.floor(gear.price*(1+gear.bonus)/2)):Object.hasOwn(ITEMS,key)?Math.max(1,Math.floor(ITEMS[key].price/2)):null}
-export function service(p,kind,id,zone,now=Date.now()){
+export function validPriceMultiplier(value){return typeof value==='number'&&Number.isFinite(value)&&value>=.1&&value<=10&&Math.abs(value*100-Math.round(value*100))<1e-7}
+export function marketPrice(base,multiplier=1){if(!Number.isFinite(base)||base<0)return 0;return base===0?0:Math.max(1,Math.round(base*(validPriceMultiplier(multiplier)?multiplier:1)))}
+export function quoteMatches(quoted,multiplier=1){return quoted===undefined||quoted===(validPriceMultiplier(multiplier)?multiplier:1)}
+export function service(p,kind,id,zone,now=Date.now(),multiplier=1){
  if(kind==='shop'&&typeof id==='string'&&id.startsWith('sell:')){
-  const key=id.slice(5),price=sellPrice(key);if(price===null||!(p.inventory[key]>0))return {error:'Item not available to sell'};
+  const key=id.slice(5),base=sellPrice(key),price=marketPrice(base,multiplier);if(base===null||!(p.inventory[key]>0))return {error:'Item not available to sell'};
   if(p.inventory[key]===1&&Object.values(equipmentFor(p)).includes(key))return {error:'Unequip this item before selling it'};
   p.inventory[key]--;if(!p.inventory[key])delete p.inventory[key];p.gold+=price;return {message:'Sold '+(gearInfo(key)?.name||ITEMS[key].name)+' for '+price+' GP'}
  }
  const option=servicesFor(kind,zone).find(o=>o.id===id);if(!option)return {error:'Service not offered here'};
- if(p.gold<option.price)return {error:'Not enough gold'};
+ const price=marketPrice(option.price,multiplier);if(p.gold<price)return {error:'Not enough gold'};
  const stockKey=option.gear||option.item||(id==='buy-ration'?'ration':id==='buy-potion'?'potion':null);if(stockKey&&((p.inventory[stockKey]||0)>=999))return {error:'Inventory limit reached'};
  if(id==='meal'&&p.hunger>=100)return {error:'Already full'};
  if((id==='blessing'||id==='rest-home')&&p.hp>=p.maxHp)return {error:'Already at full health'};
  if(id==='rest-home'&&now-(p.lastRest||0)<30000)return {error:'Rest available again soon'};
  if(id==='study'&&p.studied.includes(zone))return {error:'You have already studied this lore'};
  if(id==='quest'&&p.quests.includes(zone))return {error:'Commission already claimed'};
- p.gold-=option.price;
+ p.gold-=price;
  if(id==='meal')p.hunger=Math.min(100,p.hunger+40);
  if(id==='rest'){p.hp=p.maxHp;p.hunger=Math.min(100,p.hunger+20)}
  if(id==='buy-ration')addItem(p,'ration');if(id==='buy-potion')addItem(p,'potion');if(option.gear&&gearInfo(option.gear))addItem(p,option.gear);if(option.item&&Object.hasOwn(ITEMS,option.item))addItem(p,option.item);

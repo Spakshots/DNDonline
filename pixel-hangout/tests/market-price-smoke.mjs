@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {marketPrice,validPriceMultiplier,quoteMatches,service,newCharacter,sellPrice} from '../shared/rules.js';
+import {customNpcInfo,customNpcAction} from '../shared/custom-npcs.js';
+assert.equal(marketPrice(5,2),10);assert.equal(marketPrice(5,.5),3);assert.equal(marketPrice(0,10),0);assert.equal(marketPrice(1,.1),1);
+for(const invalid of [0,-1,11,NaN,Infinity,'2',1.001])assert(!validPriceMultiplier(invalid));assert(validPriceMultiplier(1.25));assert(!quoteMatches(1,2));assert(quoteMatches(2,2));
+const p={...newCharacter('Fighter'),gold:100,zone:'emberhaven',x:320,y:248};
+assert(service(p,'shop','buy-ration','test',Date.now(),2).message);assert.equal(p.gold,96);assert(service(p,'shop','sell:ration','test',Date.now(),2).message);assert.equal(p.gold,98);
+const n={id:'npc-test',name:'Mara',zone:'emberhaven',x:320,y:248,role:'Merchant',stock:[{key:'ration',count:2,price:5}],dialogue:'Welcome'};
+assert.equal(customNpcInfo(p,n,2).customNpc.stock[0].price,10);assert.equal(customNpcInfo(p,n,2).customNpc.stock[0].basePrice,5);assert(customNpcAction(p,n,'buy','ration',2).message.includes('10 GP'));assert.equal(p.gold,88);assert.equal(n.stock[0].price,5);assert.equal(n.stock[0].count,1);
+console.log('PASS: integer GP rounding, bounds, stale quote validation, same authoritative buy/sell and finite NPC prices.');

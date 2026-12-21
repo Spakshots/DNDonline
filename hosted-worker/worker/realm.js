@@ -8,7 +8,7 @@ import {changeAbility,rollAbility,visibleAbilities} from '../shared/custom-abili
 import {createAbilityRoll,validateAssignment} from '../shared/ability-rolls.js';
 import {SPAWN,canStand,findInteraction,zoneInfo,worldLocations,teleportSpots,nearInteriorService} from '../shared/map.js';
 import {RACES} from '../shared/races.js';
-import {newCharacter,travel,explore,recordVisit,useItem,service,levelUp,levelDown,selectSubclass,characterCheck,setAbilities,SERVICES,campaignRules} from '../shared/rules.js';
+import {newCharacter,travel,explore,recordVisit,useItem,service,levelUp,levelDown,selectSubclass,characterCheck,setAbilities,SERVICES,campaignRules,validPriceMultiplier,quoteMatches} from '../shared/rules.js';
 import {editNpc,publicNpc,customNpcInfo,customNpcAction} from '../shared/custom-npcs.js';
 import {claimLoot,talkToNpc} from '../shared/population.js';
 import {equipmentFor,equipGear} from '../shared/equipment.js';
@@ -38,7 +38,7 @@ function spawn(b,unique=false){return Array.from({length:30},(_,i)=>({x:.1+(i%6)
 function visibleBoard(b,dm,players){const allowed=dm||b.active,objects=b.objects.filter(o=>dm||!o.hidden&&!players[o.ownerId]?.ghost);return {active:b.active,grid:b.grid,revision:b.revision,objects:allowed?objects:[],...visibleInitiative({...b,objects},dm,allowed),...(dm?{notes:b.notes}:{})}}
 const boardFor=(b,session,players={},live=new Set())=>({...visibleBoard(b,!!session.dm,players),dm:!!session.dm,suspensefulDice:!!b.suspensefulDice,environment:environmentFor(b.environment),characterActions:visibleAbilities(Object.values(players),!!session.dm,session.client_id),encounter:encounterView(b,!!session.dm,session.client_id),...(session.dm?{roster:tokenRoster(Object.values(players)),partyRoster:Object.values(players).map(p=>({id:p.id,name:p.name,className:p.className,classes:p.classes,level:p.level,hp:p.hp,maxHp:p.maxHp,active:live.has(p.id),diceLocked:!!p.diceLocked,checkLocked:!!p.checkLocked}))}:{}),campaign:{name:session.campaign_name,role:session.dm?'host':'player',...(session.dm?{code:session.campaign_code}:{})}});
 export function snapshot(s,session,live,since,version){const id=session.client_id,dm=!!session.dm,b=s.board,allowed=dm||b.active;
- return {id,dm,realmId:session.campaign_id,version,seq:s.seq,players:Object.values(s.players).filter(p=>live.has(p.id)&&p.id!==id&&!p.ghost).map(publicPlayer),profile:privateProfile(s.players[id]),board:{...boardFor(b,session,s.players,live),customNpcs:(s.customNpcs||[]).map(publicNpc),...(dm?{npcEditor:s.customNpcs||[]}:{})},locations:s.locationNames||{},map:allowed&&b.mapId?'/api/map/'+b.mapId:null,explorers:allowed?Object.values(b.explorers).filter(e=>live.has(e.id)&&(e.id===id||!s.players[e.id]?.ghost)&&(!e.inside||dm||!b.objects.find(o=>o.id===e.inside)?.hidden)).map(publicExplorer):[],events:s.events.filter(e=>e.seq>since&&(!e.target||e.target===id)&&(!e.data?.id||e.data.id===id||!s.players[e.data.id]?.ghost)).map(({target,...e})=>e)}
+ return {id,dm,realmId:session.campaign_id,version,seq:s.seq,players:Object.values(s.players).filter(p=>live.has(p.id)&&p.id!==id&&!p.ghost).map(publicPlayer),profile:privateProfile(s.players[id]),board:{...boardFor(b,session,s.players,live),priceMultiplier:s.priceMultiplier||1,customNpcs:(s.customNpcs||[]).map(publicNpc),...(dm?{npcEditor:s.customNpcs||[]}:{})},locations:s.locationNames||{},map:allowed&&b.mapId?'/api/map/'+b.mapId:null,explorers:allowed?Object.values(b.explorers).filter(e=>live.has(e.id)&&(e.id===id||!s.players[e.id]?.ghost)&&(!e.inside||dm||!b.objects.find(o=>o.id===e.inside)?.hidden)).map(publicExplorer):[],events:s.events.filter(e=>e.seq>since&&(!e.target||e.target===id)&&(!e.data?.id||e.data.id===id||!s.players[e.data.id]?.ghost)).map(({target,...e})=>e)}
 }
 const no=(error,extra={})=>({changed:false,ack:{error,...extra}}),yes=(ack={ok:true})=>({changed:true,ack});
 function stairExit(b,e,now){const o=b.objects.find(o=>o.id===e.inside);
@@ -138,6 +138,7 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
  if(event==='dm-environment'){
   if(!dm)return no('Dungeon Master permission required.');const value=validateEnvironment(d);if(!value)return no('Invalid environment settings.');b.environment=value;b.revision++;return yes({message:'Campaign environment updated.',environment:value})
  }
+ if(event==='dm-price-multiplier'){if(!dm)return no('Dungeon Master permission required.');if(!validPriceMultiplier(d?.value))return no('Enter a price multiplier from 0.1 to 10.');s.priceMultiplier=d.value;b.revision++;return yes({message:'Price multiplier set to '+d.value+'×.',priceMultiplier:d.value})}
  if(event==='dm-suspenseful-dice'){
   if(!dm||typeof d?.enabled!=='boolean')return no('Dungeon Master permission required.');
   b.suspensefulDice=d.enabled;b.revision++;return yes({message:d.enabled?'Suspenseful Dice enabled for the campaign.':'Suspenseful Dice disabled.',enabled:d.enabled});
@@ -275,9 +276,9 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
    if(e.inside&&Math.hypot(e.x-.5,e.y-.28)<.18){const o=b.objects.find(o=>o.id===e.inside);return {changed:false,ack:{message:'Welcome to '+(o?.label||'the house')+'. How can I help?',options:SERVICES[buildingKind(o)]}}}
    const o=b.objects.find(o=>o.id===d?.id&&o.type==='npc'&&!o.hidden);if(o){const n=boardNpcPosition(o,b.objects,now);if(Math.hypot(e.x-n.x,e.y-n.y)<.13)return {changed:false,ack:{message:(o.label||'Resident')+': Safe travels, adventurer.'}}}return no('Walk closer to the resident.')
   }
-  if(event==='board-service'){
+  if(event==='board-service'){if(!quoteMatches(d?.priceMultiplier,s.priceMultiplier||1))return no('Prices changed. Review the new prices.');
    const o=b.objects.find(o=>o.id===e.inside&&o.type==='building'&&!o.hidden);if(!o||Math.hypot(e.x-.5,e.y-.28)>.18)return no('Walk closer to the resident.');
-   const r=service(p,buildingKind(o),d?.id,'board:'+o.id,now);if(r.error)return no(r.error);p._updatedAt=now;return yes({...r,profile:privateProfile(p)});
+   const r=service(p,buildingKind(o),d?.id,'board:'+o.id,now,s.priceMultiplier||1);if(r.error)return no(r.error);p._updatedAt=now;return yes({...r,profile:privateProfile(p)});
   }
   return no('Unknown board action');
  }
@@ -293,8 +294,8 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
   p._lastAct=now;appendEvent(s,event,event==='chat'?{id,name:p.name,text:message}:{id,name:p.name,race:p.race,n:d},p.ghost?id:null);return yes();
  }
  if(event==='jump'){if(now-(p._lastJump||0)<500)return no('Wait a moment.');p._lastJump=now;appendEvent(s,event,{id},p.ghost?id:null);return yes()}
- if(event==='talk-npc'){const custom=(s.customNpcs||[]).find(n=>n.id===d?.id);if(custom){const r=customNpcInfo(p,custom);return {changed:false,ack:r}}const r=talkToNpc(p,d?.id,now);if(r.lesson){p._updatedAt=now;for(const o of b.objects)syncTokenGear(o,p);b.revision++;return yes({...r,profile:privateProfile(p)})}return {changed:false,ack:r}}
- if(event==='custom-npc-action'){const n=(s.customNpcs||[]).find(n=>n.id===d?.id);if(!n)return no('NPC not found.');const r=customNpcAction(p,n,d?.action,d?.key);if(r.error)return no(r.error);p._updatedAt=now;return yes({...r,profile:privateProfile(p)})}
+ if(event==='talk-npc'){const custom=(s.customNpcs||[]).find(n=>n.id===d?.id);if(custom){const r=customNpcInfo(p,custom,s.priceMultiplier||1);return {changed:false,ack:r}}const r=talkToNpc(p,d?.id,now);if(r.lesson){p._updatedAt=now;for(const o of b.objects)syncTokenGear(o,p);b.revision++;return yes({...r,profile:privateProfile(p)})}return {changed:false,ack:r}}
+ if(event==='custom-npc-action'){if(d?.action==='buy'&&!quoteMatches(d?.priceMultiplier,s.priceMultiplier||1))return no('Prices changed. Review the new prices.');const n=(s.customNpcs||[]).find(n=>n.id===d?.id);if(!n)return no('NPC not found.');const r=customNpcAction(p,n,d?.action,d?.key,s.priceMultiplier||1);if(r.error)return no(r.error);p._updatedAt=now;return yes({...r,profile:privateProfile(p)})}
  if(event==='gift-options')return {changed:false,ack:{items:giftItems(p,{includeUnavailable:true}),recipients:Object.values(s.players).filter(q=>q.id!==id&&!q.ghost&&live.has(q.id)).map(q=>({id:q.id,name:q.name}))}};
  if(event==='give-item'){
   if(typeof d?.giftId!=='string'||!/^[-a-zA-Z0-9]{12,80}$/.test(d.giftId))return no('Invalid gift identifier.');
@@ -331,7 +332,7 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
  else if(event==='use-item')r=useItem(p,d?.id,()=> (rollInt(0x1000000)-1)/0x1000000);
  else if(event==='level-up')r=levelUp(p,d?.className);
  else if(event==='subclass')r=selectSubclass(p,d?.className);
- else if(event==='building-service'){const z=zoneInfo(p.zone);if(z?.biome!=='interior'||!nearInteriorService(p.zone,p.x,p.y))return no('Move closer to the service desk');r=service(p,z.building.kind,d?.id,p.zone,now)}
+ else if(event==='building-service'){if(!quoteMatches(d?.priceMultiplier,s.priceMultiplier||1))return no('Prices changed. Review the new prices.');const z=zoneInfo(p.zone);if(z?.biome!=='interior'||!nearInteriorService(p.zone,p.x,p.y))return no('Move closer to the service desk');r=service(p,z.building.kind,d?.id,p.zone,now,s.priceMultiplier||1)}
  else return no('Unknown action');
  if(r.error)return no(r.error);p._updatedAt=now;return yes({...r,profile:privateProfile(p)});
 }

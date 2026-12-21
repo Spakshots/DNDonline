@@ -81,8 +81,8 @@ export function itemDisclosure(key,label,scope='inventory',details=itemDetails(k
 export function serviceDetails(option){
  if(option.gear)return itemDetails(option.gear);
  if(option.item)return itemDetails(option.item);
- if(option.id==='buy-ration')return ['Adds one travel ration to your bag for 2 GP. '+ITEM_DETAILS.ration[0],ITEM_DETAILS.ration[1]];
- if(option.id==='buy-potion')return ['Adds one healing potion to your bag for 5 GP. '+ITEM_DETAILS.potion[0],ITEM_DETAILS.potion[1]];
+ if(option.id==='buy-ration')return ['Adds one travel ration to your bag. '+ITEM_DETAILS.ration[0],ITEM_DETAILS.ration[1]];
+ if(option.id==='buy-potion')return ['Adds one healing potion to your bag. '+ITEM_DETAILS.potion[0],ITEM_DETAILS.potion[1]];
  if(option.id==='rest-home')return ['Recover 2 HP by catching your breath. Available at a home, with a cooldown.','Use when slightly injured, between longer rests.'];
  return [option.desc+'.',itemDetails(serviceIcon(option.id))[1]];
 }

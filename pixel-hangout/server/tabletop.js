@@ -3,6 +3,7 @@ import {createHash,randomBytes,randomInt,timingSafeEqual} from 'node:crypto';
 import {snapshotTransition} from '../shared/session-snapshots.js';
 import {controlEnemy} from '../shared/possession.js';
 import {triggerTransition} from '../shared/event-triggers.js';
+import {validPriceMultiplier,quoteMatches} from '../shared/rules.js';
 import {environmentFor} from '../shared/environment.js';
 import {visibleAbilities} from '../shared/custom-abilities.js';
 import {syncTokenGear,tokenRoster,preserveTokenFields,assignToken,setTokenStats,moveToken,setTokenAttack,resolveAttack,tokenAction} from '../shared/tabletop-tokens.js';
@@ -21,7 +22,7 @@ export function attachTabletop(io,{getPlayer=()=>null,getPlayers=()=>[],getWorld
  if(!process.env.DM_PASSWORD)console.log('Dungeon Master password (server terminal only): '+secret);
  const expected=hash(secret),attempts=new Map(),objects=new Map();let globalAttempts=[];
  const sceneStore={triggers:[]},saveStore={},snapshotAssets=new Map();
- let image=null,grid=24,active=false,revision=0,turns=[],activeTurn=null,round=0,notes='',explorers=new Map(),encounterDraft=null,encounter=null,suspensefulDice=false,environment=environmentFor();
+ let image=null,grid=24,active=false,revision=0,turns=[],activeTurn=null,round=0,notes='',explorers=new Map(),encounterDraft=null,encounter=null,suspensefulDice=false,priceMultiplier=1,environment=environmentFor();
  const publicExplorer=e=>({id:e.id,name:e.name,race:e.race,x:e.x,y:e.y,inside:e.inside,moving:e.moving,facing:e.facing,at:e.at});
  const explorerSync=()=>{for(const s of io.sockets.sockets.values())s.emit('board-explorers',[...explorers.values()].filter(e=>e.id===s.id||!getPlayer(e.id)?.ghost).map(publicExplorer))};
  const box=(o,x,y)=>x>=Math.min(o.x,o.x2)&&x<=Math.max(o.x,o.x2)&&y>=Math.min(o.y,o.y2)&&y<=Math.max(o.y,o.y2);
@@ -31,7 +32,7 @@ export function attachTabletop(io,{getPlayer=()=>null,getPlayers=()=>[],getWorld
  function spawn(){for(let i=0;i<30;i++){const x=.1+(i%6)*.14,y=.86-Math.floor(i/6)*.15;if(!occupied(x,y))return{x,y}}return{x:.5,y:.9}}
  const initiative=()=>({turns,objects:[...objects.values()],activeTurn,round});
  function syncInitiative(b=initiative()){reconcileInitiative(b);({turns,activeTurn,round}=b)}
- function snapshot(dm,id){const visible=[...objects.values()].filter(o=>dm||!o.hidden&&!getPlayer(o.ownerId)?.ghost);return {active,grid,revision,dm,suspensefulDice,environment,characterActions:visibleAbilities(getPlayers(),dm,id),encounter:encounterView({encounter,encounterDraft},dm,id),objects:visible,...visibleInitiative({...initiative(),objects:visible},dm),...(dm?{notes,roster:tokenRoster(getPlayers()),partyRoster:getPlayers().map(p=>({id:p.id,name:p.name,className:p.className,classes:p.classes,level:p.level,hp:p.hp,maxHp:p.maxHp,active:true,diceLocked:!!p.diceLocked,checkLocked:!!p.checkLocked}))}:{})}}
+ function snapshot(dm,id){const visible=[...objects.values()].filter(o=>dm||!o.hidden&&!getPlayer(o.ownerId)?.ghost);return {active,grid,revision,dm,suspensefulDice,priceMultiplier,environment,characterActions:visibleAbilities(getPlayers(),dm,id),encounter:encounterView({encounter,encounterDraft},dm,id),objects:visible,...visibleInitiative({...initiative(),objects:visible},dm),...(dm?{notes,roster:tokenRoster(getPlayers()),partyRoster:getPlayers().map(p=>({id:p.id,name:p.name,className:p.className,classes:p.classes,level:p.level,hp:p.hp,maxHp:p.maxHp,active:true,diceLocked:!!p.diceLocked,checkLocked:!!p.checkLocked}))}:{})}}
  function sync(){revision++;for(const s of io.sockets.sockets.values())s.emit('board-state',snapshot(!!s.data.dm,s.id))}
  function mapSync(){io.emit('board-map',image)}
  function requireDM(s,ack){if(!s.data.dm){ack?.({error:'Dungeon Master permission required'});return false}return true}
@@ -163,9 +164,9 @@ export function attachTabletop(io,{getPlayer=()=>null,getPlayers=()=>[],getWorld
    const n=objects.get(d?.id);if(n?.type==='npc'&&!n.hidden&&Math.hypot(e.x-boardNpcPosition(n,[...objects.values()]).x,e.y-boardNpcPosition(n,[...objects.values()]).y)<.13)return ack({message:(n.label||'Resident')+': Safe travels, adventurer.'});
    ack({error:'Walk closer to the resident.'});
   });
-  s.on('board-service',(d,ack)=>{
+  s.on('board-service',(d,ack)=>{if(typeof ack==='function'&&!quoteMatches(d?.priceMultiplier,priceMultiplier))return ack({error:'Prices changed. Review the new prices.'});
    if(typeof ack!=='function')return;const e=explorers.get(s.id),p=getPlayer(s.id),b=e?.inside&&objects.get(e.inside);if(!p||!b||Math.hypot(e.x-.5,e.y-.28)>.18)return ack({error:'Walk closer to the resident.'});
-   const r=service(p,kind(b),d?.id,'board:'+b.id);if(!r.error){const {visited,studied,quests,travelDistance,lastRest,...profile}=p;s.emit('profile',profile)}ack(r);
+   const r=service(p,kind(b),d?.id,'board:'+b.id,Date.now(),priceMultiplier);if(!r.error){const {visited,studied,quests,travelDistance,lastRest,...profile}=p;s.emit('profile',profile)}ack(r);
   });
   s.on('disconnect',()=>{if(explorers.delete(s.id))explorerSync()});
   s.on('board-roll',(d,ack)=>{
@@ -177,5 +178,5 @@ export function attachTabletop(io,{getPlayer=()=>null,getPlayers=()=>[],getWorld
   });
   s.emit('board-state',snapshot(false,s.id));s.emit('board-explorers',[...explorers.values()].filter(e=>e.id===s.id||!getPlayer(e.id)?.ghost).map(publicExplorer));
  });
- return {setEnvironment(value){environment=value;sync()},suspensefulDice:()=>suspensefulDice,setSuspensefulDice(value){suspensefulDice=value;sync()},canEquip(id){return !round||![...objects.values()].some(o=>o.ownerId===id&&(encounter?.phase!=='active'||encounter.tokenIds.includes(o.id)))},refreshGear(p){for(const o of objects.values())syncTokenGear(o,p);sync()},canGhost(id){return !round&&!encounter?.members.includes(id)},canTeleport(){return !round&&!encounter},refreshPresence(){sync();explorerSync()},clearExplorers(ids){for(const id of ids)explorers.delete(id);explorerSync()}};
+ return {priceMultiplier:()=>priceMultiplier,setPriceMultiplier(value){if(!validPriceMultiplier(value))return false;priceMultiplier=value;sync();return true},setEnvironment(value){environment=value;sync()},suspensefulDice:()=>suspensefulDice,setSuspensefulDice(value){suspensefulDice=value;sync()},canEquip(id){return !round||![...objects.values()].some(o=>o.ownerId===id&&(encounter?.phase!=='active'||encounter.tokenIds.includes(o.id)))},refreshGear(p){for(const o of objects.values())syncTokenGear(o,p);sync()},canGhost(id){return !round&&!encounter?.members.includes(id)},canTeleport(){return !round&&!encounter},refreshPresence(){sync();explorerSync()},clearExplorers(ids){for(const id of ids)explorers.delete(id);explorerSync()}};
 }

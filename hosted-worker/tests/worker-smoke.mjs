@@ -469,6 +469,12 @@ assert(late.ack.id);assert.equal(late.snapshot.board.campaign.role,'player');ass
  now+=600;const multiA=(await poll(hostAgain)).profile,multiB=(await poll(b2)).profile;
  const badBatch={giftId:'stable-gift-000004',recipientId:bid,items:[{key:'gold',quantity:1},{key:'ration',quantity:999}]};assert((await event(hostAgain,'give-item',badBatch)).ack.error);assert.equal((await poll(hostAgain)).profile.gold,multiA.gold);
  const multi={giftId:'stable-gift-000005',recipientId:bid,items:[{key:'gold',quantity:1},{key:'ration',quantity:1}]};assert((await event(hostAgain,'give-item',multi)).ack.message);assert((await event(hostAgain,'give-item',multi)).ack.message);assert.equal((await poll(hostAgain)).profile.gold,multiA.gold-1);assert.equal((await poll(b2)).profile.gold,multiB.gold+1);assert.equal((await poll(b2)).profile.inventory.ration,(multiB.inventory.ration||0)+1);
+ assert((await event(b2,'dm-price-multiplier',{value:2})).ack.error);
+ assert((await event(hostAgain,'dm-price-multiplier',{value:100})).ack.error);
+ assert.equal((await event(hostAgain,'dm-price-multiplier',{value:2.5})).ack.priceMultiplier,2.5);
+ assert.equal((await poll(b2)).board.priceMultiplier,2.5);assert.equal((await poll(c)).board.priceMultiplier,1);
+ assert((await event(b2,'building-service',{id:'buy-ration',priceMultiplier:1})).ack.error.includes('Prices changed'));
+ assert.equal((await event(hostAgain,'dm-price-multiplier',{value:1})).ack.priceMultiplier,1);
  now+=31*24*60*60*1000;assert.equal((await req('/api/poll',{cookie:hostAgain})).status,401);
 
  console.log('PASS: invite → personal accounts → host/join, salted peppered password hashes, campaign roles and isolated maps/events/membership, private profiles, CAS concurrent markers/chat, board walk/interior/shop, server collision/travel, logout/relogin persistence beyond gate expiry, account session expiry, legacy database untouched');

@@ -36,7 +36,7 @@ export function setupCustomExplorer({socket,getProfile,onProfile,onOpen,onClose,
  }
  function hide(){if(!active)return;active=false;document.body.dataset.customWorld='false';stage.hidden=true;shop.hidden=true;atlas.hidden=true;keys.clear();cancelAnimationFrame(frame);loadEpoch++;peerVisual.clear();sceneKey='';ambientKey='';$('interact').hidden=true;onClose();updateOpenButton()}
  function toggle(){if(busy||!summary||!joined())return;if(active){busy=true;updateOpenButton();sendPosition(true);rpc('custom-world',{action:'leave',revision:world.revision},r=>{busy=false;updateOpenButton();if(r)hide()});return}
-  busy=true;updateOpenButton();rpc('custom-world',{action:'enter'},r=>{busy=false;updateOpenButton();if(r){if(world?.revision===summary?.revision)show(r.explorer);else fetchLayout()}})
+  busy=true;updateOpenButton();rpc('custom-world',{action:'enter'},r=>{busy=false;updateOpenButton();if(r){if(r.profile)onProfile(r.profile);if(world?.revision===summary?.revision)show(r.explorer);else fetchLayout();if(r.discoveryXP)tell('New region · +'+r.discoveryXP+' XP')}})
  }
  openButton.onclick=toggle;$('custom-world-return').onclick=()=>{if(active)toggle()};
  let jumpPending=false;
@@ -56,19 +56,21 @@ export function setupCustomExplorer({socket,getProfile,onProfile,onOpen,onClose,
   if(!me||!active||!socket.connected)return;const data={revision:world.revision,zone:me.zone,room:me.room,x:me.x,y:me.y,facing:me.facing,moving:!!me.moving};const key=JSON.stringify(data);
   if(!force&&key===lastSent)return;lastSent=key;socket.emit('custom-world-walk',data)
  }
- function near(){const {z,room}=location();if(!me||!z)return null;const options=[],taxed=window.realmTaxFactor?.()===2;
+ function near(){const {z,room}=location();if(!me||!z)return null;const options=[],claimed=new Set(getProfile()?.claimedLoot||[]),taxed=window.realmTaxFactor?.()===2;
   if(room){if(me.y>=.78&&Math.abs(me.x-.5)<.17)options.push({action:'door',label:'Exit '+room.name,d:Math.hypot(me.x-.5,me.y-.88)});
    if(dist(me,room.resident)<(taxed?.20:.09)&&roomPath(room,me,room.resident))options.push({action:'talk',label:'Talk to '+room.resident.role,d:dist(me,room.resident)})
   }else{
    for(const b of z.buildings)if(dist(me,b.door)<.055&&clearWorldPath(z,me,b.door))options.push({action:'door',id:b.id,label:'Enter '+b.name,d:dist(me,b.door)});
    for(const p of z.portals)if(dist(me,p)<.065&&clearWorldPath(z,me,p))options.push({action:'portal',id:p.id,label:'Travel to '+p.name,d:dist(me,p)});
    for(const n of z.npcs){const p=customNpcPosition(n,world);if(dist(me,p)<(taxed?.20:.07)&&clearWorldPath(z,me,p))options.push({action:'talk',id:n.id,label:'Talk to '+n.name,d:dist(me,p)})}
-  }return options.sort((a,b)=>a.d-b.d)[0]||null
+  }
+  for(const c of (room?.caches||(!room?z.caches:[])||[]))if(!claimed.has(c.id)&&dist(me,c)<.075&&(room?roomPath(room,me,c):clearWorldPath(z,me,c)))options.push({action:'loot',id:c.id,label:c.style==='chest'?'Open chest':'Search hidden cache',d:dist(me,c)});
+  return options.sort((a,b)=>a.d-b.d)[0]||null
  }
  function updateInteract(){const b=$('interact'),target=near();b.hidden=!target;if(target)b.querySelector('span').textContent=target.label}
  function interact(){if(!active||busy||blocked())return;const n=near();if(!n){tell('Move closer to a doorway, portal or resident.');return}
   busy=true;me.moving=false;sendPosition(true);rpc('custom-world',{action:n.action,id:n.id,revision:world.revision},r=>{busy=false;updateOpenButton();if(!r)return;if(r.explorer){me={...r.explorer};lastSent='';prepareScene();updateInteract();if(n.action==='door'||n.action==='portal')sound('travel')}
-   if(r.profile)onProfile(r.profile);if(r.message)tell(r.message);if(r.kind){shopKind=r.kind;shopKey='';shop.hidden=false;renderShop()}if(r.lesson)sound('discover')
+   if(r.profile)onProfile(r.profile);if(r.rewards)window.worldLoot?.(r.rewards,r.message);else if(r.message)tell(r.message);if(r.discoveryXP)tell('Discovered '+location().z.name+' · +'+r.discoveryXP+' XP');if(r.kind){shopKind=r.kind;shopKey='';shop.hidden=false;renderShop()}if(r.lesson)sound('discover')
   })
  }
  function renderShop(){
@@ -100,7 +102,7 @@ export function setupCustomExplorer({socket,getProfile,onProfile,onOpen,onClose,
   const ids=new Set(peers.map(p=>p.id));for(const id of peerVisual.keys())if(!ids.has(id))peerVisual.delete(id);
   const visual=peers.map(p=>{let v=peerVisual.get(p.id);if(!v){v={...p};peerVisual.set(p.id,v)}else{const blend=1-Math.exp(-dt*8),x=v.x+(p.x-v.x)*blend,y=v.y+(p.y-v.y)*blend;Object.assign(v,p,{x,y})}return v});
   const jumpHeight=jumpPending?Math.sin(Math.min(1,(t-jumpAt)/450)*Math.PI)*.035:0;
-  renderCustomWorld(ctx,base,z,room,world,{...me,y:me.y-jumpHeight,equipment:equipmentFor(getProfile()||{}),ghost:!!getProfile()?.ghost},visual,t,imageReady,reduced);updateInteract();renderShop()
+  renderCustomWorld(ctx,base,z,room,world,{...me,y:me.y-jumpHeight,equipment:equipmentFor(getProfile()||{}),ghost:!!getProfile()?.ghost},visual,t,imageReady,reduced,getProfile()?.claimedLoot||[]);updateInteract();renderShop()
  }
  document.addEventListener('keydown',e=>{if(!active||typing()||e.ctrlKey||e.metaKey||e.altKey)return;const k=e.key.toLowerCase();if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(k)){e.preventDefault();keys.add(k)}},true);
  document.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()),true);window.addEventListener('blur',()=>keys.clear());

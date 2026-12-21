@@ -1,7 +1,7 @@
 import {recoverInteriorPosition} from '../shared/map.js';
 // Cloudflare Worker ESM campaign entry point. Public assets remain gated; no third-party
 // login, remote DB, tunnel, or runtime Node process required. All secrets are bindings.
-import {parseWorldOutline,formatOutline} from '../shared/world-draft.js';
+import {inferWorldOutline,formatOutline} from '../shared/world-draft.js';
 import {extractPDFText} from './pdf-text.js';
 import {ASSETS} from './assets.js';
 import {freshRealm,realmEvent,snapshot,privateProfile,roster} from './realm.js';
@@ -363,7 +363,7 @@ export default {async fetch(req,env){
    try{for(;;){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>5000000){await reader.cancel();return json({error:'PDF exceeds 5 MB'},413)}parts.push(value)}}catch{return json({error:'Unable to read the PDF'},400)}
    const bytes=new Uint8Array(total);let offset=0;for(const piece of parts){bytes.set(piece,offset);offset+=piece.length}
    if(total<12||new TextDecoder().decode(bytes.slice(0,5))!=='%PDF-')return json({error:'Invalid PDF signature'},400);
-   const parsed=await extractPDFText(bytes),outline=parseWorldOutline(parsed.text);return json({method:parsed.method,text:parsed.text,outline,source:formatOutline(outline)})
+   const parsed=await extractPDFText(bytes),outline=inferWorldOutline(parsed.text);return json({method:parsed.method,text:parsed.text,outline,source:formatOutline(outline)})
   }
   if(/^\/api\/world-draft\/map\/[a-f0-9]{64}$/.test(path)){
    if(!session.dm||req.method!=='GET')return json({error:'Dungeon Master permission required'},403);const id=path.split('/').at(-1),state=await readState(env,session.campaign_id);

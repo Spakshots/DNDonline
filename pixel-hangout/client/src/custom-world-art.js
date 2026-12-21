@@ -100,10 +100,14 @@ function sprite(c,a,time,who){
  c.save();c.translate(x-16,y-34);if(a.facing==='left'){c.translate(FRAME_W,0);c.scale(-1,1)}if(a.ghost)c.globalAlpha=.45;drawCharacter(c,RACES[a.race]||RACES[0],dir,frame,0,!a.moving);if(a.equipment)drawEquipment(c,a.equipment,dir,frame,0,!a.moving);c.restore();
  if(who)badge(c,a.name,x,y-43,who==='self'?'#fbe9b5':'#d5e5cf',9);
 }
-export function renderCustomWorld(c,base,z,room,world,me,peers,time,imagesReady,reduced=false){
+export function renderCustomWorld(c,base,z,room,world,me,peers,time,imagesReady,reduced=false,claimed=[]){
  c.imageSmoothingEnabled=false;c.drawImage(base,0,0);
  if(!room&&!reduced&&!z.mapId){for(const f of z.blocks.filter(b=>['shore','pool','ice'].includes(b.kind))){const x=f.x*W,y=f.y*H,w=(f.x2-f.x)*W,h=(f.y2-f.y)*H;for(let i=0;i<Math.min(22,w*h/200);i++){c.globalAlpha=.18+.22*(Math.sin(time*.0017+i)+1)/2;fill(c,'#d0ead5',x+(i*29+time*.012)%w,y+5+(i*17)%Math.max(4,h-10),4+i%7,1);c.globalAlpha=1}}}
  if(!room){for(const p of z.portals){const {x,y}=toPixel(p),a=reduced?.7:.55+.26*Math.sin(time*.003+p.x*20);c.globalAlpha=a;fill(c,'#192d29',x-9,y-8,18,16);fill(c,'#d9bd75',x-7,y-8,14,2);fill(c,'#8ec5b3',x-5,y-6,10,12);fill(c,'#e5f2ce',x-2,y-5,4,10);c.globalAlpha=1;badge(c,'↗ '+p.name,x,y-16)}}
+ for(const cache of (room?.caches||(!room?z.caches:[])||[])){const {x,y}=toPixel(cache),open=claimed.includes(cache.id);
+  fill(c,'#1a271d78',x-8,y+5,16,4);fill(c,'#3c2d20',x-8,y-6,16,12);fill(c,'#946d3e',x-7,y-5,14,9);fill(c,open?'#402e20':'#c7a164',x-7,y-5,14,4);fill(c,'#59452e',x-7,y,14,2);fill(c,open?'#6c5435':'#e6ca87',x-1,y-1,3,4);
+  if(!open&&!reduced&&Math.sin(time*.003+cache.x*18)>.75)fill(c,'#f4ddb7',x+5,y-8,2,2)
+ }
  const occupants=room?[{...room.resident,race:2,facing:'down',moving:false}]:z.npcs.map(n=>({...n,...customNpcPosition(n,world,Date.now())}));
  const actors=[...occupants.map(a=>({a,who:null})),...peers.map(a=>({a,who:'peer'})),{a:me,who:'self'}].sort((a,b)=>a.a.y-b.a.y);
  for(const {a,who} of actors)sprite(c,a,reduced?0:time,who);

@@ -1,4 +1,4 @@
-import {parseWorldOutline,formatOutline} from '/shared/world-draft.js';
+import {parseWorldOutline,formatOutline,inferWorldOutline} from '/shared/world-draft.js';
 import {extractPDFText} from '/shared/world-pdf-text.js';
 import {prepareUpload} from './map-builder.js';
 import {sound} from './audio.js';
@@ -15,15 +15,16 @@ export function setupWorldDraft({socket,onOpen,onClose}){
  function draw(){
   box.replaceChildren();const pdf=el('input');pdf.type='file';pdf.accept='.pdf,application/pdf';pdf.setAttribute('aria-label','Campaign PDF');
   const source=el('textarea');source.id='world-outline';source.rows=10;source.maxLength=24000;source.placeholder=placeholder;source.value=draft?.source||'';source.setAttribute('aria-label','Labeled world outline');
-  const hint=el('p','Use labels: World:, Zone: name | biome, Building: name | kind, NPC: name | role | dialogue, Portal: destination. Unlabeled text is not automatically interpreted.');hint.className='dm-help';
+  const hint=el('p','Use labels: World:, Zone: name | biome, Building: name | kind, NPC: name | role | dialogue, Portal: destination. PDF and pasted notes can suggest an outline. Verify the suggested names and map geometry before saving.');hint.className='dm-help';
   const raw=el('details'),rawSummary=el('summary','Review extracted PDF text'),rawText=el('pre');raw.hidden=true;raw.append(rawSummary,rawText);
   const report=el('p');report.className='dm-help';function preview(){const o=parseWorldOutline(source.value);report.textContent=o.zones.length+' zones · '+o.zones.reduce((n,z)=>n+z.buildings.length,0)+' buildings · '+o.zones.reduce((n,z)=>n+z.npcs.length,0)+' NPCs'+(o.unresolved.length?' · '+o.unresolved.length+' unresolved portal links':'')+(o.unrecognized?' · '+o.unrecognized+' unlabeled lines will not save':'');return o}source.oninput=preview;preview();
   pdf.onchange=async()=>{const file=pdf.files?.[0];if(!file)return;if(file.size>5000000){status.textContent='Choose a PDF under 5 MB.';return}const ticket=epoch;pdf.disabled=true;status.textContent='Reading PDF locally…';
-   try{const b=new Uint8Array(await file.arrayBuffer());if(new TextDecoder().decode(b.slice(0,5))!=='%PDF-')throw Error('Invalid PDF signature.');const parsed=await extractPDFText(b);if(ticket!==epoch)return;raw.hidden=false;rawText.textContent=parsed.text||'No readable text. Enter labels manually.';const o=parseWorldOutline(parsed.text);if(o.zones.length){source.value=formatOutline(o);preview();status.textContent='Draft labels extracted. Review before saving.'}else{status.textContent='No labeled zones could be identified. Review text and enter labels manually.'}}
+   try{const b=new Uint8Array(await file.arrayBuffer());if(new TextDecoder().decode(b.slice(0,5))!=='%PDF-')throw Error('Invalid PDF signature.');const parsed=await extractPDFText(b);if(ticket!==epoch)return;raw.hidden=false;rawText.textContent=parsed.text||'No readable text. Enter labels manually.';const o=inferWorldOutline(parsed.text);if(o.zones.length){source.value=formatOutline(o);preview();status.textContent=o.inferred?'Suggested outline from campaign notes. Review names, locations and missing details before saving.':'Draft labels extracted. Review before saving.'}else{status.textContent='No labeled zones could be identified. Review text and enter labels manually.'}}
    catch(e){status.textContent=e.message||'Unable to read the PDF.'}finally{pdf.disabled=false}
   };
   const save=btn('Save private outline',()=>{if(busy)return;const o=preview();if(!o.zones.length){status.textContent='Add at least one Zone: line.';return}busy=true;rpc('dm-world-draft',{action:'save',source:source.value},r=>{status.textContent=r.warning||r.message;draw();sound('join')})});
-  box.append(el('h3','1 · Campaign outline'),field('Optional PDF',pdf),raw,hint,field('Editable labeled outline',source),report,save);
+  const infer=btn('Suggest outline from pasted notes',()=>{const o=inferWorldOutline(source.value);if(!o.zones.length){status.textContent='No recognizable locations. Add Zone: name | biome.';return}raw.hidden=false;rawText.textContent=source.value;source.value=formatOutline(o);preview();status.textContent=o.inferred?'Suggested outline from your notes. Review before saving.':'Already a labeled outline.';sound('choose')});
+  box.append(el('h3','1 · Campaign outline'),field('Optional PDF',pdf),raw,hint,field('Editable labeled outline',source),report,infer,save);
   if(!draft?.zones?.length)return;
   box.append(el('h3','2 · Zone maps'));
   const zones=el('select');zones.setAttribute('aria-label','Draft zone');for(const z of draft.zones)zones.add(new Option(z.name+(z.map?' · map attached':''),z.id));if(!draft.zones.some(z=>z.id===selected))selected=draft.zones[0].id;zones.value=selected;zones.onchange=()=>{selected=zones.value;draw()};

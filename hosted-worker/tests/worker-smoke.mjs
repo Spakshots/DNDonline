@@ -501,6 +501,7 @@ assert(late.ack.id);assert.equal(late.snapshot.board.campaign.role,'player');ass
   for(const p of route){const ack=(await event(b2,'custom-world-walk',{...p,zone:my.zone,room:my.room,facing:'down',moving:true,revision:layout.revision})).ack;assert(!ack.error,ack.error);my=ack.explorer}
  }
  await customWalk(inn.door);my=(await event(b2,'custom-world',{action:'door',id:inn.id,revision:layout.revision})).ack.explorer;assert.equal(my.room,inn.id);
+ const stash=inn.interior.caches[0];assert(stash&&!stash.reward);await customWalk(stash,inn.interior);const got=(await event(b2,'custom-world',{action:'loot',id:stash.id,revision:layout.revision})).ack;assert(got.rewards.gold>0&&got.profile.claimedLoot.includes(stash.id));assert((await event(b2,'custom-world',{action:'loot',id:stash.id,revision:layout.revision})).ack.error);
  await customWalk(inn.interior.resident,inn.interior);assert((await event(b2,'custom-world',{action:'talk',revision:layout.revision})).ack.message);
  assert((await event(b2,'custom-world',{action:'service',id:'rest',revision:layout.revision,priceMultiplier:5})).ack.error.includes('Prices changed'));
  await customWalk(inn.interior.spawn,inn.interior);my=(await event(b2,'custom-world',{action:'door',revision:layout.revision})).ack.explorer;assert.equal(my.room,null);

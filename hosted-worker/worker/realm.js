@@ -132,15 +132,15 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
  if(event==='custom-world-layout')return {changed:false,ack:{world:customWorldLayout(s.customWorld)}};
  if(event==='custom-world-walk'||event==='custom-world'){
   if(!p)return no('Join the realm first.');const act=event==='custom-world-walk'?'move':d?.action;
-  if(!['enter','leave','move','door','portal','talk','service'].includes(act))return no('Unknown custom world action.');
+  if(!['enter','leave','move','door','portal','talk','service','loot'].includes(act))return no('Unknown custom world action.');
   if(act==='enter'&&(b.explorers[id]||b.encounter?.members?.includes(id)||b.round&&b.objects.some(o=>o.ownerId===id)))return no('Leave battle map exploration or finish combat first.');
   // Reject stale clients after a world publication.
   if(act!=='enter'&&act!=='leave'&&d?.revision!==s.customWorld?.revision)return no('World updated. Re-enter the campaign world.');
   const r=customExplorerEvent(s.customWorld,p,act,d,now,s.priceMultiplier||1);if(r.error)return no(r.error,r.customCorrection?{customCorrection:r.customCorrection}:{});
   if(r.lesson){appendEvent(s,'progression-notice',{message:(p.ghost?'Dungeon Master':p.name)+' · +1 '+r.lesson.ability},p.ghost?id:null);for(const o of b.objects)syncTokenGear(o,p);b.revision++}
-  if(act==='service'||r.lesson||act==='move')p._updatedAt=now;
+  if(act==='service'||act==='loot'||r.discoveryXP||r.lesson||act==='move')p._updatedAt=now;
   if(act==='talk'&&!r.lesson)return {changed:false,ack:r};
-  return yes({...r,...(act==='service'||r.lesson?{profile:privateProfile(p)}:{})})
+  return yes({...r,...(act==='service'||act==='loot'||r.discoveryXP||r.lesson?{profile:privateProfile(p)}:{})})
  }
  if(event==='dm-snapshot'){
   const r=snapshotTransition(s,b,dm,d?.action,d?.data,uuid,now);if(r.error)return no(r.error);

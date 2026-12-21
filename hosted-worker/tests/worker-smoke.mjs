@@ -269,6 +269,31 @@ assert(late.ack.id);assert.equal(late.snapshot.board.campaign.role,'player');ass
  const checkEvent=(await poll(hostAgain)).events.filter(e=>e.event==='check-result').at(-1);assert.equal(checkEvent.data.total,check.face+check.modifier);assert.equal(checkEvent.data.name,'Late Scout');assert(!(await poll(c)).events.some(e=>e.event==='check-result'));
  assert((await event(d,'dm-roll-check',{id:late.ack.id,ability:'CON'})).ack.error);now+=1100;const dmCheck=(await event(hostAgain,'dm-roll-check',{id:late.ack.id,ability:'CON'})).ack.roll;assert(dmCheck);assert.equal((await poll(d)).events.filter(e=>e.event==='check-result').at(-1).data.name,'DM for Late Scout');now+=1100;
 
+
+ // Host-created NPCs have public appearance only; dialogue and finite stock require proximity.
+ const npcDraft={name:'Mira the Trader',role:'Merchant',race:2,zone:'emberhaven',slot:0,dialogue:'Bring a ration and take a potion.',stock:[{key:'ration',price:2,count:1}],quest:{title:'Provisions for the coast',description:'Deliver one ration.',requiredItem:'ration',requiredCount:1,gold:3,xp:30,rewardItem:'potion'}};
+ assert((await event(b2,'dm-npc',{action:'save',npc:npcDraft})).ack.error);
+ assert((await event(hostAgain,'dm-npc',{action:'save',npc:{...npcDraft,stock:[{key:'ration',price:-1,count:1}]}})).ack.error);
+ const createdNpc=(await event(hostAgain,'dm-npc',{action:'save',npc:npcDraft})).ack.npc;assert(createdNpc.id);
+ const publicNpc=(await poll(d)).board.customNpcs.find(n=>n.id===createdNpc.id);assert(publicNpc);assert(!publicNpc.name&&!publicNpc.stock&&!publicNpc.dialogue);assert(!(await poll(c)).board.customNpcs.some(n=>n.id===createdNpc.id));assert(!(await poll(d)).board.npcEditor);
+ assert((await event(c,'talk-npc',{id:createdNpc.id})).ack.error);assert((await event(hostAgain,'talk-npc',{id:createdNpc.id})).ack.error);
+ const conversation=(await event(d,'talk-npc',{id:createdNpc.id})).ack.customNpc;assert.equal(conversation.name,'Mira the Trader');assert.equal(conversation.stock[0].count,1);
+ const initialGold=(await poll(d)).profile.gold,initialRations=(await poll(d)).profile.inventory.ration;
+ const bought=(await event(d,'custom-npc-action',{id:createdNpc.id,action:'buy',key:'ration'})).ack;assert.equal(bought.profile.gold,initialGold-2);assert.equal(bought.profile.inventory.ration,initialRations+1);
+ assert((await event(d,'custom-npc-action',{id:createdNpc.id,action:'buy',key:'ration'})).ack.error);
+ assert((await event(d,'custom-npc-action',{id:createdNpc.id,action:'complete'})).ack.error);
+ assert((await event(d,'custom-npc-action',{id:createdNpc.id,action:'accept'})).ack.message);
+ const quest=(await event(d,'custom-npc-action',{id:createdNpc.id,action:'complete'})).ack;assert.equal(quest.profile.gold,initialGold+1);assert.equal(quest.profile.inventory.ration,initialRations);assert.equal(quest.profile.customQuests[createdNpc.id],'complete');
+ assert((await event(d,'custom-npc-action',{id:createdNpc.id,action:'complete'})).ack.error);
+ assert((await event(hostAgain,'dm-npc',{action:'save',id:createdNpc.id,npc:{...npcDraft,dialogue:'Quest done?',stock:[]}})).ack.npc);
+ assert((await event(d,'custom-npc-action',{id:createdNpc.id,action:'complete'})).ack.error);
+ assert((await event(hostAgain,'dm-npc',{action:'remove',id:createdNpc.id})).ack.message);assert(!(await poll(d)).board.customNpcs.some(n=>n.id===createdNpc.id));
+ // Check-only lock does not block ordinary dice; host may roll checks on behalf.
+ assert((await event(b2,'dm-character',{id:late.ack.id,action:'check-lock',enabled:true})).ack.error);
+ assert((await event(hostAgain,'dm-character',{id:late.ack.id,action:'check-lock',enabled:true})).ack.message);
+ assert((await event(d,'roll-check',{ability:'DEX'})).ack.error);now+=1300;assert((await event(d,'world-dice',{sides:20})).ack.ok);
+ now+=1300;assert((await event(hostAgain,'dm-roll-check',{id:late.ack.id,ability:'WIS'})).ack.roll);now+=1300;
+ assert((await event(hostAgain,'dm-character',{id:late.ack.id,action:'check-lock',enabled:false})).ack.message);
  // DM-defined abilities are persisted, only their owner and host see definitions.
  const ability={name:'Thunderstep',description:'A thunderous strike',type:'attack',ability:'WIS',count:2,sides:8,flat:1,range:60,damageType:'Thunder',trained:true,addModifier:true};
  assert((await event(d,'dm-ability',{id:late.ack.id,action:'save',ability})).ack.error);

@@ -1,6 +1,7 @@
 // Pixel-art residents, travelers and discoverable containers.
 // NPCs deliberately have NO overhead text. The world keeps player labels unchanged.
 import {populationFor,npcPosition,nearbyPopulation} from '/shared/population.js';
+import {npcNearby} from '/shared/custom-npcs.js';
 import {RACES} from '/shared/races.js';
 
 function chestArt(g,style,open){
@@ -30,7 +31,7 @@ function chestArt(g,style,open){
 }
 export class PopulationView {
  constructor(scene,zone,claims=[]){
-  this.scene=scene;this.zone=zone;this.npcs=[];this.caches=[];
+  this.scene=scene;this.zone=zone;this.npcs=[];this.custom=[];this.caches=[];
   this.claims=new Set(Array.isArray(claims)?claims:[]);
   const data=populationFor(zone),now=Date.now();
   for(const npc of data.npcs){
@@ -40,6 +41,7 @@ export class PopulationView {
    const box=scene.add.container(p.x,p.y,[shadow,sprite]).setDepth(p.y);
    this.npcs.push({npc,box,sprite});
   }
+  this.setCustom(window.realmCustomNpcs||[]);
   for(const c of data.caches){
    const body=scene.add.graphics().setPosition(c.x,c.y).setDepth(c.y);
    const sparkle=scene.add.graphics().setPosition(c.x,c.y).setDepth(c.y+2);
@@ -47,6 +49,8 @@ export class PopulationView {
    this.caches.push({item:c,body,sparkle,open,openedAt:null});
   }
  }
+ setCustom(list){const relevant=list.filter(n=>n.zone===this.zone);for(const old of this.custom.slice())if(!relevant.some(n=>n.id===old.npc.id&&n.race===old.npc.race)){old.box.destroy();this.custom.splice(this.custom.indexOf(old),1)}
+  for(const npc of relevant){const old=this.custom.find(n=>n.npc.id===npc.id);if(old){old.npc=npc;old.box.setPosition(npc.x,npc.y).setDepth(npc.y);continue}const race=RACES[npc.race]||RACES[0],shadow=this.scene.add.ellipse(0,-1,15,4,0x1a3329,.32),sprite=this.scene.add.sprite(0,0,'race'+npc.race,'downIdle0').setOrigin(.5,.95).setScale(race.size*.79),box=this.scene.add.container(npc.x,npc.y,[shadow,sprite]).setDepth(npc.y);this.custom.push({npc,box,sprite})}}
  setClaims(ids){
   if(!Array.isArray(ids))return;
   // Never reset an already-open cache on a stale private-profile packet.
@@ -64,7 +68,7 @@ export class PopulationView {
   if(!this.scene.reduced)c.openedAt=Date.now();
  }
  near(x,y,now=Date.now()){
-  return nearbyPopulation(this.zone,x,y,[...this.claims],now);
+  const ordinary=nearbyPopulation(this.zone,x,y,[...this.claims],now),custom=this.custom.map(c=>c.npc).filter(n=>npcNearby({zone:this.zone,x,y},n,39)).map(n=>({id:n.id,x:n.x,y:n.y,kind:'npc',distance:Math.hypot(x-n.x,y-n.y),label:'Talk to '+n.role}));return [ordinary,...custom].filter(Boolean).sort((a,b)=>a.distance-b.distance)[0]||null;
  }
  update(now=Date.now()){
   for(const {npc,box,sprite} of this.npcs){
@@ -74,6 +78,7 @@ export class PopulationView {
    sprite.setFrame(p.moving?dir+phase:dir+'Idle'+(this.scene.reduced?0:phase)).setFlipX(p.facing==='left');
    box.setPosition(p.x,p.y).setDepth(p.y);
   }
+  for(const {npc,sprite} of this.custom){const dir=npc.facing==='left'||npc.facing==='right'?'side':npc.facing||'down',phase=this.scene.reduced?0:Math.floor(now/600)%4;sprite.setFrame(dir+'Idle'+phase).setFlipX(npc.facing==='left')}
   for(const c of this.caches){
    const g=c.sparkle;g.clear();if(this.scene.reduced)continue;
    if(c.open){
@@ -94,7 +99,7 @@ export class PopulationView {
   }
  }
  destroy(){
-  for(const n of this.npcs)n.box.destroy();
+  for(const n of [...this.npcs,...this.custom])n.box.destroy();this.custom.length=0;
   for(const c of this.caches){c.body.destroy();c.sparkle.destroy()}
   this.npcs.length=0;this.caches.length=0;
  }

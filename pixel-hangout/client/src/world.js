@@ -88,6 +88,7 @@ export class World extends Phaser.Scene {
           this.populationPending=false;if(err||data?.error){sound('error');window.worldNotice?.(data?.error||'Try again');return}
           if(data?.lootId){this.me.claimedLoot=data.profile?.claimedLoot||[];this.population?.claim(data.lootId);window.refreshProfile?.(data.profile);}
           if(data?.lesson&&data.profile){window.refreshProfile?.(data.profile);sound('join')}
+          if(data?.customNpc)window.openCustomNpc?.(data.customNpc);
           if(data?.resident)window.openBuildingService?.();
           if(data?.lootId&&data.rewards)window.worldLoot?.(data.rewards,data.message);else if(data?.message)window.worldNotice?.(data.message);
         });return;

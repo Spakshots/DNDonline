@@ -5,6 +5,7 @@ import {createAbilityRoll,validateAssignment} from '../shared/ability-rolls.js';
 import {SPAWN,canStand,findInteraction,zoneInfo,worldLocations,teleportSpots} from '../shared/map.js';
 import {RACES} from '../shared/races.js';
 import {newCharacter,travel,explore,useItem,service,levelUp,levelDown,selectSubclass,characterCheck,setAbilities,SERVICES,campaignRules} from '../shared/rules.js';
+import {editNpc,publicNpc,customNpcInfo,customNpcAction} from '../shared/custom-npcs.js';
 import {claimLoot,talkToNpc} from '../shared/population.js';
 import {equipmentFor,equipGear} from '../shared/equipment.js';
 import {syncTokenGear,tokenRoster,preserveTokenFields,assignToken,setTokenStats,moveToken,setTokenAttack,resolveAttack,tokenAction} from '../shared/tabletop-tokens.js';
@@ -31,9 +32,9 @@ const rollInt=n=>{const range=0x100000000,ceil=range-range%n,r=new Uint32Array(1
 function appendEvent(s,event,data,target=null){s.events.push({seq:++s.seq,event,data,target});if(s.events.length>160)s.events.splice(0,s.events.length-160)}
 function spawn(b,unique=false){return Array.from({length:30},(_,i)=>({x:.1+(i%6)*.14,y:.86-Math.floor(i/6)*.15})).find(p=>!obstacle(b,p.x,p.y)&&(!unique||!b.objects.some(o=>o.type==='npc'&&Math.hypot(o.x-p.x,o.y-p.y)<.1)))||{x:.5,y:.95}}
 function visibleBoard(b,dm,players){const allowed=dm||b.active,objects=b.objects.filter(o=>dm||!o.hidden&&!players[o.ownerId]?.ghost);return {active:b.active,grid:b.grid,revision:b.revision,objects:allowed?objects:[],...visibleInitiative({...b,objects},dm,allowed),...(dm?{notes:b.notes}:{})}}
-const boardFor=(b,session,players={},live=new Set())=>({...visibleBoard(b,!!session.dm,players),dm:!!session.dm,suspensefulDice:!!b.suspensefulDice,environment:environmentFor(b.environment),characterActions:visibleAbilities(Object.values(players),!!session.dm,session.client_id),encounter:encounterView(b,!!session.dm,session.client_id),...(session.dm?{roster:tokenRoster(Object.values(players)),partyRoster:Object.values(players).map(p=>({id:p.id,name:p.name,className:p.className,classes:p.classes,level:p.level,hp:p.hp,maxHp:p.maxHp,active:live.has(p.id),diceLocked:!!p.diceLocked}))}:{}),campaign:{name:session.campaign_name,role:session.dm?'host':'player',...(session.dm?{code:session.campaign_code}:{})}});
+const boardFor=(b,session,players={},live=new Set())=>({...visibleBoard(b,!!session.dm,players),dm:!!session.dm,suspensefulDice:!!b.suspensefulDice,environment:environmentFor(b.environment),characterActions:visibleAbilities(Object.values(players),!!session.dm,session.client_id),encounter:encounterView(b,!!session.dm,session.client_id),...(session.dm?{roster:tokenRoster(Object.values(players)),partyRoster:Object.values(players).map(p=>({id:p.id,name:p.name,className:p.className,classes:p.classes,level:p.level,hp:p.hp,maxHp:p.maxHp,active:live.has(p.id),diceLocked:!!p.diceLocked,checkLocked:!!p.checkLocked}))}:{}),campaign:{name:session.campaign_name,role:session.dm?'host':'player',...(session.dm?{code:session.campaign_code}:{})}});
 export function snapshot(s,session,live,since,version){const id=session.client_id,dm=!!session.dm,b=s.board,allowed=dm||b.active;
- return {id,dm,version,seq:s.seq,players:Object.values(s.players).filter(p=>live.has(p.id)&&p.id!==id&&!p.ghost).map(publicPlayer),profile:privateProfile(s.players[id]),board:boardFor(b,session,s.players,live),locations:s.locationNames||{},map:allowed&&b.mapId?'/api/map/'+b.mapId:null,explorers:allowed?Object.values(b.explorers).filter(e=>live.has(e.id)&&(e.id===id||!s.players[e.id]?.ghost)&&(!e.inside||dm||!b.objects.find(o=>o.id===e.inside)?.hidden)).map(publicExplorer):[],events:s.events.filter(e=>e.seq>since&&(!e.target||e.target===id)&&(!e.data?.id||e.data.id===id||!s.players[e.data.id]?.ghost)).map(({target,...e})=>e)}
+ return {id,dm,version,seq:s.seq,players:Object.values(s.players).filter(p=>live.has(p.id)&&p.id!==id&&!p.ghost).map(publicPlayer),profile:privateProfile(s.players[id]),board:{...boardFor(b,session,s.players,live),customNpcs:(s.customNpcs||[]).map(publicNpc),...(dm?{npcEditor:s.customNpcs||[]}:{})},locations:s.locationNames||{},map:allowed&&b.mapId?'/api/map/'+b.mapId:null,explorers:allowed?Object.values(b.explorers).filter(e=>live.has(e.id)&&(e.id===id||!s.players[e.id]?.ghost)&&(!e.inside||dm||!b.objects.find(o=>o.id===e.inside)?.hidden)).map(publicExplorer):[],events:s.events.filter(e=>e.seq>since&&(!e.target||e.target===id)&&(!e.data?.id||e.data.id===id||!s.players[e.data.id]?.ghost)).map(({target,...e})=>e)}
 }
 const no=(error,extra={})=>({changed:false,ack:{error,...extra}}),yes=(ack={ok:true})=>({changed:true,ack});
 function stairExit(b,e,now){const o=b.objects.find(o=>o.id===e.inside);
@@ -80,6 +81,10 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
   const race=Number(d?.race),character={...newCharacter(d?.className,d?.abilities,s.rules,creation?.scores||null),id,name:text(d?.name,12)||'Player',...SPAWN,facing:'down',moving:false,race:Number.isInteger(race)&&RACES[race]?race:0,_moveAt:now,_updatedAt:now};
   if(creation){character.abilityRollLuck=creation.luck;character.originalRolls=creation.scores.slice();delete s.creationRolls[id]}s.players[id]=character;return yes({id,players:roster(s,id,live)});
  }
+ if(event==='dm-npcs-list')return dm?{changed:false,ack:{editor:s.customNpcs||[]}}:no('Dungeon Master permission required.');
+ if(event==='dm-npc'){
+  if(!dm)return no('Dungeon Master permission required.');s.customNpcs??=[];const result=editNpc(s.customNpcs,d?.action,d?.npc,d?.id,uuid);return result.error?no(result.error):yes(result)
+ }
  if(event==='dm-environment'){
   if(!dm)return no('Dungeon Master permission required.');const value=validateEnvironment(d);if(!value)return no('Invalid environment settings.');b.environment=value;b.revision++;return yes({message:'Campaign environment updated.',environment:value})
  }
@@ -109,6 +114,7 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
   else if(d.action==='level-down'){const r=levelDown(target,d.className||target.className);if(r.error)return no(r.error);message=target.name+' reduced to level '+target.level}
   else if(d.action==='abilities'){const r=setAbilities(target,d.scores);if(r.error)return no(r.error);for(const o of b.objects)syncTokenGear(o,target);b.revision++;message=target.name+' ability scores updated';}
   else if(d.action==='dice-lock'&&typeof d.enabled==='boolean'){target.diceLocked=d.enabled;message=target.name+' free dice rolls '+(d.enabled?'locked':'unlocked');}
+  else if(d.action==='check-lock'&&typeof d.enabled==='boolean'){target.checkLocked=d.enabled;message=target.name+' character checks '+(d.enabled?'locked':'unlocked');}
   else if(d.action==='health'&&Number.isInteger(d.delta)&&d.delta>=-999&&d.delta<=999&&d.delta!==0){const old=target.hp;target.hp=Math.max(0,Math.min(target.maxHp,target.hp+d.delta));message=target.name+' HP: '+old+' → '+target.hp}
   else return no('Invalid DM character adjustment');
   target._updatedAt=now;appendEvent(s,'dm-character-notice',{message},target.ghost?target.id:null);return yes({message,character:privateProfile(target)});
@@ -237,7 +243,8 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
   p._lastAct=now;appendEvent(s,event,event==='chat'?{id,name:p.name,text:message}:{id,name:p.name,race:p.race,n:d},p.ghost?id:null);return yes();
  }
  if(event==='jump'){if(now-(p._lastJump||0)<500)return no('Wait a moment.');p._lastJump=now;appendEvent(s,event,{id},p.ghost?id:null);return yes()}
- if(event==='talk-npc'){const r=talkToNpc(p,d?.id,now);if(r.lesson){p._updatedAt=now;for(const o of b.objects)syncTokenGear(o,p);b.revision++;return yes({...r,profile:privateProfile(p)})}return {changed:false,ack:r}}
+ if(event==='talk-npc'){const custom=(s.customNpcs||[]).find(n=>n.id===d?.id);if(custom){const r=customNpcInfo(p,custom);return {changed:false,ack:r}}const r=talkToNpc(p,d?.id,now);if(r.lesson){p._updatedAt=now;for(const o of b.objects)syncTokenGear(o,p);b.revision++;return yes({...r,profile:privateProfile(p)})}return {changed:false,ack:r}}
+ if(event==='custom-npc-action'){const n=(s.customNpcs||[]).find(n=>n.id===d?.id);if(!n)return no('NPC not found.');const r=customNpcAction(p,n,d?.action,d?.key);if(r.error)return no(r.error);p._updatedAt=now;return yes({...r,profile:privateProfile(p)})}
  if(event==='ability-dice'){
   if(p.diceLocked)return no('The DM has locked your free dice rolls.');
   if(p.ghost)return no('Exit ghost mode to roll publicly.');if(now-(p._lastDice||0)<1000)return no('Wait a moment before rolling again.');
@@ -252,7 +259,7 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
  }
  if(event==='roll-check'||event==='dm-roll-check'){
   const asDM=event==='dm-roll-check';if(asDM&&!dm)return no('Dungeon Master permission required.');const target=asDM?(has(s.players,d?.id)?s.players[d.id]:null):p;if(!target)return no('Character not found in this campaign.');
-  if(p.ghost||target.ghost)return no('Exit ghost mode before a public roll.');if(!asDM&&p.diceLocked)return no('The DM has locked your free dice rolls.');if(now-(p._lastDice||0)<1000)return no('Wait a moment before rolling again.');
+  if(p.ghost||target.ghost)return no('Exit ghost mode before a public roll.');if(!asDM&&p.diceLocked)return no('The DM has locked your free dice rolls.');if(!asDM&&p.checkLocked)return no('The DM has locked your character checks.');if(now-(p._lastDice||0)<1000)return no('Wait a moment before rolling again.');
   const r=characterCheck(target,d,()=> (rollInt(20)-.5)/20);if(!r)return no('Select an ability');p._lastDice=now;appendEvent(s,'check-result',{...r,id:target.id,name:asDM?'DM for '+target.name:target.name,suspenseful:!!b.suspensefulDice});return yes({roll:r})
  }
  let r;

@@ -1,5 +1,6 @@
 import * as Phaser from '/vendor/phaser.esm.js';
 import { setupAbilityCreation } from './ability-creation.js';
+import { setupCustomNpcs } from './custom-npc-ui.js';
 import { setupWorldDice } from './world-dice.js';
 import { World } from './world.js';
 import { RACES } from '/shared/races.js';
@@ -52,6 +53,7 @@ function refreshPlayer(p){
  if(p.race!==undefined){const ctx=$('portrait').getContext('2d');ctx.clearRect(0,0,FRAME_W,FRAME_H);drawCharacter(ctx,RACES[p.race],'down',0);drawEquipment(ctx,gear,'down',0)}
  if(!$('inventory-panel').hidden)inventory();if(!$('sheet-panel').hidden&&!dmSheet)sheet();if(!$('service-panel').hidden)drawBuildingService();
 }
+setupCustomNpcs({socket,scene:()=>scene(),onProfile:refreshPlayer,getPosition:()=>scene()?.me,onClose:()=>{$('dm-advanced-panel').hidden=false}});
 function request(event,data){
  if(event==='roll-check'||event==='dm-roll-check'){$('sheet-panel').hidden=true;$('action-dropdown').hidden=true;$('character-toggle').setAttribute('aria-expanded','false');document.activeElement?.blur?.()}
  socket.timeout(4000).emit(event,data,(err,r)=>{if(err||r?.error){show(r?.error||'Action timed out');sound('error');return}if(r?.profile)refreshPlayer(r.profile);if(r?.message){log(r.message,true);sound('join');show(r.message);setTimeout(()=>{if(status.textContent===r.message)status.hidden=true},2400)}});
@@ -89,9 +91,10 @@ function openDMCharacter(player){
  $('dm-party-status').textContent='Loading character…';socket.timeout(5000).emit('dm-character-sheet',{id:player.id},(error,r)=>{if(error||!r?.character){$('dm-party-status').textContent=r?.error||'Could not load character.';return}dmSheet=r.character;modal('sheet-panel');sheet();$('dm-party-toggle').setAttribute('aria-expanded','false')});
 }
 let dmRoster=[],dmRosterKey='',dmBusy=false;
+$('dm-roster-bar').onclick=()=>{const list=$('dm-party-list');list.hidden=!list.hidden;$('dm-roster-bar').setAttribute('aria-expanded',String(!list.hidden));if(!list.hidden)drawDMParty()};
 function drawDMParty(){
  const list=$('dm-party-list'),values=new Map([...list.querySelectorAll('input')].map(e=>[e.dataset.target,e.value]));
- list.replaceChildren();
+ $('dm-roster-bar').textContent='Players ('+dmRoster.length+')';list.replaceChildren();
  if(!dmRoster.length){list.textContent='No characters have entered the realm yet.';return}
  for(const player of [...dmRoster].sort((a,b)=>Number(b.active)-Number(a.active)||a.name.localeCompare(b.name))){
   const row=document.createElement('div');row.className='dm-party-row';
@@ -102,11 +105,11 @@ function drawDMParty(){
   function adjust(sign){const n=Number(count.value);if(!Number.isInteger(n)||n<1||n>999){$('dm-party-status').textContent='Enter 1–999 HP.';return}dmAdjust({id:player.id,action:'health',delta:sign*n})}
   const damage=createButton('Damage',()=>adjust(-1));damage.className='damage';const heal=createButton('Heal',()=>adjust(1));heal.className='heal';const level=createButton('Level +1',()=>dmAdjust({id:player.id,action:'level'}));controls.append(damage,count,heal,level);row.append(controls);
   const levelRow=document.createElement('div');levelRow.className='dm-level-down';const choice=document.createElement('select');choice.setAttribute('aria-label','Class to lower for '+player.name);for(const [cls,lv] of Object.entries(player.classes||{[player.className]:player.level}))if(cls!==player.className||lv>1)choice.add(new Option(cls+' '+lv,cls));
-  const lower=createButton('Level −1',()=>{if(lower.dataset.confirm==='yes'){lower.dataset.confirm='';dmAdjust({id:player.id,action:'level-down',className:choice.value});return}lower.dataset.confirm='yes';lower.textContent='Confirm −1';setTimeout(()=>{lower.dataset.confirm='';lower.textContent='Level −1'},3500)});lower.disabled=!choice.options.length||player.level<=1;choice.disabled=lower.disabled;levelRow.append(choice,lower);row.append(levelRow);const lock=createButton(player.diceLocked?'Unlock free dice':'Lock free dice',()=>dmAdjust({id:player.id,action:'dice-lock',enabled:!player.diceLocked}));lock.setAttribute('aria-pressed',String(!!player.diceLocked));lock.title='Controls free dice, ability previews and checks. Combat actions remain available.';row.append(lock);list.append(row);
+  const lower=createButton('Level −1',()=>{if(lower.dataset.confirm==='yes'){lower.dataset.confirm='';dmAdjust({id:player.id,action:'level-down',className:choice.value});return}lower.dataset.confirm='yes';lower.textContent='Confirm −1';setTimeout(()=>{lower.dataset.confirm='';lower.textContent='Level −1'},3500)});lower.disabled=!choice.options.length||player.level<=1;choice.disabled=lower.disabled;levelRow.append(choice,lower);row.append(levelRow);const lock=createButton(player.diceLocked?'Unlock free dice':'Lock free dice',()=>dmAdjust({id:player.id,action:'dice-lock',enabled:!player.diceLocked}));lock.setAttribute('aria-pressed',String(!!player.diceLocked));lock.title='Controls free dice, ability previews and checks. Combat actions remain available.';const checks=createButton(player.checkLocked?'Unlock checks':'Lock checks',()=>dmAdjust({id:player.id,action:'check-lock',enabled:!player.checkLocked}));checks.setAttribute('aria-pressed',String(!!player.checkLocked));checks.title='Blocks only character-sheet checks, saving throws and skill rolls, not normal dice or combat.';const restrictions=document.createElement('div');restrictions.className='dm-roll-locks';restrictions.append(lock,checks);row.append(restrictions);list.append(row);
  }
 }
 function dmAdjust(data){if(dmBusy)return;dmBusy=true;$('dm-party-status').textContent='Updating…';socket.timeout(5000).emit('dm-character',data,(err,r)=>{dmBusy=false;$('dm-party-status').textContent=err?'Adjustment timed out':r?.error||r?.message||'Updated';sound(err||r?.error?'error':'join')})}
-$('dm-party-toggle').onclick=()=>{modal('dm-party-panel');$('dm-party-toggle').setAttribute('aria-expanded',String(!$('dm-party-panel').hidden));if(!$('dm-party-panel').hidden)drawDMParty()};
+$('dm-party-toggle').onclick=()=>{modal('dm-party-panel');$('dm-party-toggle').setAttribute('aria-expanded',String(!$('dm-party-panel').hidden));if(!$('dm-party-panel').hidden){$('dm-party-list').hidden=true;$('dm-roster-bar').setAttribute('aria-expanded','false');drawDMParty()}};
 let renamedLocations={};window.realmLocations=renamedLocations;
 function populateLocationSelectors(){
  for(const id of ['dm-teleport-location','dm-rename-location']){const select=$(id),previous=select.value;select.replaceChildren();const groups=new Map();
@@ -171,7 +174,7 @@ function cast(n){if(!selfId||Date.now()-lastAction<600)return;lastAction=Date.no
 $('chat').addEventListener('submit',e=>{e.preventDefault();const s=$('message').value.trim();if(!s)return;if(Date.now()-lastChat<600){sound('error');return}lastChat=Date.now();socket.emit('chat',s);$('message').value='';$('message').blur()});
 $('chat-toggle').onclick=()=>{const v=$('chat-body').hidden=!$('chat-body').hidden;$('chat-toggle').setAttribute('aria-expanded',String(!v))};
 document.addEventListener('keydown',e=>{
- if(!$('dm-advanced-panel').hidden){if(e.key==='Escape')$('dm-advanced-panel').hidden=true;return}if(!$('encounter-editor').hidden){if(e.key==='Escape')$('encounter-editor').hidden=true;return}if(!$('settings-panel').hidden){if(e.key==='Escape')$('settings-panel').hidden=true;return}if(!selfId||e.repeat||tabletop.isOpen()||e.ctrlKey||e.metaKey||e.altKey||e.isComposing)return;if(['inventory-panel','sheet-panel','service-panel','dm-party-panel'].some(id=>!$(id).hidden)){if(e.key==='Escape'||(!$('inventory-panel').hidden&&isBinding(e,'inventory')))for(const id of ['inventory-panel','sheet-panel','service-panel','dm-party-panel'])$(id).hidden=true;return;}if(document.activeElement?.matches('input,select,textarea')){if(e.key==='Escape')document.activeElement.blur();return}
+ if(!$('npc-editor-panel').hidden||!$('custom-npc-panel').hidden){if(e.key==='Escape'){$('npc-editor-panel').hidden=true;$('custom-npc-panel').hidden=true}return}if(!$('dm-advanced-panel').hidden){if(e.key==='Escape')$('dm-advanced-panel').hidden=true;return}if(!$('encounter-editor').hidden){if(e.key==='Escape')$('encounter-editor').hidden=true;return}if(!$('settings-panel').hidden){if(e.key==='Escape')$('settings-panel').hidden=true;return}if(!selfId||e.repeat||tabletop.isOpen()||e.ctrlKey||e.metaKey||e.altKey||e.isComposing)return;if(['inventory-panel','sheet-panel','service-panel','dm-party-panel'].some(id=>!$(id).hidden)){if(e.key==='Escape'||(!$('inventory-panel').hidden&&isBinding(e,'inventory')))for(const id of ['inventory-panel','sheet-panel','service-panel','dm-party-panel'])$(id).hidden=true;return;}if(document.activeElement?.matches('input,select,textarea')){if(e.key==='Escape')document.activeElement.blur();return}
  if(e.key==='Enter'||isBinding(e,'chat')){e.preventDefault();$('chat-body').hidden=false;$('chat-toggle').setAttribute('aria-expanded','true');$('message').focus()}
  if(isBinding(e,'inventory')){e.preventDefault();modal('inventory-panel');inventory();return}if(isBinding(e,'ability1')||isBinding(e,'ability2')){e.preventDefault();cast(isBinding(e,'ability1')?0:1)}if(isBinding(e,'interact')){e.preventDefault();scene()?.interact()}if(isBinding(e,'jump')){e.preventDefault();jump()}
 });

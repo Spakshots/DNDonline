@@ -1,0 +1,79 @@
+import * as Phaser from '/vendor/phaser.esm.js';
+import { World } from './world.js';
+import { RACES } from '/shared/races.js';
+import { TILE,COLS,ROWS,interactions } from '/shared/map.js';
+import { drawCharacter,paintMap,paintZone,FRAME_W,FRAME_H } from './art.js';
+import { installFeedback,sound,isMuted,toggleMuted } from './audio.js';
+const $=id=>document.getElementById(id), form=$('join'), status=$('status');
+const socket=io(),players=new Map();let selfId=null, game=null,joining=false;
+const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+installFeedback();
+function setSound(){const b=$('sound');b.setAttribute('aria-pressed',String(!isMuted()));b.innerHTML=isMuted()?'♪ <span>Muted</span>':'♫ <span>Sound</span>'}
+$('sound').onclick=()=>{toggleMuted();setSound();sound()};setSound();
+RACES.forEach((r,i)=>$('race').add(new Option(r.name,i)));
+const preview=(step=0)=>{const c=$('preview').getContext('2d');c.clearRect(0,0,FRAME_W,FRAME_H);const r=RACES[$('race').value];drawCharacter(c,r,'down',step,0,true);$('race-title').textContent=r.name;$('race-actions').textContent=r.actions.join(' · ')};
+$('race').addEventListener('change',()=>{preview();sound('choose')});
+for(const [id,delta] of [['prev-race',-1],['next-race',1]])$(id).onclick=()=>{$('race').value=String((Number($('race').value)+delta+RACES.length)%RACES.length);preview()};
+preview();if(!reduced)setInterval(()=>{if(!selfId)preview(Math.floor(performance.now()/500)%4)},500);
+const ground=$('lobby-map');ground.width=COLS*TILE;ground.height=ROWS*TILE;paintMap(ground.getContext('2d'));
+const mini=$('minimap'),mc=mini.getContext('2d');mc.imageSmoothingEnabled=false;const mapCanvas=document.createElement('canvas');mapCanvas.width=COLS*TILE;mapCanvas.height=ROWS*TILE;let lastMap=null;
+function mapRefresh(){
+ const zone=players.get(selfId)?.zone||'emberhaven';if(zone!==lastMap){paintZone(mapCanvas.getContext('2d'),zone);lastMap=zone;}mc.clearRect(0,0,mini.width,mini.height);mc.drawImage(mapCanvas,0,0,mini.width,mini.height);
+ for(const gate of interactions(zone)){const x=gate.x/(COLS*TILE)*mini.width,y=gate.y/(ROWS*TILE)*mini.height;mc.fillStyle=gate.direction?'#ffd68a':'#d5e7b0';mc.fillRect(x-1,y-1,gate.direction?3:2,gate.direction?3:2)}
+ for(const [id,p] of players){if((p.zone||'emberhaven')!==zone)continue;const x=p.x/(COLS*TILE)*mini.width,y=p.y/(ROWS*TILE)*mini.height;
+ mc.fillStyle='#101e1b';mc.fillRect(x-2,y-2,5,5);mc.fillStyle=id===selfId?'#ffe2a4':'#9ce9c4';mc.fillRect(x-1,y-1,3,3)}
+ const scene=game?.scene.getScene('world'),cam=scene?.cameras?.main;
+ if(cam){const view=cam.worldView;mc.strokeStyle='#f1e3b6';mc.lineWidth=.7;mc.strokeRect(view.x/4,view.y/4,view.width/4,view.height/4)}
+}
+const lobbyMotes=$('motes'),moteCtx=lobbyMotes.getContext('2d');
+const motes=Array.from({length:48},(_,i)=>({x:((i*139)%997)/997,y:((i*83)%509)/509,phase:i*1.7,speed:.01+(i%5)*.002}));
+function air(t){if(selfId)return;const w=lobbyMotes.clientWidth,h=lobbyMotes.clientHeight;if(lobbyMotes.width!==w||lobbyMotes.height!==h){lobbyMotes.width=w;lobbyMotes.height=h}moteCtx.clearRect(0,0,w,h);
+ for(const m of motes){const x=(m.x+Math.sin(t*.0003+m.phase)*.025+1)%1*w,y=((m.y-t*.000001*m.speed*15+1e3)%1)*h,a=.23+.40*(Math.sin(t*.0017+m.phase)+1)/2;moteCtx.fillStyle='rgba(255,222,149,'+a+')';moteCtx.fillRect(Math.round(x),Math.round(y),2+(m.phase%2|0),2);moteCtx.fillStyle='rgba(238,208,110,'+a*.13+')';moteCtx.fillRect(x-3,y-3,8,8)}
+ if(!reduced)requestAnimationFrame(air)
+}
+requestAnimationFrame(air);
+const log=(text,system=false)=>{const d=document.createElement('div');d.textContent=text;if(system)d.className='system';$('log').append(d);while($('log').children.length>50)$('log').firstChild.remove();$('log').scrollTop=$('log').scrollHeight};
+const scene=()=>game?.scene.getScene('world');
+const show=text=>{status.textContent=text;status.hidden=false};
+const online=()=>{};
+function refreshPlayer(p){if(!p)return;const max=Math.max(1,p.maxHp||10),hp=Math.max(0,Math.min(max,p.hp??10));$('health-fill').style.width=(hp/max*100)+'%';$('health-num').textContent=hp+' / '+max;$('health-fill').parentElement.setAttribute('aria-valuemax',String(max));$('health-fill').parentElement.setAttribute('aria-valuenow',String(hp));$('player-level').textContent='Lv. '+(p.level||1)}
+
+socket.on('connect',()=>{$('connection').textContent='Realm connected';$('connection').classList.add('online');if(!selfId)$('enter').disabled=false});
+socket.on('connect_error',()=>{$('connection').textContent='Waiting for realm…';$('connection').classList.remove('online')});
+socket.on('disconnect',()=>{if(selfId){show('Connection lost. Reload to rejoin.');sound('error')}else{$('connection').textContent='Reconnecting…';$('connection').classList.remove('online')}});
+socket.on('chat',m=>{log(m.name+': '+m.text);scene()?.say?.(m.id,m.text);if(m.id===selfId)sound('chat')});
+socket.on('action',m=>{const action=RACES[m.race]?.actions?.[m.n];if(!action)return;log(m.name+' uses '+action,true);scene()?.act?.(m.id,action);sound('spell')});
+let lastAction=0,lastChat=0,lastJump=0;
+function jump(){if(!selfId||Date.now()-lastJump<500)return;lastJump=Date.now();socket.emit('jump');}
+$('jump').onclick=jump;
+socket.on('jump',m=>scene()?.hop(m.id));
+$('character-toggle').onclick=e=>{const panel=$('action-dropdown');panel.hidden=!panel.hidden;$('character-toggle').setAttribute('aria-expanded',String(!panel.hidden));if(e.detail)$('character-toggle').blur();};
+$('interact').onclick=()=>scene()?.interact();
+function cast(n){if(!selfId||Date.now()-lastAction<600)return;lastAction=Date.now();socket.emit('action',n)}
+$('chat').addEventListener('submit',e=>{e.preventDefault();const s=$('message').value.trim();if(!s)return;if(Date.now()-lastChat<600){sound('error');return}lastChat=Date.now();socket.emit('chat',s);$('message').value='';$('message').blur()});
+$('chat-toggle').onclick=()=>{const v=$('chat-body').hidden=!$('chat-body').hidden;$('chat-toggle').textContent=v?'+':'−';$('chat-toggle').setAttribute('aria-expanded',String(!v))};
+document.addEventListener('keydown',e=>{
+ if(!selfId||e.repeat)return;if(document.activeElement?.matches('input,select,textarea')){if(e.key==='Escape')document.activeElement.blur();return}
+ if(e.key==='Enter'){e.preventDefault();$('chat-body').hidden=false;$('chat-toggle').textContent='−';$('chat-toggle').setAttribute('aria-expanded','true');$('message').focus()}
+ if(e.key==='1'||e.key==='2')cast(Number(e.key)-1);if(e.key.toLowerCase()==='e')scene()?.interact();if(e.code==='Space'){e.preventDefault();jump()}
+});
+socket.on('player',p=>{if(!players.has(p.id)&&selfId&&p.id!==selfId)log(p.name+' arrived in town.',true);players.set(p.id,p);if(p.id===selfId)refreshPlayer(p);online()});
+socket.on('left',id=>{if(players.has(id))log(players.get(id).name+' left town.',true);players.delete(id);online()});
+const held=new Set();document.querySelectorAll('[data-dir]').forEach(b=>{
+ b.addEventListener('pointerdown',e=>{e.preventDefault();held.add(b.dataset.dir);b.setPointerCapture(e.pointerId);sound()});
+ for(const t of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(t,()=>held.delete(b.dataset.dir))
+});window.addEventListener('blur',()=>held.clear());
+function enter(data){
+ selfId=data.id;data.players.forEach(p=>players.set(p.id,p));const me=players.get(selfId),race=RACES[me.race];
+ $('lobby').hidden=true;document.body.classList.add('playing');$('hud').hidden=false;$('player-name').textContent=me.name;$('player-race').textContent=race.name;
+ drawCharacter($('portrait').getContext('2d'),race,'down',0);
+ race.actions.forEach((label,n)=>{const button=document.createElement('button');const key=document.createElement('span');key.className='action-key';key.textContent=(n+1)+'.';button.append(key,document.createTextNode(label));button.onclick=()=>{cast(n);button.blur()};$('actions').append(button)});
+ refreshPlayer(me);online();log('Welcome to Emberhaven, '+me.name+'.',true);status.hidden=true;sound('join');
+ game=new Phaser.Game({type:Phaser.AUTO,parent:'game',pixelArt:true,backgroundColor:'#25544c',scale:{mode:Phaser.Scale.RESIZE}});
+ game.scene.add('world',World,true,{socket,players,selfId,held,reduced});window.game=game;setInterval(mapRefresh,100);mapRefresh()
+}
+form.addEventListener('submit',e=>{e.preventDefault();if(selfId||joining)return;
+ if(!socket.connected){show('The realm is still connecting. Try again in a moment.');sound('error');return}
+ joining=true;$('enter').disabled=true;socket.timeout(6000).emit('join',{name:$('name').value,race:Number($('race').value)},(err,data)=>{
+ joining=false;if(err||!data?.id){$('enter').disabled=false;show('Could not enter the realm. Try again.');sound('error');return}enter(data)
+ })});

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#132b27"><title>DNDonline</title><link rel="stylesheet" href="style.css"></head>
+<body>
+  <div id="landscape" aria-hidden="true"><canvas id="lobby-map"></canvas><div class="lobby-shade"></div><canvas id="motes"></canvas></div>
+  <header id="masthead"><div class="crest" aria-hidden="true">✦</div><div><strong>DNDONLINE</strong><small>THE COASTAL REALM</small></div><button type="button" id="sound" class="icon-button" aria-label="Toggle sounds" aria-pressed="true">♫ <span>Sound</span></button></header>
+  <main id="lobby">
+    <section class="welcome"><p class="eyebrow"><span class="live-dot"></span> THE TOWN IS AWAKE</p><h1>Every hero<br>has a story.</h1><div class="welcome-hint"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Explore <span>·</span> <kbd>E</kbd> Enter <span>·</span> <kbd>Space</kbd> Jump <span>·</span> <kbd>↵</kbd> Chat</div></section>
+    <form id="join" class="panel" autocomplete="off"><div class="panel-heading"><p class="eyebrow">01 / CREATE YOUR CHARACTER</p><h2>Enter the realm</h2><p>Choose your character before joining your friends.</p></div>
+      <div class="character-stage"><div class="stage-ring"></div><canvas id="preview" width="32" height="36" aria-label="Character preview"></canvas><div class="character-caption"><span id="race-title"></span><small id="race-actions"></small></div></div>
+      <label for="name">Adventurer name</label><input id="name" maxlength="12" required autofocus placeholder="Your name" autocomplete="off">
+      <label for="race">Ancestry</label><div class="selector"><button type="button" id="prev-race" aria-label="Previous ancestry">‹</button><select id="race"></select><button type="button" id="next-race" aria-label="Next ancestry">›</button></div>
+      <button class="primary" id="enter" type="submit">Enter town <span>➜</span></button><small class="connection" id="connection">Connecting to realm…</small>
+    </form>
+    <footer>✦ &nbsp; A small world. A thousand stories. &nbsp; ✦</footer>
+  </main>
+  <div id="game"></div>
+  <div id="hud" hidden>
+    <div class="health-wrap" aria-label="Hit points"><span class="heart" aria-hidden="true">♥</span><div class="health-track" role="progressbar" aria-valuemin="0" aria-valuemax="10" aria-valuenow="10"><div id="health-fill"></div></div><strong id="health-num">10 / 10</strong></div>
+    <div class="realm-label panel"><span class="live-dot"></span><div><strong id="region-name">Emberhaven</strong><small id="region-subtitle">Mediterranean harbor</small></div></div>
+    <div class="panel" id="minimap-panel"><div class="map-caption">REGION MAP <span>✦</span></div><canvas id="minimap" width="160" height="120" aria-label="Map with active players"></canvas><small class="map-legend">◆ Trail &nbsp; · Door</small></div>
+    <aside class="social panel"><div class="section-heading"><h3>Town chat</h3><button type="button" id="chat-toggle" class="icon-button" aria-label="Toggle chat" aria-expanded="true">−</button></div>
+      <div id="chat-body"><div id="log" role="log" aria-live="polite"></div><form id="chat"><input id="message" maxlength="120" autocomplete="off" placeholder="Say something…"><button type="submit" aria-label="Send chat">➜</button></form></div>
+    </aside>
+    <div class="action-panel panel"><button type="button" id="character-toggle" aria-expanded="false"><canvas id="portrait" width="32" height="36"></canvas><span class="character-label"><strong id="player-race"></strong><small id="player-name"></small></span><span class="level-badge" id="player-level">Lv. 1</span><span aria-hidden="true">⌄</span></button><div id="action-dropdown" hidden><div id="actions"></div><small class="key-hint">1 / 2 · Abilities &nbsp; ↵ · Chat</small></div></div>
+    <button type="button" id="jump" aria-label="Jump">Jump ↑</button><button type="button" id="interact" hidden><kbd>E</kbd> <span></span></button>
+    <div id="touch-controls" aria-label="Movement controls"><button type="button" data-dir="up" aria-label="Move up">▲</button><div><button type="button" data-dir="left" aria-label="Move left">◀</button><button type="button" data-dir="down" aria-label="Move down">▼</button><button type="button" data-dir="right" aria-label="Move right">▶</button></div></div>
+  </div>
+  <p id="status" role="status" hidden></p>
+  <script src="/socket.io/socket.io.js"></script><script type="module" src="src/main.js"></script>
+</body></html>

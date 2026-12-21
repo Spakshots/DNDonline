@@ -3,7 +3,7 @@
 // against wall-clock time so separate players see the same traveler on a shared trail.
 import {TILE,COLS,ROWS,SPAWN,zoneInfo,interactions,canStand} from './map.js';
 import {lootGear,gearInfo} from './equipment.js';
-import {ITEMS,addItem,awardXP} from './rules.js';
+import {ITEMS,addItem,awardXP,learnNpc} from './rules.js';
 
 const memo=new Map(), WIDTH=COLS*TILE, HEIGHT=ROWS*TILE;
 const names=['Mira','Alden','Tamsin','Neri','Ilyan','Bryn','Selene','Kellan','Vara','Fen','Nadia','Corin','Oren','Leona','Carys','Toren','Dara','Maris','Edda','Sable','Rook','Elin','Rowan','Iskra','Leto','Ansel','Vesper','Vela','Nox','Soren','Ash','Ione','Neris','Calla','Rhea','Seda','Tala','Perrin'];
@@ -172,5 +172,5 @@ export function talkToNpc(p,id,now=Date.now()){
  const npc=populationFor(p.zone).npcs.find(n=>n.id===id);
  if(!npc)return {error:'No such person here'};
  if(!closeEnough(p,npcPosition(npc,now),TALK_REACH+7))return {error:'Move closer to talk'};
- return {message:npc.name+' · '+npc.role+': '+(npc.resident?'Welcome. How can I help you?':npc.greeting),resident:npc.resident,name:npc.name,role:npc.role};
+ const lesson=learnNpc(p,npc.role);return {message:npc.name+' · '+npc.role+': '+(npc.resident?'Welcome. How can I help you?':npc.greeting)+(lesson?' · '+lesson.label+': +1 '+lesson.ability:''),resident:npc.resident,name:npc.name,role:npc.role,...(lesson?{lesson}:{})};
 }

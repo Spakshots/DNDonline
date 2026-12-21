@@ -3,12 +3,13 @@ import {randomInt} from 'node:crypto';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { Server } from 'socket.io';
+import {createAbilityRoll,validateAssignment} from '../shared/ability-rolls.js';
 import {equipmentFor,equipGear} from '../shared/equipment.js';
 import {attachTabletop} from './tabletop.js';
 import {claimLoot,talkToNpc} from '../shared/population.js';
 import { SPAWN, canStand, findInteraction, zoneInfo, worldLocations, teleportSpots } from '../shared/map.js';
 import { RACES } from '../shared/races.js';
-import {newCharacter,travel,explore,useItem,service,levelUp,levelDown,selectSubclass,d20} from '../shared/rules.js';
+import {newCharacter,travel,explore,useItem,service,levelUp,levelDown,selectSubclass,characterCheck,setAbilities} from '../shared/rules.js';
 
 const dir = (p) => fileURLToPath(new URL(p, import.meta.url));
 const app = express();
@@ -27,13 +28,17 @@ const roster=p=>[...players.values()].filter(q=>q.id===p.id||!q.ghost).map(q=>q.
 
 
 io.on('connection', (socket) => {
+  let creationRoll=null;
+  socket.on('ability-roll',(_,reply)=>{if(typeof reply!=='function')return;if(players.has(socket.id))return reply({error:'Your character already exists.'});creationRoll??=createAbilityRoll(n=>randomInt(1,n+1));reply({roll:creationRoll})});
+  socket.on('ability-status',(_,reply)=>{if(typeof reply==='function')reply({roll:creationRoll})});
   socket.on('join', (data, reply) => {
     if (typeof reply !== 'function') return;
     if(players.has(socket.id)){reply({id:socket.id,players:roster(players.get(socket.id))});return;}
     const name = String(data?.name ?? '').trim().slice(0, 12) || 'Player';
-    const player = { ...newCharacter(data?.className,data?.abilities), id: socket.id, name, ...SPAWN, facing: 'down', moving: false,
+    if(creationRoll&&!validateAssignment(creationRoll.scores,data?.abilities))return reply({error:'Assign your six rolled scores exactly once.'});
+    const player = { ...newCharacter(data?.className,data?.abilities,undefined,creationRoll?.scores||null), id: socket.id, name, ...SPAWN, facing: 'down', moving: false,
       race: RACES[data?.race] ? Number(data.race) : 0 };
-    players.set(socket.id, player);
+    if(creationRoll){player.abilityRollLuck=creationRoll.luck;player.originalRolls=creationRoll.scores.slice();creationRoll=null}players.set(socket.id, player);
     socket.join('world');socket.emit('world-locations',locationNames);
     reply({id:socket.id,players:roster(player)});
     if(!player.ghost)socket.to('world').emit('player', publicPlayer(player));
@@ -57,15 +62,16 @@ io.on('connection', (socket) => {
     const notice=explore(p,p.zone);if(!p.ghost)socket.to('world').emit('player',publicPlayer(p));reply({player:profilePlayer(p),notice});
   });
   const actionResult=(p,reply,result)=>{if(!result.error){socket.emit('profile',profilePlayer(p));if(!p.ghost)socket.to('world').emit('player',publicPlayer(p));}reply({...result,profile:profilePlayer(p)});};
+  socket.on('dm-character-sheet',(d,reply)=>{if(typeof reply!=='function')return;if(!socket.data.dm)return reply({error:'Dungeon Master permission required'});const p=players.get(d?.id);reply(p?{character:profilePlayer(p)}:{error:'Character not found'})});
   socket.on('dm-character',(d,reply)=>{if(typeof reply!=='function')return;if(!socket.data.dm)return reply({error:'Dungeon Master permission required'});const p=players.get(d?.id);if(!p)return reply({error:'Character not found'});let r;
-   if(d.action==='level')r=levelUp(p,p.className,true);else if(d.action==='level-down')r=levelDown(p,d.className||p.className);else if(d.action==='health'&&Number.isInteger(d.delta)&&Math.abs(d.delta)<=999&&d.delta!==0){p.hp=Math.min(p.maxHp,Math.max(0,p.hp+d.delta));r={message:p.name+' HP '+p.hp+'/'+p.maxHp}}else return reply({error:'Invalid adjustment'});
-   if(r.error)return reply(r);io.to(p.id).emit('profile',profilePlayer(p));tabletop.refreshPresence();if(!p.ghost)io.to('world').emit('dm-character-notice',{message:p.name+' · '+r.message});reply({message:r.message})
+   if(d.action==='level')r=levelUp(p,p.className,true);else if(d.action==='level-down')r=levelDown(p,d.className||p.className);else if(d.action==='abilities'){r=setAbilities(p,d.scores);if(!r.error)tabletop.refreshGear(p)}else if(d.action==='health'&&Number.isInteger(d.delta)&&Math.abs(d.delta)<=999&&d.delta!==0){p.hp=Math.min(p.maxHp,Math.max(0,p.hp+d.delta));r={message:p.name+' HP '+p.hp+'/'+p.maxHp}}else return reply({error:'Invalid adjustment'});
+   if(r.error)return reply(r);io.to(p.id).emit('profile',profilePlayer(p));tabletop.refreshPresence();if(!p.ghost)io.to('world').emit('dm-character-notice',{message:p.name+' · '+r.message});reply({message:r.message,character:profilePlayer(p)})
   });
   socket.on('dm-ghost',(d,reply)=>{const p=players.get(socket.id);if(typeof reply!=='function')return;if(!socket.data.dm||!p)return reply({error:'Dungeon Master permission required'});if(typeof d?.enabled!=='boolean'||!tabletop.canGhost(p.id))return reply({error:'Finish combat first.'});p.ghost=d.enabled;if(p.ghost)socket.to('world').emit('left',p.id);else socket.to('world').emit('player',publicPlayer(p));tabletop.refreshPresence();socket.emit('profile',profilePlayer(p));reply({profile:profilePlayer(p),message:p.ghost?'Ghost mode enabled.':'Ghost mode disabled.'})});
   socket.on('dm-location-name',(d,reply)=>{if(typeof reply!=='function')return;if(!socket.data.dm)return reply({error:'Dungeon Master permission required'});const z=worldLocations().find(z=>z.id===d?.zone);if(!z||typeof d.name!=='string'||d.name.length>60)return reply({error:'Invalid name or location.'});const name=d.name.trim().replace(/[\u0000-\u001f\u007f]/g,'');if(!name||name===z.name)delete locationNames[z.id];else locationNames[z.id]=name;io.to('world').emit('world-locations',locationNames);reply({message:'Location name updated.'})});
   socket.on('dm-teleport',(d,reply)=>{if(typeof reply!=='function')return;if(!socket.data.dm||!tabletop.canTeleport())return reply({error:'Dungeon Master permission required; finish current combat first.'});const z=worldLocations().find(z=>z.id===d?.zone),party=[...players.values()],spots=z&&teleportSpots(z.id,party.length);if(!spots)return reply({error:'Choose a safe destination.'});party.forEach((p,i)=>{Object.assign(p,{...spots[i],zone:z.id,facing:'down',moving:false});io.to(p.id).emit('world-teleport',{...spots[i],zone:z.id,location:locationNames[z.id]||z.name});if(!p.ghost)io.to('world').emit('player',publicPlayer(p))});tabletop.clearExplorers(party.map(p=>p.id));reply({message:'Party teleported.'})});
   socket.on('claim-loot',(d,reply)=>{const p=players.get(socket.id);if(p&&typeof reply==='function')actionResult(p,reply,claimLoot(p,d?.id))});
-  socket.on('talk-npc',(d,reply)=>{const p=players.get(socket.id);if(p&&typeof reply==='function')reply(talkToNpc(p,d?.id))});
+  socket.on('talk-npc',(d,reply)=>{const p=players.get(socket.id);if(p&&typeof reply==='function'){const r=talkToNpc(p,d?.id);if(r.lesson){tabletop.refreshGear(p);actionResult(p,reply,r)}else reply(r)}});
   socket.on('equip-gear',(d,reply)=>{const p=players.get(socket.id);if(!p||typeof reply!=='function')return;if(!tabletop.canEquip(p.id))return reply({error:'Change equipment outside combat.'});const r=equipGear(p,d?.key,d?.slot,d?.remove===true);if(!r.error)tabletop.refreshGear(p);actionResult(p,reply,r)});
   socket.on('use-item',(data,reply)=>{const p=players.get(socket.id);if(p&&typeof reply==='function')actionResult(p,reply,useItem(p,data?.id))});
   socket.on('building-service',(data,reply)=>{
@@ -76,7 +82,7 @@ io.on('connection', (socket) => {
   socket.on('level-up',(data,reply)=>{const p=players.get(socket.id);if(p&&typeof reply==='function')actionResult(p,reply,levelUp(p,data?.className))});
   socket.on('subclass',(data,reply)=>{const p=players.get(socket.id);if(p&&typeof reply==='function')actionResult(p,reply,selectSubclass(p,data?.className))});
   socket.on('world-dice',(d,reply)=>{const p=players.get(socket.id);if(!p||typeof reply!=='function')return;if(p.ghost)return reply({error:'Exit ghost mode to roll publicly.'});if(!Number.isInteger(d?.sides)||d.sides<2||d.sides>1000)return reply({error:'Choose 2–1000 sides.'});if(Date.now()-(p.lastDice||0)<1200)return reply({error:'Wait a moment before rolling again.'});p.lastDice=Date.now();io.to('world').emit('world-dice-result',{id:p.id,name:p.name,sides:d.sides,result:randomInt(1,d.sides+1)});reply({ok:true})});
-  socket.on('roll-check',(data,reply)=>{const p=players.get(socket.id);if(p&&typeof reply==='function'){const r=d20(p,data?.ability,false);reply(r?{message:`${data.ability} check: ${r.face} + (${r.modifier}) = ${r.total}`,roll:r}:{error:'Select an ability'})}});
+  socket.on('roll-check',(data,reply)=>{const p=players.get(socket.id);if(p&&typeof reply==='function'){const r=characterCheck(p,data,()=>randomInt(0,0x1000000)/0x1000000);reply(r?{message:`${r.label}: ${r.face} + (${r.modifier}) = ${r.total}`,roll:r}:{error:'Select an ability'})}});
   let lastJump=0;
   socket.on('jump',()=>{if(!players.has(socket.id)||Date.now()-lastJump<500)return;lastJump=Date.now();if(players.get(socket.id).ghost)socket.emit('jump',{id:socket.id});else io.to('world').emit('jump',{id:socket.id})});
   let lastSaid = 0;

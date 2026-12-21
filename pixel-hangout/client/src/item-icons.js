@@ -36,11 +36,11 @@ export function itemLabel(key,label){const span=document.createElement('span');s
 
 // Explain actual implemented game effects, not unsupported equipment mechanics.
 export const ITEM_DETAILS=Object.freeze({
- 'trail-bread':['A simple loaf that restores up to 15 hunger.','Eat on the road when you need a small top-up.'],
- 'hearty-meal':['A packed feast restoring up to 50 hunger.','Use before a long journey or when very hungry.'],
- 'greater-potion':['A stronger potion restoring 4d4 + 4 character HP (8–20), capped at your maximum.','Save for serious injuries, rather than wasting it on a tiny scratch.'],
- ration:['A portable meal that restores up to 25 hunger points.','Eat when your hunger bar is below full, especially before a long walk.'],
- potion:['Restores 2d4 + 2 character HP (4–10 points), capped at maximum health.','Use when your character is injured. Battle-token HP is tracked separately.'],
+ 'trail-bread':['+15 hunger (up to 100). A simple trail loaf.','Eat on the road when you need a small top-up.'],
+ 'hearty-meal':['+50 hunger (up to 100). A filling packed feast.','Use before a long journey or when very hungry.'],
+ 'greater-potion':['+8–20 character HP (4d4 + 4), capped at your maximum.','Save for serious injuries, rather than wasting it on a tiny scratch.'],
+ ration:['+25 hunger points (up to 100). A portable travel meal.','Eat when your hunger bar is below full, especially before a long walk.'],
+ potion:['+4–10 character HP (2d4 + 2), capped at maximum health.','Use when your character is injured. Battle-token HP is tracked separately.'],
  gold:['Gold pieces are your spending currency.','Pay merchants and town services for supplies, healing, lodging, and lore.'],
  xp:['Experience points advance your character toward the next level.','Check your Character sheet and level up when eligible; milestone campaigns are DM-led.'],
  Greataxe:['A heavy melee weapon. The current tabletop starter attack uses 1d12 damage and a 5 ft range.','On your turn, attack a nearby target with your class’s equipped starter weapon.'],

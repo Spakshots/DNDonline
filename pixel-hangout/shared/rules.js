@@ -1,3 +1,4 @@
+import {validateAssignment} from './ability-rolls.js';
 import {startingEquipment,shopGear,gearInfo,equipmentFor} from './equipment.js';
 // DNDonline progression foundation. SRD values; exploration/survival economy is homebrew.
 // This work includes material from the System Reference Document 5.2.1 (“SRD 5.2.1”) by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.
@@ -38,8 +39,8 @@ export function campaignRules(value={}){
  const startLevel=num('startLevel',1,20),maxLevel=Math.max(startLevel,num('maxLevel',1,20));
  return {startLevel,maxLevel,subclasses:bool('subclasses'),multiclass:bool('multiclass'),hunger:bool('hunger'),startingGold:num('startingGold',0,5000),startingRations:num('startingRations',0,99),progression:v.progression==='milestone'?'milestone':'xp'};
 }
-export function newCharacter(className='Fighter',scores,settings){
- const cls=Object.hasOwn(CLASSES,className)?className:'Fighter';const abilities=validScores(scores)?Object.fromEntries(ABILITIES.map(a=>[a,scores[a]])):defaultScores(cls);
+export function newCharacter(className='Fighter',scores,settings,rolledScores=null){
+ const cls=Object.hasOwn(CLASSES,className)?className:'Fighter';const abilities=(validScores(scores)||validateAssignment(rolledScores,scores))?Object.fromEntries(ABILITIES.map(a=>[a,scores[a]])):defaultScores(cls);
  const rules=campaignRules(settings),lv=rules.startLevel;
  const maxHp=CLASSES[cls].die+modifier(abilities.CON)+(lv-1)*Math.max(1,CLASSES[cls].die/2+1+modifier(abilities.CON));
  const p={className:cls,classes:{[cls]:lv},subclasses:{},abilities,level:lv,xp:XP_THRESHOLDS[lv-1],hp:maxHp,maxHp,proficiency:proficiency(lv),gold:rules.startingGold,hunger:100,maxHunger:100,inventory:{...(rules.startingRations?{ration:rules.startingRations}:{}),potion:1,[CLASSES[cls].gear]:1},visited:['emberhaven'],studied:[],quests:[],travelDistance:0,rules};startingEquipment(p);return p;
@@ -144,3 +145,25 @@ export function d20(p,ability,trained=false,advantage=0,random=Math.random){
  const face=advantage>0?Math.max(a,b):advantage<0?Math.min(a,b):a;
  return {rolls:b===null?[a]:[a,b],face,modifier:modifier(p.abilities[ability])+(trained?p.proficiency:0),total:face+modifier(p.abilities[ability])+(trained?p.proficiency:0)};
 }
+
+// Character-sheet checks: primary-class saving throws from the 2024 rules.
+// Skills are initially untrained rather than silently choosing the player's proficiencies.
+export const SAVES=Object.freeze({Barbarian:['STR','CON'],Bard:['DEX','CHA'],Cleric:['WIS','CHA'],Druid:['INT','WIS'],Fighter:['STR','CON'],Monk:['STR','DEX'],Paladin:['WIS','CHA'],Ranger:['STR','DEX'],Rogue:['DEX','INT'],Sorcerer:['CON','CHA'],Warlock:['WIS','CHA'],Wizard:['INT','WIS']});
+export const SKILLS=Object.freeze({Acrobatics:'DEX','Animal Handling':'WIS',Arcana:'INT',Athletics:'STR',Deception:'CHA',History:'INT',Insight:'WIS',Intimidation:'CHA',Investigation:'INT',Medicine:'WIS',Nature:'INT',Perception:'WIS',Performance:'CHA',Persuasion:'CHA',Religion:'INT','Sleight of Hand':'DEX',Stealth:'DEX',Survival:'WIS'});
+export function skillTrained(p,skill){return Array.isArray(p.skillProficiencies)&&p.skillProficiencies.includes(skill)}
+export function checkInfo(p,d){
+ if(d?.kind==='skill'){if(!Object.hasOwn(SKILLS,d.skill))return null;return {ability:SKILLS[d.skill],trained:skillTrained(p,d.skill),label:d.skill}}
+ if(!ABILITIES.includes(d?.ability))return null;
+ return {ability:d.ability,trained:d.kind==='save'&&!!SAVES[p.className]?.includes(d.ability),label:d.ability+(d.kind==='save'?' save':' check')}
+}
+export function characterCheck(p,d,random=Math.random){const q=checkInfo(p,d);if(!q)return null;return {...d20(p,q.ability,q.trained,0,random),label:q.label}}
+export function setAbilities(p,scores){
+ if(!scores||typeof scores!=='object'||!ABILITIES.every(k=>Number.isInteger(scores[k])&&scores[k]>=1&&scores[k]<=20))return {error:'Every ability must be a whole number from 1 to 20.'};
+ const oldCon=modifier(p.abilities.CON),newCon=modifier(scores.CON),oldMax=p.maxHp;
+ let delta=0;if(newCon!==oldCon){for(const [cls,lv] of Object.entries(p.classes||{})){if(!CLASSES[cls])continue;const first=cls===p.className?1:0,die=CLASSES[cls].die;delta+=first*(Math.max(1,die+newCon)-Math.max(1,die+oldCon))+(lv-first)*(Math.max(1,die/2+1+newCon)-Math.max(1,die/2+1+oldCon))}}
+ p.abilities=Object.fromEntries(ABILITIES.map(k=>[k,scores[k]]));p.maxHp=Math.max(1,p.maxHp+delta);p.hp=p.hp===0?0:Math.max(1,Math.min(p.maxHp,p.hp+p.maxHp-oldMax));return {message:'Ability scores updated.'}
+}
+// Exploration homebrew. Each lesson is earned once per character, not per map or NPC.
+// The lesson is explicitly separate from standard D&D ability-score progression.
+export const NPC_LESSONS=Object.freeze({Priest:{ability:'WIS',label:'Quiet reflection'},Archivist:{ability:'INT',label:'Ancient lore'},Scout:{ability:'DEX',label:'Footwork'},Craftsperson:{ability:'STR',label:'Craftsmanship'},Herbalist:{ability:'CON',label:'Herbal remedy'},Merchant:{ability:'CHA',label:'Art of negotiation'}});
+export function learnNpc(p,role){const lesson=Object.hasOwn(NPC_LESSONS,role)?NPC_LESSONS[role]:null;if(!lesson||!p.abilities||p.earnedLessons?.includes(role)||p.abilities[lesson.ability]>=20)return null;const scores={...p.abilities,[lesson.ability]:p.abilities[lesson.ability]+1};const r=setAbilities(p,scores);if(r.error)return null;p.earnedLessons??=[];p.earnedLessons.push(role);return {ability:lesson.ability,score:scores[lesson.ability],label:lesson.label}}

@@ -86,6 +86,7 @@ export class World extends Phaser.Scene {
         this.socket.timeout(4000).emit(near.kind==='loot'?'claim-loot':'talk-npc',{id:near.id},(err,data)=>{
           this.populationPending=false;if(err||data?.error){sound('error');window.worldNotice?.(data?.error||'Try again');return}
           if(data?.lootId){this.me.claimedLoot=data.profile?.claimedLoot||[];this.population?.claim(data.lootId);window.refreshProfile?.(data.profile);}
+          if(data?.lesson&&data.profile){window.refreshProfile?.(data.profile);sound('join')}
           if(data?.resident)window.openBuildingService?.();
           if(data?.lootId&&data.rewards)window.worldLoot?.(data.rewards,data.message);else if(data?.message)window.worldNotice?.(data.message);
         });return;
@@ -183,7 +184,7 @@ export class World extends Phaser.Scene {
     const { W, A, S, D, UP, DOWN, LEFT, RIGHT } = this.keys;
     const h=this.held;
     const motion=(key,arrow,dir)=>Number(key.isDown||arrow.isDown||h.has(dir));
-    const typing=document.body.dataset.board==='true'||document.activeElement?.matches('input,select,textarea')||this.travelPending||['sheet-panel','service-panel','dm-party-panel','settings-panel','encounter-editor','dm-advanced-panel'].some(id=>!document.getElementById(id).hidden);
+    const typing=document.body.dataset.board==='true'||document.activeElement?.matches('input,select,textarea')||this.travelPending||['settings-panel','encounter-editor'].some(id=>!document.getElementById(id).hidden);
     const dx=typing?0:motion(D,RIGHT,'right')-motion(A,LEFT,'left'),dy=typing?0:motion(S,DOWN,'down')-motion(W,UP,'up');
     const distance = SPEED * Math.min(delta, 50) / 1000 / (Math.hypot(dx, dy) || 1);
     const me = this.me, before = { x: me.x, y: me.y };

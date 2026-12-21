@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {newCharacter,setAbilities,learnNpc,characterCheck,modifier} from '../shared/rules.js';
+import {armorClass} from '../shared/equipment.js';
+import {attackProfile} from '../shared/tabletop-tokens.js';
+const p=newCharacter('Fighter',undefined,{startLevel:4});
+const original=p.maxHp,oldAC=armorClass(p),oldHit=attackProfile({},p).bonus;
+assert(!setAbilities(p,{...p.abilities,CON:18,DEX:18,STR:18}).error);assert(p.maxHp>original);assert(armorClass(p)>=oldAC);assert(attackProfile({},p).bonus>=oldHit);
+assert.equal(characterCheck(p,{kind:'save',ability:'STR'},()=>.5).modifier,modifier(p.abilities.STR)+p.proficiency);
+assert.equal(characterCheck(p,{kind:'skill',skill:'Perception'},()=>.5).modifier,modifier(p.abilities.WIS));
+assert.equal(characterCheck(p,{kind:'skill',skill:'fake'},()=>.5),null);
+const prev=p.abilities.WIS;assert.equal(learnNpc(p,'Priest').score,prev+1);assert.equal(learnNpc(p,'Priest'),null);
+const before=JSON.stringify(p.abilities);assert(setAbilities(p,{...p.abilities,CON:21}).error);assert.equal(JSON.stringify(p.abilities),before);
+p.hp=0;setAbilities(p,{...p.abilities,CON:20});assert.equal(p.hp,0);
+console.log('PASS: derived stats, role lessons not farmable, save/skill checks, ability score bounds and zero-HP preservation.');

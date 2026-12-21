@@ -219,8 +219,32 @@ try{
  const hostOut=await form('/logout',a,{},'203.0.113.1');assert.equal(hostOut.status,303);
  const gateD=null,d=await register('LateJoiner','203.0.113.4',gateD);
  assert.equal((await form('/campaign/join',d,{code},'203.0.113.4')).headers.get('location'),'/play');
- const late=await event(d,'join',{name:'Late Scout',race:7,className:'Ranger'});assert(late.ack.id);assert.equal(late.snapshot.board.campaign.role,'player');assert.equal(late.snapshot.board.campaign.code,undefined);
+ const status=await event(d,'ability-status',{});assert.equal(status.ack.roll,null);
+ const rolledSet=await event(d,'ability-roll',{});assert.equal(rolledSet.ack.roll.groups.length,6);
+ const againSet=await event(d,'ability-roll',{});assert.deepEqual(againSet.ack.roll,rolledSet.ack.roll);
+ const savedSet=await event(d,'ability-status',{});assert.deepEqual(savedSet.ack.roll,rolledSet.ack.roll);
+ assert(!JSON.stringify(await poll(b2)).includes('creationRolls'));
+ assert((await event(d,'join',{name:'Late Scout',race:7,className:'Ranger',abilities:{STR:18,DEX:18,CON:18,INT:18,WIS:18,CHA:18}})).ack.error||rolledSet.ack.roll.scores.every(n=>n===18));
+ const assigned=Object.fromEntries(['STR','DEX','CON','INT','WIS','CHA'].map((key,i)=>[key,rolledSet.ack.roll.scores[i]]));
+ const late=await event(d,'join',{name:'Late Scout',race:7,className:'Ranger',abilities:assigned});
+ assert.deepEqual(late.snapshot.profile.abilities,assigned);assert((await event(d,'ability-roll',{})).ack.error);
+assert(late.ack.id);assert.equal(late.snapshot.board.campaign.role,'player');assert.equal(late.snapshot.board.campaign.code,undefined);
  const hostGate=null,hostAgain=ck(await form('/account/login',hostGate,{username:'asteracct',password:'Fixture-Pass-1234'},'203.0.113.1'));
+
+ // Character sheet access is scoped to the campaign host. Stat changes are validated,
+ // persistent, and only affect the requested character.
+ assert((await event(b2,'dm-character-sheet',{id:aid})).ack.error);
+ assert((await event(c,'dm-character-sheet',{id:bid})).ack.error);
+ const inspected=(await event(hostAgain,'dm-character-sheet',{id:late.ack.id})).ack.character;
+ assert.deepEqual(inspected.abilities,assigned);assert.equal(inspected.name,'Late Scout');
+ const beforeHP=inspected.maxHp,scores={...inspected.abilities,CON:20,WIS:20};
+ assert((await event(d,'dm-character',{id:late.ack.id,action:'abilities',scores})).ack.error);
+ assert((await event(hostAgain,'dm-character',{id:late.ack.id,action:'abilities',scores:{...scores,CON:21}})).ack.error);
+ const changed=(await event(hostAgain,'dm-character',{id:late.ack.id,action:'abilities',scores})).ack.character;
+ assert.deepEqual(changed.abilities,scores);assert(changed.maxHp>=beforeHP);assert.deepEqual((await poll(d)).profile.abilities,scores);
+ assert((await event(d,'roll-check',{kind:'save',ability:'DEX'})).ack.roll);
+ const check=(await event(d,'roll-check',{kind:'skill',skill:'Perception'})).ack.roll;assert.equal(check.modifier,5);
+ assert((await event(d,'roll-check',{kind:'skill',skill:'fake'})).ack.error);
  assert.equal((await poll(hostAgain)).board.campaign.code,code);assert.equal((await poll(hostAgain)).profile.zone,'trail:0');assert((await poll(hostAgain)).board.objects.some(o=>o.id==='marker_a'));
  const inviteAgain=await (await req('/campaign',{cookie:hostAgain})).text();assert(inviteAgain.includes(code));assert(inviteAgain.includes('Copy join code'));
  // A personal sign-in on the new hostname creates a fresh cookie but retains membership.

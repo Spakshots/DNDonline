@@ -1,7 +1,8 @@
 // Worker-side pure realm/event logic. Used with an optimistic D1 transaction; no Node APIs.
+import {createAbilityRoll,validateAssignment} from '../shared/ability-rolls.js';
 import {SPAWN,canStand,findInteraction,zoneInfo,worldLocations,teleportSpots} from '../shared/map.js';
 import {RACES} from '../shared/races.js';
-import {newCharacter,travel,explore,useItem,service,levelUp,levelDown,selectSubclass,d20,SERVICES,campaignRules} from '../shared/rules.js';
+import {newCharacter,travel,explore,useItem,service,levelUp,levelDown,selectSubclass,characterCheck,setAbilities,SERVICES,campaignRules} from '../shared/rules.js';
 import {claimLoot,talkToNpc} from '../shared/population.js';
 import {equipmentFor,equipGear} from '../shared/equipment.js';
 import {syncTokenGear,tokenRoster,preserveTokenFields,assignToken,setTokenStats,moveToken,setTokenAttack,resolveAttack,tokenAction} from '../shared/tabletop-tokens.js';
@@ -60,14 +61,25 @@ function boardObject(o){
 // All mutations occur on a private in-memory copy. The Worker commits this copy through D1 CAS.
 export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
  const id=session.client_id,dm=!!session.dm,p=s.players[id],b=s.board;
+ if(event==='ability-roll'||event==='ability-status'){
+  if(p)return no('Your character already exists.');
+  const existing=s.creationRolls?.[id];
+  if(existing)return {changed:false,ack:{roll:existing}};
+  if(event==='ability-status')return {changed:false,ack:{roll:null}};
+  s.creationRolls??={};const result=createAbilityRoll(rollInt);s.creationRolls[id]=result;return yes({roll:result});
+ }
  if(event==='join'){
   if(p)return {changed:false,ack:{id,players:roster(s,id,live)}};
   const count=Object.keys(s.players).filter(k=>live.has(k)).length;if(count>=30)return no('Realm is full');
   // Account identities are durable. Never remove characters, inventory, or progress when a
   // browser session expires; campaign membership imposes the independent 30-account cap.
   if(Object.keys(s.players).length>=30)return no('Campaign character limit reached');
-  const race=Number(d?.race),character={...newCharacter(d?.className,d?.abilities,s.rules),id,name:text(d?.name,12)||'Player',...SPAWN,facing:'down',moving:false,race:Number.isInteger(race)&&RACES[race]?race:0,_moveAt:now,_updatedAt:now};
-  s.players[id]=character;return yes({id,players:roster(s,id,live)});
+  const creation=s.creationRolls?.[id];if(creation&&!validateAssignment(creation.scores,d?.abilities))return no('Assign each of your six rolled scores exactly once.');
+  const race=Number(d?.race),character={...newCharacter(d?.className,d?.abilities,s.rules,creation?.scores||null),id,name:text(d?.name,12)||'Player',...SPAWN,facing:'down',moving:false,race:Number.isInteger(race)&&RACES[race]?race:0,_moveAt:now,_updatedAt:now};
+  if(creation){character.abilityRollLuck=creation.luck;character.originalRolls=creation.scores.slice();delete s.creationRolls[id]}s.players[id]=character;return yes({id,players:roster(s,id,live)});
+ }
+ if(event==='dm-character-sheet'){
+  if(!dm)return no('Dungeon Master permission required');const target=has(s.players,d?.id)?s.players[d.id]:null;return target?{changed:false,ack:{character:privateProfile(target)}}:no('Character not found in this campaign');
  }
  if(event==='dm-character'){
   if(!dm)return no('Dungeon Master permission required');
@@ -75,9 +87,10 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
   let message;
   if(d.action==='level'){const r=levelUp(target,target.className,true);if(r.error)return no(r.error);message=target.name+' reached level '+target.level}
   else if(d.action==='level-down'){const r=levelDown(target,d.className||target.className);if(r.error)return no(r.error);message=target.name+' reduced to level '+target.level}
+  else if(d.action==='abilities'){const r=setAbilities(target,d.scores);if(r.error)return no(r.error);for(const o of b.objects)syncTokenGear(o,target);b.revision++;message=target.name+' ability scores updated';}
   else if(d.action==='health'&&Number.isInteger(d.delta)&&d.delta>=-999&&d.delta<=999&&d.delta!==0){const old=target.hp;target.hp=Math.max(0,Math.min(target.maxHp,target.hp+d.delta));message=target.name+' HP: '+old+' → '+target.hp}
   else return no('Invalid DM character adjustment');
-  target._updatedAt=now;appendEvent(s,'dm-character-notice',{message},target.ghost?target.id:null);return yes({message});
+  target._updatedAt=now;appendEvent(s,'dm-character-notice',{message},target.ghost?target.id:null);return yes({message,character:privateProfile(target)});
  }
  if(event==='dm-ghost'){
   if(!dm||!p)return no('Dungeon Master permission required.');
@@ -203,14 +216,14 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
   p._lastAct=now;appendEvent(s,event,event==='chat'?{id,name:p.name,text:message}:{id,name:p.name,race:p.race,n:d},p.ghost?id:null);return yes();
  }
  if(event==='jump'){if(now-(p._lastJump||0)<500)return no('Wait a moment.');p._lastJump=now;appendEvent(s,event,{id},p.ghost?id:null);return yes()}
- if(event==='talk-npc'){const r=talkToNpc(p,d?.id,now);return {changed:false,ack:r}}
+ if(event==='talk-npc'){const r=talkToNpc(p,d?.id,now);if(r.lesson){p._updatedAt=now;for(const o of b.objects)syncTokenGear(o,p);b.revision++;return yes({...r,profile:privateProfile(p)})}return {changed:false,ack:r}}
  if(event==='world-dice'){
   if(p.ghost)return no('Exit ghost mode to roll publicly.');
   if(!Number.isInteger(d?.sides)||d.sides<2||d.sides>1000)return no('Choose 2–1000 sides.');
   if(now-(p._lastDice||0)<1200)return no('Wait a moment before rolling again.');
   p._lastDice=now;appendEvent(s,'world-dice-result',{id,name:p.name,sides:d.sides,result:rollInt(d.sides)});return yes();
  }
- if(event==='roll-check'){const r=d20(p,d?.ability,false,0,()=> (rollInt(0x1000000)-1)/0x1000000);return r?{changed:false,ack:{message:d.ability+' check: '+r.face+' + ('+r.modifier+') = '+r.total,roll:r}}:no('Select an ability')}
+ if(event==='roll-check'){const r=characterCheck(p,d,()=> (rollInt(0x1000000)-1)/0x1000000);return r?{changed:false,ack:{message:r.label+': '+r.face+' + ('+r.modifier+') = '+r.total,roll:r}}:no('Select an ability')}
  let r;
  if(event==='claim-loot')r=claimLoot(p,d?.id);
  else if(event==='equip-gear'){if(b.round&&b.objects.some(o=>o.ownerId===id&&(b.encounter?.phase!=='active'||b.encounter.tokenIds.includes(o.id))))return no('Change equipment outside combat.');r=equipGear(p,d?.key,d?.slot,d?.remove===true);if(!r.error){for(const o of b.objects)syncTokenGear(o,p);b.revision++}}

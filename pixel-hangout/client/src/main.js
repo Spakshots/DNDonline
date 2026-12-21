@@ -1,4 +1,5 @@
 import * as Phaser from '/vendor/phaser.esm.js';
+import { setupAbilityCreation } from './ability-creation.js';
 import { setupWorldDice } from './world-dice.js';
 import { World } from './world.js';
 import { RACES } from '/shared/races.js';
@@ -7,6 +8,7 @@ import { drawCharacter,drawEquipment,paintMysticForest,paintZone,FRAME_W,FRAME_H
 import {gearInfo,equipmentFor,armorClass,armorEligible,RARITIES,weaponTrained} from '/shared/equipment.js';
 import {CLASSES,ABILITIES,ITEMS,XP_THRESHOLDS,defaultScores,canMulticlass,levelForXP,SERVICES,modifier,sellPrice} from '/shared/rules.js';
 import { applyLightPeriod } from './light-cycle.js';
+import {renderCharacterSheet} from './character-sheet.js';
 import {setupTabletop} from './tabletop.js';
 import {itemLabel,itemDisclosure,serviceDetails,serviceIcon} from './item-icons.js';
 import {DEFAULT_KEYS,KEY_LABELS,ALLOWED_KEYS,labelKey,getBindings,setBindings,isBinding} from './keybindings.js';
@@ -46,7 +48,7 @@ function refreshPlayer(p){
  const gear=equipmentFor(p);const w=scene();if(w?.me&&p.id===selfId){w.me.equipment=gear;w.me.ghost=!!p.ghost}
  $('dm-ghost-toggle').setAttribute('aria-pressed',String(!!p.ghost));$('dm-ghost-toggle').textContent=p.ghost?'Disable ghost mode':'Enable ghost mode';const coin=(p.gold||0)+' GP';$('hud-wallet').replaceChildren(itemLabel('gold',coin));$('merchant-gold').replaceChildren(itemLabel('gold','Your gold: '+coin));const boardGold=$('board-service-gold');if(boardGold)boardGold.replaceChildren(itemLabel('gold','Your gold: '+coin));
  if(p.race!==undefined){const ctx=$('portrait').getContext('2d');ctx.clearRect(0,0,FRAME_W,FRAME_H);drawCharacter(ctx,RACES[p.race],'down',0);drawEquipment(ctx,gear,'down',0)}
- if(!$('inventory-panel').hidden)inventory();if(!$('sheet-panel').hidden)sheet();if(!$('service-panel').hidden)drawBuildingService();
+ if(!$('inventory-panel').hidden)inventory();if(!$('sheet-panel').hidden&&!dmSheet)sheet();if(!$('service-panel').hidden)drawBuildingService();
 }
 function request(event,data){
  socket.timeout(4000).emit(event,data,(err,r)=>{if(err||r?.error){show(r?.error||'Action timed out');sound('error');return}if(r?.profile)refreshPlayer(r.profile);if(r?.message){log(r.message,true);sound('join');show(r.message);setTimeout(()=>{if(status.textContent===r.message)status.hidden=true},2400)}});
@@ -60,7 +62,7 @@ $('keybind-reset').onclick=()=>{setBindings(DEFAULT_KEYS);drawKeybinds();updateK
 function modal(id){for(const m of ['inventory-panel','sheet-panel','service-panel','dm-party-panel'])$(m).hidden=m!==id?true:!$(m).hidden}
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>{ $(b.dataset.close).hidden=true;if(b.dataset.close==='dm-party-panel')$('dm-party-toggle').setAttribute('aria-expanded','false') });
 $('inventory-toggle').onclick=()=>{modal('inventory-panel');inventory()};
-$('sheet-toggle').onclick=()=>{modal('sheet-panel');sheet()};
+$('sheet-toggle').onclick=()=>{dmSheet=null;modal('sheet-panel');sheet()};
 function inventory(){
  const p=profile;if(!p)return;const list=$('inventory-list');list.replaceChildren();$('gold').replaceChildren(itemDisclosure('gold',(p.gold||0)+' GP','currency'));
  for(const [key,n] of Object.entries(p.inventory||{})){const row=document.createElement('div');row.className='item-row';const info=itemDisclosure(key,(ITEMS[key]?.name||gearInfo(key)?.name||key)+' × '+n);row.append(info);
@@ -73,13 +75,13 @@ function inventory(){
   else{const empty=document.createElement('small');empty.textContent='Empty';row.append(empty)}slots.append(row)}
 }
 window.realmGold=()=>profile?.gold||0;window.realmInventory=()=>({...profile?.inventory});
+let dmSheet=null;
 function sheet(){
- const p=profile;if(!p)return;const box=$('sheet-content');box.replaceChildren();const summary=document.createElement('p');summary.textContent=Object.entries(p.classes||{}).map(([a,b])=>a+' '+b).join(' / ')+' · AC '+armorClass(p)+' · XP '+p.xp+' / '+(XP_THRESHOLDS[p.level]||'MAX')+' · Proficiency +'+p.proficiency;box.append(summary);
- const grid=document.createElement('div');grid.className='stat-grid';
- for(const a of ABILITIES){const button=createButton(a+' '+p.abilities[a]+' ('+modifier(p.abilities[a])+')',()=>request('roll-check',{ability:a}));grid.append(button)}box.append(grid);
- if(p.rules?.progression!=='milestone'&&p.level<(p.rules?.maxLevel||20)&&p.level<levelForXP(p.xp)){const choose=document.createElement('select');for(const n of Object.keys(CLASSES))if(n===p.className||canMulticlass(p,n))choose.add(new Option(n,n));box.append(choose,createButton('Level up',()=>request('level-up',{className:choose.value})))}
- for(const [n,lv] of Object.entries(p.classes||{})){if(p.rules?.subclasses!==false&&lv>=3&&!p.subclasses[n])box.append(createButton('Choose '+CLASSES[n].subclass,()=>request('subclass',{className:n})));else if(p.subclasses[n]){const label=document.createElement('p');label.textContent=p.subclasses[n];box.append(label)}}
- const lock=document.createElement('small');lock.textContent=(p.rules?.multiclass===false?'Multiclassing disabled.':p.level<5?'Multiclassing unlocks at level 5.':'Multiclassing available if prerequisites are met.')+(p.rules?.subclasses===false?' Subclasses disabled.':'')+(p.rules?.progression==='milestone'?' DM milestone progression.':'');box.append(lock);
+ const p=dmSheet||profile;if(!p)return;
+ renderCharacterSheet($('sheet-content'),p,{dm:!!dmSheet,request,cast,inventory:()=>{dmSheet=null;modal('inventory-panel');inventory()},save:scores=>{socket.timeout(6000).emit('dm-character',{id:p.id,action:'abilities',scores},(error,r)=>{if(error||r?.error){const line=$('sheet-dm-result');if(line)line.textContent=r?.error||'Could not save. Try again.';sound('error');return}dmSheet=r.character||p;sheet();const line=$('sheet-dm-result');if(line)line.textContent='Saved. Character scores and derived stats updated.';sound('join')})}});
+}
+function openDMCharacter(player){
+ $('dm-party-status').textContent='Loading character…';socket.timeout(5000).emit('dm-character-sheet',{id:player.id},(error,r)=>{if(error||!r?.character){$('dm-party-status').textContent=r?.error||'Could not load character.';return}dmSheet=r.character;modal('sheet-panel');sheet();$('dm-party-toggle').setAttribute('aria-expanded','false')});
 }
 let dmRoster=[],dmRosterKey='',dmBusy=false;
 function drawDMParty(){
@@ -88,7 +90,7 @@ function drawDMParty(){
  if(!dmRoster.length){list.textContent='No characters have entered the realm yet.';return}
  for(const player of [...dmRoster].sort((a,b)=>Number(b.active)-Number(a.active)||a.name.localeCompare(b.name))){
   const row=document.createElement('div');row.className='dm-party-row';
-  const header=document.createElement('div');header.className='dm-party-head';const name=document.createElement('strong');name.textContent=player.name;const active=document.createElement('small');active.textContent=player.active?'● Online':'○ Offline';header.append(name,active);row.append(header);
+  const header=document.createElement('div');header.className='dm-party-head';const name=createButton(player.name,()=>openDMCharacter(player));name.className='dm-character-link';name.title='Open character sheet';const active=document.createElement('small');active.textContent=player.active?'● Online':'○ Offline';header.append(name,active);row.append(header);
   const stats=document.createElement('p');stats.textContent=player.className+' · Level '+player.level+' · ♥ '+player.hp+' / '+player.maxHp;row.append(stats);
   const controls=document.createElement('div');controls.className='dm-party-controls';
   const count=document.createElement('input');count.type='number';count.min='1';count.max='999';count.value=values.get(player.id)||'1';count.dataset.target=player.id;count.setAttribute('aria-label','HP adjustment for '+player.name);
@@ -121,7 +123,7 @@ populateLocationSelectors();
 $('dm-advanced-open').onclick=()=>{populateLocationSelectors();resetTeleport();$('dm-dropdown').hidden=true;$('dm-menu').setAttribute('aria-expanded','false');$('dm-advanced-panel').hidden=false;$('dm-advanced-status').textContent=''};
 $('dm-advanced-close').onclick=()=>{$('dm-advanced-panel').hidden=true};
 $('dm-ghost-toggle').onclick=()=>socket.timeout(5000).emit('dm-ghost',{enabled:!profile?.ghost},(err,r)=>{if(err||r?.error){$('dm-advanced-status').textContent=r?.error||'Connection timed out';sound('error');return}if(r.profile)refreshPlayer(r.profile);$('dm-advanced-status').textContent=r.message;sound('join')});
-socket.on('board-state',state=>{const host=state.dm===true&&(!state.campaign||state.campaign.role==='host');$('dm-party-toggle').hidden=!host;$('dm-advanced-open').hidden=!host;if(!host){$('dm-advanced-panel').hidden=true;}if(!host){$('dm-party-panel').hidden=true;dmRoster=[];dmRosterKey='';return}const players=Array.isArray(state.partyRoster)?state.partyRoster:[];const key=JSON.stringify(players);if(key!==dmRosterKey){dmRoster=players;dmRosterKey=key;if(!$('dm-party-panel').hidden)drawDMParty()}});
+socket.on('board-state',state=>{const host=state.dm===true&&(!state.campaign||state.campaign.role==='host');$('dm-party-toggle').hidden=!host;$('dm-advanced-open').hidden=!host;if(!host){$('dm-advanced-panel').hidden=true;if(dmSheet){dmSheet=null;$('sheet-panel').hidden=true}}if(!host){$('dm-party-panel').hidden=true;dmRoster=[];dmRosterKey='';return}const players=Array.isArray(state.partyRoster)?state.partyRoster:[];const key=JSON.stringify(players);if(key!==dmRosterKey){dmRoster=players;dmRosterKey=key;if(!$('dm-party-panel').hidden)drawDMParty()}});
 socket.on('dm-character-notice',d=>{if(d?.message)log(d.message,true)});
 function drawBuildingService(){
  const z=zoneInfo(scene()?.zone);if(z?.biome!=='interior')return;
@@ -149,7 +151,7 @@ let lastAction=0,lastChat=0,lastJump=0;
 function jump(){if(!selfId||!socket.connected||Date.now()-lastJump<540)return;const w=scene();if(!w?.avatars?.get(selfId)||w.travelPending)return;lastJump=Date.now();w.hop(selfId);socket.emit('jump');}
 $('jump').onclick=jump;
 socket.on('jump',m=>{if(m.id!==selfId)scene()?.hop(m.id)});
-$('character-toggle').onclick=e=>{const panel=$('action-dropdown');panel.hidden=!panel.hidden;$('character-toggle').setAttribute('aria-expanded',String(!panel.hidden));if(e.detail)$('character-toggle').blur();};
+$('character-toggle').onclick=e=>{const panel=$('action-dropdown');panel.hidden=!panel.hidden;$('character-toggle').setAttribute('aria-expanded',String(!panel.hidden));$('character-toggle').blur();};
 $('interact').onclick=()=>scene()?.interact();
 function cast(n){if(!selfId||Date.now()-lastAction<600)return;lastAction=Date.now();socket.emit('action',n)}
 $('chat').addEventListener('submit',e=>{e.preventDefault();const s=$('message').value.trim();if(!s)return;if(Date.now()-lastChat<600){sound('error');return}lastChat=Date.now();socket.emit('chat',s);$('message').value='';$('message').blur()});
@@ -166,6 +168,7 @@ const held=new Set();document.querySelectorAll('[data-dir]').forEach(b=>{
  for(const t of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(t,()=>held.delete(b.dataset.dir))
 });window.addEventListener('blur',()=>held.clear());
 function enter(data){
+ $('creation-roll-panel').hidden=true;
  selfId=data.id;tabletop.setJoined();data.players.forEach(p=>players.set(p.id,p));const me=players.get(selfId),race=RACES[me.race];
  $('lobby').hidden=true;document.body.classList.add('playing');$('hud').hidden=false;$('player-name').textContent=me.name;$('player-race').textContent=race.name;
  drawCharacter($('portrait').getContext('2d'),race,'down',0);
@@ -174,8 +177,4 @@ function enter(data){
  game=new Phaser.Game({type:Phaser.AUTO,parent:'game',pixelArt:true,backgroundColor:'#25544c',scale:{mode:Phaser.Scale.RESIZE}});
  game.scene.add('world',World,true,{socket,players,selfId,held,reduced});window.game=game
 }
-form.addEventListener('submit',e=>{e.preventDefault();if(selfId||joining)return;
- if(!socket.connected){show('The realm is still connecting. Try again in a moment.');sound('error');return}
- joining=true;$('enter').disabled=true;socket.timeout(6000).emit('join',{name:$('name').value,race:Number($('race').value),className:$('class').value},(err,data)=>{
- joining=false;if(err||!data?.id){$('enter').disabled=false;show('Could not enter the realm. Try again.');sound('error');return}enter(data)
- })});
+setupAbilityCreation({socket,form,sound,reduced,hasCharacter:()=>!!selfId,enter:data=>{joining=false;enter(data)}});

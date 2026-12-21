@@ -348,6 +348,16 @@ assert(late.ack.id);assert.equal(late.snapshot.board.campaign.role,'player');ass
  assert((await event(b2,'dm-character',{id:late.ack.id,action:'dice-lock',enabled:true})).ack.error);
  assert((await event(hostAgain,'dm-character',{id:late.ack.id,action:'dice-lock',enabled:true})).ack.message);
  assert((await poll(d)).profile.diceLocked);assert((await event(d,'world-dice',{sides:20})).ack.error);assert((await event(d,'ability-dice',{abilityId:granted.id})).ack.error);assert((await event(d,'roll-check',{ability:'WIS'})).ack.error);
+ // Directed checks are an explicit one-use exception to free-roll locks.
+ assert((await event(d,'dm-request-check',{id:late.ack.id,kind:'ability',ability:'WIS'})).ack.error);
+ assert((await event(hostAgain,'dm-request-check',{id:C.ack.id,kind:'ability',ability:'WIS'})).ack.error);
+ const directed=(await event(hostAgain,'dm-request-check',{id:late.ack.id,kind:'skill',skill:'Perception',mode:'advantage',dc:17,showDC:false})).ack.request;
+ assert(directed.id);assert.equal(directed.dc,undefined);assert.equal((await poll(d)).pendingCheck.id,directed.id);assert.equal((await poll(c)).pendingCheck,null);assert.equal((await poll(b2)).pendingCheck,null);
+ assert((await event(b2,'accept-check-request',{id:directed.id})).ack.error);now+=1100;const fulfilled=(await event(d,'accept-check-request',{id:directed.id})).ack.roll;assert.equal(fulfilled.face,Math.max(...fulfilled.rolls));assert.equal((await poll(d)).pendingCheck,null);assert((await event(d,'accept-check-request',{id:directed.id})).ack.error);
+ const privateOutcome=(await poll(hostAgain)).events.filter(e=>e.event==='check-request-outcome').at(-1);assert.equal(privateOutcome.data.dc,17);assert.equal(privateOutcome.data.total,fulfilled.total);
+ assert(!(await poll(d)).events.some(e=>e.event==='check-request-outcome'));const publicCheck=(await poll(d)).events.filter(e=>e.event==='check-result').at(-1);assert.equal(publicCheck.data.dc,undefined);
+ const revealed=(await event(hostAgain,'dm-request-check',{id:late.ack.id,kind:'save',ability:'CON',dc:15,showDC:true})).ack.request;assert.equal((await poll(d)).pendingCheck.dc,15);assert((await event(hostAgain,'dm-cancel-check',{id:late.ack.id})).ack.message);assert.equal((await poll(d)).pendingCheck,null);assert((await event(d,'accept-check-request',{id:revealed.id})).ack.error);
+ 
  assert((await event(d,'dm-roll-for',{id:late.ack.id,sides:20})).ack.error);
  assert((await event(c,'dm-roll-for',{id:late.ack.id,sides:20})).ack.error);
  assert((await event(hostAgain,'dm-roll-for',{id:late.ack.id,sides:12})).ack.ok);

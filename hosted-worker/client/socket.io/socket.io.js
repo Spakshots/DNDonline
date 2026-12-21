@@ -62,7 +62,7 @@
     }
    }}finally{this.running=false;if(this.queue.length&&this.connected&&!this.stopped)setTimeout(()=>this.pump(),0)}
   }
-  lost(){if(this.connected){this.connected=false;this.fire('disconnect','transport close')}else this.fire('connect_error',Error('Unable to connect'))}
+  lost(){if(this.connected){this.pendingCheckKey=null;this.connected=false;this.fire('disconnect','transport close')}else this.fire('connect_error',Error('Unable to connect'))}
   apply(s,initial=false){
    if(!s||typeof s.id!=='string')return;if(s.realmId&&this.realm&&s.realmId!==this.realm){this.disconnect();window.location?.assign('/campaign');return}if(s.realmId)this.realm=s.realmId;this.id=s.id;this.resumeProfile=s.profile||null;this.resumePeers=s.players||[];
    // Older concurrent poll responses may contain useful unseen events, but must not roll state back.
@@ -75,6 +75,7 @@
      if(k!==this.profileKey){this.profileKey=k;this.fire('profile',s.profile)}
     }
     const boardState={...(s.board||{}),dm:!!s.dm,...(s.campaign?{campaign:s.campaign}:{})};const board=JSON.stringify(boardState);if(board!==this.boardKey){this.boardKey=board;this.fire('board-state',boardState)}
+    const pending=s.pendingCheck||null,pendingKey=JSON.stringify(pending);if(pendingKey!==this.pendingCheckKey){this.pendingCheckKey=pendingKey;this.fire('check-request-state',pending)}
     const custom=s.customWorld||null,customKey=JSON.stringify(custom);if(customKey!==this.customKey){this.customKey=customKey;this.fire('custom-world-state',custom)}
     const locations=s.locations||{},locationKey=JSON.stringify(locations);if(locationKey!==this.locationKey){this.locationKey=locationKey;this.fire('world-locations',locations)}
     const map=s.map||null;if(map!==this.mapKey){this.mapKey=map;this.fire('board-map',map)}

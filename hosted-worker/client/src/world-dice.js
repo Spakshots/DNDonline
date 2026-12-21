@@ -10,6 +10,16 @@ export function setupWorldDice(socket,getSelf,log){
  const names=['Strength','Dexterity','Constitution','Intelligence','Wisdom','Charisma'];
  checkToggle.onclick=()=>{checks.hidden=!checks.hidden;checkToggle.setAttribute('aria-expanded',String(!checks.hidden));update()};
  ABILITIES.forEach((ability,i)=>{const b=document.createElement('button');b.type='button';b.textContent=names[i];b.onclick=()=>{if(busy||window.realmDiceLocked?.()||window.realmChecksLocked?.()||!getSelf())return;busy=true;update();socket.timeout(5000).emit('roll-check',{ability,mode:checkMode},(err,r)=>{busy=false;update();if(err||r?.error){$('world-dice-error').textContent=r?.error||'Check timed out';sound('error')}else hide()})};checks.append(b)});
+ let pendingRequest=null,pendingTimer=null;
+ const promptBox=document.body?document.createElement('section'):null;
+ if(promptBox){promptBox.className='panel requested-check';promptBox.hidden=true;promptBox.setAttribute('aria-live','polite');document.body.append(promptBox)}
+ function renderRequest(r){const changed=!!r&&pendingRequest?.id!==r.id;pendingRequest=r;clearTimeout(pendingTimer);if(!promptBox)return;promptBox.replaceChildren();promptBox.hidden=!r||r.expiresAt<=Date.now();if(promptBox.hidden)return;if(changed)sound('choose');
+  const head=document.createElement('strong');head.textContent='Dungeon Master requested a roll';const label=document.createElement('p');label.textContent=r.label+(r.mode==='normal'?'':' · '+(r.mode==='advantage'?'Advantage':'Disadvantage'))+(Number.isInteger(r.dc)?' · DC '+r.dc:'');const row=document.createElement('div'),status=document.createElement('small');row.className='requested-check-actions';
+  for(const [name,event] of [['Roll check','accept-check-request'],['Decline','decline-check-request']]){const b=document.createElement('button');b.type='button';b.textContent=name;if(event==='accept-check-request')b.className='primary';b.onclick=()=>{if(pendingRequest?.id!==r.id)return;for(const x of row.children)x.disabled=true;socket.timeout(5000).emit(event,{id:r.id},(err,res)=>{if(err||res?.error){status.textContent=res?.error||'Try again.';for(const x of row.children)x.disabled=false;return}if(pendingRequest?.id===r.id)renderRequest(null)})};row.append(b)}
+  promptBox.append(head,label,row,status);pendingTimer=setTimeout(()=>{if(pendingRequest?.id===r.id)renderRequest(null)},Math.max(0,r.expiresAt-Date.now()));
+ }
+ socket.on('check-request-state',renderRequest);socket.on('disconnect',()=>renderRequest(null));
+ socket.on('check-request-outcome',r=>{if(!r)return;log('DM · '+r.targetName+' · '+r.label+(r.declined?' declined':': '+r.total+(Number.isInteger(r.dc)?' vs DC '+r.dc+' ('+(r.passed?'success':'failure')+')':'')),true)});
  const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
  const update=()=>{checkToggle.disabled=busy||!!window.realmDiceLocked?.()||!!window.realmChecksLocked?.();for(const b of checks.querySelectorAll('button'))b.disabled=checkToggle.disabled;const n=Number(input.value);submit.textContent='Roll d'+(Number.isInteger(n)&&n>=2&&n<=1000?n:'?');submit.disabled=busy||!!window.realmDiceLocked?.()||!Number.isInteger(n)||n<2||n>1000;if(window.realmDiceLocked?.())$('world-dice-error').textContent='The Dungeon Master has locked your free rolls.';else if($('world-dice-error').textContent==='The Dungeon Master has locked your free rolls.')$('world-dice-error').textContent=''};
  function hide(){checkMode='normal';for(const b of modes.children)b.setAttribute('aria-pressed',String(b.dataset.mode===checkMode));checks.hidden=true;checkToggle.setAttribute('aria-expanded','false');menu.hidden=true;button.setAttribute('aria-expanded','false')}
@@ -38,7 +48,7 @@ export function setupWorldDice(socket,getSelf,log){
   if(!r||!Number.isInteger(r.face)||r.face<1||r.face>20||!Number.isInteger(r.modifier)||r.total!==r.face+r.modifier)return;
   const name=String(r.name||'Adventurer').slice(0,96),label=String(r.label||'Check').slice(0,70),calc=r.face+(r.modifier<0?' − ':' + ')+Math.abs(r.modifier)+' = '+r.total;
   const mode=r.mode||'normal',pair=mode!=='normal'&&Array.isArray(r.rolls)&&r.rolls.length===2&&r.rolls.every(n=>Number.isInteger(n)&&n>=1&&n<=20)&&r.face===(mode==='advantage'?Math.max(...r.rolls):Math.min(...r.rolls))?r.rolls:null;
-  const type=pair?(mode==='advantage'?'Advantage':'Disadvantage'):'',detail=pair?type+' · '+pair.join(' / ')+' · Kept '+r.face:'Check result';
+  const type=pair?(mode==='advantage'?'Advantage':'Disadvantage'):'',detail=(pair?type+' · '+pair.join(' / ')+' · Kept '+r.face:'Check result')+(Number.isInteger(r.dc)?' · DC '+r.dc+' · '+(r.passed?'Success':'Failure'):'');
   rollToast({titleText:name+' · '+label,result:r.face,description:detail,min:1,max:20,suspenseful:r.suspenseful===true,equation:{modifier:r.modifier,total:r.total},rollPair:pair,report:()=>log(name+' · '+label+(type?' ('+type+')':'')+': '+calc,true)})
  });
  socket.on('world-dice-result',r=>{

@@ -36,14 +36,15 @@ const createButton=(text,fn)=>{const b=document.createElement('button');b.type='
 function refreshPlayer(p){
  if(!p)return;profile={...profile,...p};p=profile;const max=Math.max(1,p.maxHp||10),hp=Math.max(0,Math.min(max,p.hp??10)),food=Math.max(0,Math.min(100,p.hunger??100));
  $('health-fill').style.width=(hp/max*100)+'%';$('health-num').textContent=hp+' / '+max;$('health-fill').parentElement.setAttribute('aria-valuemax',String(max));$('health-fill').parentElement.setAttribute('aria-valuenow',String(hp));$('player-level').textContent='Lv. '+(p.level||1);
+ document.querySelector('.hunger-wrap').hidden=p.rules?.hunger===false;
  $('hunger-num').textContent=food+' / 100';$('hunger-fill').style.width=food+'%';$('hunger-fill').parentElement.setAttribute('aria-valuenow',String(food));
  if(!$('inventory-panel').hidden)inventory();if(!$('sheet-panel').hidden)sheet();
 }
 function request(event,data){
  socket.timeout(4000).emit(event,data,(err,r)=>{if(err||r?.error){show(r?.error||'Action timed out');sound('error');return}if(r?.profile)refreshPlayer(r.profile);if(r?.message){log(r.message,true);sound('join');show(r.message);setTimeout(()=>{if(status.textContent===r.message)status.hidden=true},2400)}});
 }
-function modal(id){for(const m of ['inventory-panel','sheet-panel','service-panel'])$(m).hidden=m!==id?true:!$(m).hidden}
-document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>$(b.dataset.close).hidden=true);
+function modal(id){for(const m of ['inventory-panel','sheet-panel','service-panel','dm-party-panel'])$(m).hidden=m!==id?true:!$(m).hidden}
+document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>{ $(b.dataset.close).hidden=true;if(b.dataset.close==='dm-party-panel')$('dm-party-toggle').setAttribute('aria-expanded','false') });
 $('inventory-toggle').onclick=()=>{modal('inventory-panel');inventory()};
 $('sheet-toggle').onclick=()=>{modal('sheet-panel');sheet()};
 function inventory(){
@@ -56,10 +57,29 @@ function sheet(){
  const p=profile;if(!p)return;const box=$('sheet-content');box.replaceChildren();const summary=document.createElement('p');summary.textContent=Object.entries(p.classes||{}).map(([a,b])=>a+' '+b).join(' / ')+' · XP '+p.xp+' / '+(XP_THRESHOLDS[p.level]||'MAX')+' · Proficiency +'+p.proficiency;box.append(summary);
  const grid=document.createElement('div');grid.className='stat-grid';
  for(const a of ABILITIES){const button=createButton(a+' '+p.abilities[a]+' ('+modifier(p.abilities[a])+')',()=>request('roll-check',{ability:a}));grid.append(button)}box.append(grid);
- if(p.level<levelForXP(p.xp)){const choose=document.createElement('select');for(const n of Object.keys(CLASSES))if(n===p.className||canMulticlass(p,n))choose.add(new Option(n,n));box.append(choose,createButton('Level up',()=>request('level-up',{className:choose.value})))}
- for(const [n,lv] of Object.entries(p.classes||{})){if(lv>=3&&!p.subclasses[n])box.append(createButton('Choose '+CLASSES[n].subclass,()=>request('subclass',{className:n})));else if(p.subclasses[n]){const label=document.createElement('p');label.textContent=p.subclasses[n];box.append(label)}}
- const lock=document.createElement('small');lock.textContent=p.level<5?'Multiclassing unlocks at level 5.':'Multiclassing available if prerequisites are met.';box.append(lock);
+ if(p.rules?.progression!=='milestone'&&p.level<(p.rules?.maxLevel||20)&&p.level<levelForXP(p.xp)){const choose=document.createElement('select');for(const n of Object.keys(CLASSES))if(n===p.className||canMulticlass(p,n))choose.add(new Option(n,n));box.append(choose,createButton('Level up',()=>request('level-up',{className:choose.value})))}
+ for(const [n,lv] of Object.entries(p.classes||{})){if(p.rules?.subclasses!==false&&lv>=3&&!p.subclasses[n])box.append(createButton('Choose '+CLASSES[n].subclass,()=>request('subclass',{className:n})));else if(p.subclasses[n]){const label=document.createElement('p');label.textContent=p.subclasses[n];box.append(label)}}
+ const lock=document.createElement('small');lock.textContent=(p.rules?.multiclass===false?'Multiclassing disabled.':p.level<5?'Multiclassing unlocks at level 5.':'Multiclassing available if prerequisites are met.')+(p.rules?.subclasses===false?' Subclasses disabled.':'')+(p.rules?.progression==='milestone'?' DM milestone progression.':'');box.append(lock);
 }
+let dmRoster=[],dmRosterKey='',dmBusy=false;
+function drawDMParty(){
+ const list=$('dm-party-list'),values=new Map([...list.querySelectorAll('input')].map(e=>[e.dataset.target,e.value]));
+ list.replaceChildren();
+ if(!dmRoster.length){list.textContent='No characters have entered the realm yet.';return}
+ for(const player of [...dmRoster].sort((a,b)=>Number(b.active)-Number(a.active)||a.name.localeCompare(b.name))){
+  const row=document.createElement('div');row.className='dm-party-row';
+  const header=document.createElement('div');header.className='dm-party-head';const name=document.createElement('strong');name.textContent=player.name;const active=document.createElement('small');active.textContent=player.active?'● Online':'○ Offline';header.append(name,active);row.append(header);
+  const stats=document.createElement('p');stats.textContent=player.className+' · Level '+player.level+' · ♥ '+player.hp+' / '+player.maxHp;row.append(stats);
+  const controls=document.createElement('div');controls.className='dm-party-controls';
+  const count=document.createElement('input');count.type='number';count.min='1';count.max='999';count.value=values.get(player.id)||'1';count.dataset.target=player.id;count.setAttribute('aria-label','HP adjustment for '+player.name);
+  function adjust(sign){const n=Number(count.value);if(!Number.isInteger(n)||n<1||n>999){$('dm-party-status').textContent='Enter 1–999 HP.';return}dmAdjust({id:player.id,action:'health',delta:sign*n})}
+  const damage=createButton('Damage',()=>adjust(-1));damage.className='damage';const heal=createButton('Heal',()=>adjust(1));heal.className='heal';const level=createButton('Level +1',()=>dmAdjust({id:player.id,action:'level'}));controls.append(damage,count,heal,level);row.append(controls);list.append(row);
+ }
+}
+function dmAdjust(data){if(dmBusy)return;dmBusy=true;$('dm-party-status').textContent='Updating…';socket.timeout(5000).emit('dm-character',data,(err,r)=>{dmBusy=false;$('dm-party-status').textContent=err?'Adjustment timed out':r?.error||r?.message||'Updated';sound(err||r?.error?'error':'join')})}
+$('dm-party-toggle').onclick=()=>{modal('dm-party-panel');$('dm-party-toggle').setAttribute('aria-expanded',String(!$('dm-party-panel').hidden));if(!$('dm-party-panel').hidden)drawDMParty()};
+socket.on('board-state',state=>{const host=state.dm===true&&state.campaign?.role==='host';$('dm-party-toggle').hidden=!host;if(!host){$('dm-party-panel').hidden=true;dmRoster=[];dmRosterKey='';return}const players=Array.isArray(state.partyRoster)?state.partyRoster:[];const key=JSON.stringify(players);if(key!==dmRosterKey){dmRoster=players;dmRosterKey=key;if(!$('dm-party-panel').hidden)drawDMParty()}});
+socket.on('dm-character-notice',d=>{if(d?.message)log(d.message,true)});
 function buildingService(){
  const z=zoneInfo(scene()?.zone);if(z?.biome!=='interior')return;
  $('service-title').textContent=z.name;const list=$('service-content');list.replaceChildren();
@@ -85,7 +105,7 @@ function cast(n){if(!selfId||Date.now()-lastAction<600)return;lastAction=Date.no
 $('chat').addEventListener('submit',e=>{e.preventDefault();const s=$('message').value.trim();if(!s)return;if(Date.now()-lastChat<600){sound('error');return}lastChat=Date.now();socket.emit('chat',s);$('message').value='';$('message').blur()});
 $('chat-toggle').onclick=()=>{const v=$('chat-body').hidden=!$('chat-body').hidden;$('chat-toggle').setAttribute('aria-expanded',String(!v))};
 document.addEventListener('keydown',e=>{
- if(!selfId||e.repeat||tabletop.isOpen())return;if(['inventory-panel','sheet-panel','service-panel'].some(id=>!$(id).hidden)){if(e.key==='Escape')for(const id of ['inventory-panel','sheet-panel','service-panel'])$(id).hidden=true;return;}if(document.activeElement?.matches('input,select,textarea')){if(e.key==='Escape')document.activeElement.blur();return}
+ if(!selfId||e.repeat||tabletop.isOpen())return;if(['inventory-panel','sheet-panel','service-panel','dm-party-panel'].some(id=>!$(id).hidden)){if(e.key==='Escape')for(const id of ['inventory-panel','sheet-panel','service-panel','dm-party-panel'])$(id).hidden=true;return;}if(document.activeElement?.matches('input,select,textarea')){if(e.key==='Escape')document.activeElement.blur();return}
  if(e.key==='Enter'){e.preventDefault();$('chat-body').hidden=false;$('chat-toggle').setAttribute('aria-expanded','true');$('message').focus()}
  if(e.key==='1'||e.key==='2')cast(Number(e.key)-1);if(e.key.toLowerCase()==='e')scene()?.interact();if(e.code==='Space'){e.preventDefault();jump()}
 });

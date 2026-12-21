@@ -1,13 +1,13 @@
 // Worker-side pure realm/event logic. Used with an optimistic D1 transaction; no Node APIs.
 import {SPAWN,canStand,findInteraction,zoneInfo} from '../shared/map.js';
 import {RACES} from '../shared/races.js';
-import {newCharacter,travel,explore,useItem,service,levelUp,selectSubclass,d20,SERVICES} from '../shared/rules.js';
+import {newCharacter,travel,explore,useItem,service,levelUp,selectSubclass,d20,SERVICES,campaignRules} from '../shared/rules.js';
 import {claimLoot,talkToNpc} from '../shared/population.js';
 import {tokenRoster,preserveTokenFields,assignToken,setTokenStats,moveToken,setTokenAttack,resolveAttack,tokenAction} from '../shared/tabletop-tokens.js';
 import {normalizeTurns,reconcileInitiative,changeTurn,visibleInitiative} from '../shared/initiative.js';
 import {boardNpcPosition} from '../shared/board-npc.js';
 
-export const freshRealm=()=>({players:{},board:{active:false,grid:24,revision:0,objects:[],turns:[],activeTurn:null,round:0,notes:'',mapId:null,explorers:{}},events:[],seq:0,receipts:{}});
+export const freshRealm=(rules)=>({rules:campaignRules(rules),players:{},board:{active:false,grid:24,revision:0,objects:[],turns:[],activeTurn:null,round:0,notes:'',mapId:null,explorers:{}},events:[],seq:0,receipts:{}});
 const bound=(x,a,b)=>Number.isFinite(x)&&x>=a&&x<=b;
 const point=v=>v&&bound(v.x,0,1)&&bound(v.y,0,1);
 const text=(v,n)=>typeof v==='string'?v.replace(/[\u0000-\u001F\u007F]/g,' ').trim().slice(0,n):'';
@@ -26,9 +26,9 @@ const rollInt=n=>{const range=0x100000000,ceil=range-range%n,r=new Uint32Array(1
 function appendEvent(s,event,data,target=null){s.events.push({seq:++s.seq,event,data,target});if(s.events.length>160)s.events.splice(0,s.events.length-160)}
 function spawn(b,unique=false){return Array.from({length:30},(_,i)=>({x:.1+(i%6)*.14,y:.86-Math.floor(i/6)*.15})).find(p=>!obstacle(b,p.x,p.y)&&(!unique||!b.objects.some(o=>o.type==='npc'&&Math.hypot(o.x-p.x,o.y-p.y)<.1)))||{x:.5,y:.95}}
 function visibleBoard(b,dm){const allowed=dm||b.active;return {active:b.active,grid:b.grid,revision:b.revision,objects:allowed?b.objects.filter(o=>dm||!o.hidden):[],...visibleInitiative(b,dm,allowed),...(dm?{notes:b.notes}:{})}}
-const boardFor=(b,session,players={})=>({...visibleBoard(b,!!session.dm),dm:!!session.dm,...(session.dm?{roster:tokenRoster(Object.values(players))}:{}),campaign:{name:session.campaign_name,role:session.dm?'host':'player',...(session.dm?{code:session.campaign_code}:{})}});
+const boardFor=(b,session,players={},live=new Set())=>({...visibleBoard(b,!!session.dm),dm:!!session.dm,...(session.dm?{roster:tokenRoster(Object.values(players)),partyRoster:Object.values(players).map(p=>({id:p.id,name:p.name,className:p.className,level:p.level,hp:p.hp,maxHp:p.maxHp,active:live.has(p.id)}))}:{}),campaign:{name:session.campaign_name,role:session.dm?'host':'player',...(session.dm?{code:session.campaign_code}:{})}});
 export function snapshot(s,session,live,since,version){const id=session.client_id,dm=!!session.dm,b=s.board,allowed=dm||b.active;
- return {id,dm,version,seq:s.seq,players:Object.values(s.players).filter(p=>live.has(p.id)&&p.id!==id).map(publicPlayer),profile:privateProfile(s.players[id]),board:boardFor(b,session,s.players),map:allowed&&b.mapId?'/api/map/'+b.mapId:null,explorers:allowed?Object.values(b.explorers).filter(e=>live.has(e.id)&&(!e.inside||dm||!b.objects.find(o=>o.id===e.inside)?.hidden)).map(publicExplorer):[],events:s.events.filter(e=>e.seq>since&&(!e.target||e.target===id)).map(({target,...e})=>e)}
+ return {id,dm,version,seq:s.seq,players:Object.values(s.players).filter(p=>live.has(p.id)&&p.id!==id).map(publicPlayer),profile:privateProfile(s.players[id]),board:boardFor(b,session,s.players,live),map:allowed&&b.mapId?'/api/map/'+b.mapId:null,explorers:allowed?Object.values(b.explorers).filter(e=>live.has(e.id)&&(!e.inside||dm||!b.objects.find(o=>o.id===e.inside)?.hidden)).map(publicExplorer):[],events:s.events.filter(e=>e.seq>since&&(!e.target||e.target===id)).map(({target,...e})=>e)}
 }
 const no=(error,extra={})=>({changed:false,ack:{error,...extra}}),yes=(ack={ok:true})=>({changed:true,ack});
 function stairExit(b,e,now){const o=b.objects.find(o=>o.id===e.inside);
@@ -64,10 +64,19 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
   // Account identities are durable. Never remove characters, inventory, or progress when a
   // browser session expires; campaign membership imposes the independent 30-account cap.
   if(Object.keys(s.players).length>=30)return no('Campaign character limit reached');
-  const race=Number(d?.race),character={...newCharacter(d?.className,d?.abilities),id,name:text(d?.name,12)||'Player',...SPAWN,facing:'down',moving:false,race:Number.isInteger(race)&&RACES[race]?race:0,_moveAt:now,_updatedAt:now};
+  const race=Number(d?.race),character={...newCharacter(d?.className,d?.abilities,s.rules),id,name:text(d?.name,12)||'Player',...SPAWN,facing:'down',moving:false,race:Number.isInteger(race)&&RACES[race]?race:0,_moveAt:now,_updatedAt:now};
   s.players[id]=character;return yes({id,players:roster(s,id,live)});
  }
- if(event==='board-open')return {changed:false,ack:boardFor(b,session,s.players)};
+ if(event==='dm-character'){
+  if(!dm)return no('Dungeon Master permission required');
+  const target=has(s.players,d?.id)?s.players[d.id]:null;if(!target)return no('Character not found in this campaign');
+  let message;
+  if(d.action==='level'){const r=levelUp(target,target.className,true);if(r.error)return no(r.error);message=target.name+' reached level '+target.level}
+  else if(d.action==='health'&&Number.isInteger(d.delta)&&d.delta>=-999&&d.delta<=999&&d.delta!==0){const old=target.hp;target.hp=Math.max(0,Math.min(target.maxHp,target.hp+d.delta));message=target.name+' HP: '+old+' → '+target.hp}
+  else return no('Invalid DM character adjustment');
+  target._updatedAt=now;appendEvent(s,'dm-character-notice',{message});return yes({message});
+ }
+ if(event==='board-open')return {changed:false,ack:boardFor(b,session,s.players,live)};
  if(event==='board-update'){
   if(!dm)return no('Dungeon Master permission required');
   const a=d?.action;

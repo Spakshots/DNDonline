@@ -29,13 +29,22 @@ export function validScores(value){
  if(!value||typeof value!=='object')return false;
  return ABILITIES.every(a=>Number.isInteger(value[a]))&&ABILITIES.map(a=>value[a]).sort((a,b)=>b-a).join(',')===STANDARD_ARRAY.join(',');
 }
-export function newCharacter(className='Fighter',scores){
+export const DEFAULT_CAMPAIGN_RULES=Object.freeze({startLevel:1,maxLevel:20,subclasses:true,multiclass:true,hunger:true,startingGold:15,startingRations:3,progression:'xp'});
+export function campaignRules(value={}){
+ const v=value&&typeof value==='object'?value:{};
+ const num=(key,min,max)=>Number.isInteger(v[key])&&v[key]>=min&&v[key]<=max?v[key]:DEFAULT_CAMPAIGN_RULES[key];
+ const bool=key=>typeof v[key]==='boolean'?v[key]:DEFAULT_CAMPAIGN_RULES[key];
+ const startLevel=num('startLevel',1,20),maxLevel=Math.max(startLevel,num('maxLevel',1,20));
+ return {startLevel,maxLevel,subclasses:bool('subclasses'),multiclass:bool('multiclass'),hunger:bool('hunger'),startingGold:num('startingGold',0,5000),startingRations:num('startingRations',0,99),progression:v.progression==='milestone'?'milestone':'xp'};
+}
+export function newCharacter(className='Fighter',scores,settings){
  const cls=Object.hasOwn(CLASSES,className)?className:'Fighter';const abilities=validScores(scores)?Object.fromEntries(ABILITIES.map(a=>[a,scores[a]])):defaultScores(cls);
- const maxHp=CLASSES[cls].die+modifier(abilities.CON);
- return {className:cls,classes:{[cls]:1},subclasses:{},abilities,level:1,xp:0,hp:maxHp,maxHp,proficiency:2,gold:15,hunger:100,maxHunger:100,inventory:{ration:3,potion:1,[CLASSES[cls].gear]:1},visited:['emberhaven'],studied:[],quests:[],travelDistance:0};
+ const rules=campaignRules(settings),lv=rules.startLevel;
+ const maxHp=CLASSES[cls].die+modifier(abilities.CON)+(lv-1)*Math.max(1,CLASSES[cls].die/2+1+modifier(abilities.CON));
+ return {className:cls,classes:{[cls]:lv},subclasses:{},abilities,level:lv,xp:XP_THRESHOLDS[lv-1],hp:maxHp,maxHp,proficiency:proficiency(lv),gold:rules.startingGold,hunger:100,maxHunger:100,inventory:{...(rules.startingRations?{ration:rules.startingRations}:{}),potion:1,[CLASSES[cls].gear]:1},visited:['emberhaven'],studied:[],quests:[],travelDistance:0,rules};
 }
 export function canMulticlass(p,cls){
- if(!Object.hasOwn(CLASSES,cls)||p.level<5)return false;
+ if(!Object.hasOwn(CLASSES,cls)||p.level<5||p.rules?.multiclass===false)return false;
  if(p.classes[cls])return true;
  // Fighter needs Strength OR Dexterity. Others require all listed primary abilities.
  const qualifies=n=>n==='Fighter'?['STR','DEX'].some(a=>p.abilities[a]>=13):CLASSES[n].primary.every(a=>p.abilities[a]>=13);
@@ -45,14 +54,18 @@ export function awardXP(p,amount){
  if(!Number.isInteger(amount)||amount<0)return false;
  p.xp=Math.min(355000,p.xp+amount);return true;
 }
-export function levelUp(p,cls=p.className){
- if(!Object.hasOwn(CLASSES,cls)||p.level>=20||p.level>=levelForXP(p.xp))return {error:'Not enough XP'};
+export function levelUp(p,cls=p.className,dmGrant=false){
+ const rules=campaignRules(p.rules);
+ if(!Object.hasOwn(CLASSES,cls)||p.level>=rules.maxLevel)return {error:'Campaign level cap reached'};
+ if(!dmGrant&&rules.progression==='milestone')return {error:'The Dungeon Master grants milestone levels'};
+ if(!dmGrant&&p.level>=levelForXP(p.xp))return {error:'Not enough XP'};
  if(cls!==p.className&&!canMulticlass(p,cls))return {error:'Multiclassing is locked until level 5 and requires the class ability scores.'};
  const gain=Math.max(1,CLASSES[cls].die/2+1+modifier(p.abilities.CON));
- p.level++;p.classes[cls]=(p.classes[cls]||0)+1;p.maxHp+=gain;p.hp=Math.min(p.maxHp,p.hp+gain);p.proficiency=proficiency(p.level);
+ p.level++;p.classes[cls]=(p.classes[cls]||0)+1;p.maxHp+=gain;p.hp=Math.min(p.maxHp,p.hp+gain);p.proficiency=proficiency(p.level);if(dmGrant)p.xp=Math.max(p.xp,XP_THRESHOLDS[p.level-1]);
  return {message:'Level '+p.level+' reached'};
 }
 export function selectSubclass(p,cls){
+ if(p.rules?.subclasses===false)return {error:'Subclasses are disabled for this campaign'};
  if(!Object.hasOwn(CLASSES,cls)||!(p.classes[cls]>=3)||p.subclasses[cls])return {error:'Subclass unlocks at class level 3'};
  p.subclasses[cls]=CLASSES[cls].subclass;return {message:'Specialization: '+p.subclasses[cls]};
 }
@@ -68,7 +81,7 @@ export function useItem(p,key,random=Math.random){
 // Stationary and offline time do not drain hunger.
 export const HUNGER_DISTANCE_PER_POINT=5760;
 export function travel(p,distance){
- if(!Number.isFinite(distance)||distance<0)return;
+ if(p.rules?.hunger===false||!Number.isFinite(distance)||distance<0)return;
  p.travelDistance=(Number.isFinite(p.travelDistance)?Math.max(0,p.travelDistance):0)+Math.min(distance,30);while(p.travelDistance>=HUNGER_DISTANCE_PER_POINT){p.travelDistance-=HUNGER_DISTANCE_PER_POINT;p.hunger=Math.max(0,p.hunger-1)}
 }
 export function explore(p,zone){

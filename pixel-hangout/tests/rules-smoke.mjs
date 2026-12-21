@@ -12,4 +12,6 @@ const xp=p.xp;explore(p,'verdant');explore(p,'verdant');assert.equal(p.xp,xp+100
 assert(service(p,'shop','meal','shop').error);assert(!service(p,'shop','buy-ration','shop').error);
 assert(!service(p,'study','study','study').error);assert(service(p,'study','study','study').error);
 assert.equal(d20(p,'INT',false,0,()=>0).face,1);assert.equal(d20(p,'INT',false,0,()=>0.999).face,20);
+const custom=newCharacter('Wizard',null,{startLevel:5,maxLevel:6,subclasses:false,multiclass:false,hunger:false,startingGold:100,startingRations:0,progression:'milestone'});
+assert.equal(custom.level,5);assert.equal(custom.classes.Wizard,5);assert.equal(custom.gold,100);assert(!custom.inventory.ration);assert(!canMulticlass(custom,'Fighter'));assert(selectSubclass(custom,'Wizard').error);assert(levelUp(custom).error);assert(!levelUp(custom,'Wizard',true).error);assert(levelUp(custom,'Wizard',true).error);assert.equal(custom.level,6);for(let i=0;i<14400;i++)travel(custom,20);assert.equal(custom.hunger,100);
 console.log('PASS: XP, class HP, level 5 multiclass gate, subclass, hunger, inventory, meals, shop, lore, exploration dedup and d20 checks');

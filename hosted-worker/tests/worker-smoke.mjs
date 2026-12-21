@@ -46,6 +46,7 @@ try{
  assert.equal((await req('/api/poll',{cookie:a})).status,403);
  assert.equal((await form('/account/register',gateB,{username:'asteracct',password:'Fixture-Pass-1234'},'203.0.113.2')).status,409);
  const hashes=db.prepare('SELECT username,password_salt,password_hash,password_rounds FROM dnd_accounts ORDER BY username').all();assert.equal(hashes.length,2);assert.notEqual(hashes[0].password_salt,hashes[1].password_salt);assert.notEqual(hashes[0].password_hash,hashes[1].password_hash);assert(hashes.every(h=>h.password_hash.length===64&&h.password_hash!=='Fixture-Pass-1234'&&h.password_rounds===100000));
+ const setup=await req('/campaign/setup',{cookie:a});assert.equal(setup.status,200);assert.match(await setup.text(),/Starting level/);assert.equal((await form('/campaign/host',a,{name:'Invalid',startLevel:'9',maxLevel:'5'},'203.0.113.1')).status,400);
  const hosted=await form('/campaign/host',a,{name:'Seaside Quest'},'203.0.113.1');assert.equal(hosted.status,303);assert.equal(hosted.headers.get('location'),'/campaign');
  const hpage=await req('/campaign',{cookie:a});const hostHTML=await hpage.text();assert.match(hostHTML,/Dungeon Master/);assert.match(hostHTML,/Copy join code/);assert.equal((await req('/invite-copy.js',{cookie:a})).status,200);const code=/aria-label="Campaign join code">([A-Z2-9]{8})/.exec(hostHTML)[1];
  assert.equal((await form('/campaign/join',b,{code:'AAAAAAAA'},'203.0.113.2')).status,404);
@@ -71,8 +72,21 @@ try{
  assert.equal((await req(url,{cookie:b})).status,404);
  assert.equal((await req(url,{cookie:a})).headers.get('content-type'),'image/png');
  const gateC=null,c=await register('CyrusAcct','203.0.113.3',gateC);
- assert.equal((await form('/campaign/host',c,{name:'Other campaign'},'203.0.113.3')).status,303);
+ assert.equal((await form('/campaign/host',c,{name:'Other campaign',startLevel:'5',maxLevel:'6',subclasses:'off',multiclass:'off',hunger:'off',startingGold:'90',startingRations:'7',progression:'milestone'},'203.0.113.3')).status,303);
  const C=await event(c,'join',{name:'Cyrus',race:2});assert.notEqual(C.ack.id,aid);
+ const cp=C.ack.players.find(p=>p.id===C.ack.id);assert.equal(cp.level,5);assert.equal(cp.gold,90);assert.equal(cp.inventory.ration,7);assert.equal(cp.rules.hunger,false);assert.equal(cp.rules.progression,'milestone');
+ assert((await event(c,'subclass',{className:'Fighter'})).ack.error);
+ assert((await event(c,'level-up',{className:'Fighter'})).ack.error);
+ assert((await event(a,'dm-character',{id:C.ack.id,action:'health',delta:-5})).ack.error);
+ assert((await event(b,'dm-character',{id:bid,action:'health',delta:-5})).ack.error);
+ assert((await poll(a)).board.partyRoster.some(p=>p.id===bid));assert.equal((await poll(b)).board.partyRoster,undefined);
+ assert((await event(c,'dm-character',{id:C.ack.id,action:'level'})).ack.message);
+ assert.equal((await poll(c)).profile.level,6);
+ assert((await event(c,'dm-character',{id:C.ack.id,action:'level'})).ack.error);
+ assert((await event(c,'dm-character',{id:C.ack.id,action:'health',delta:-999})).ack.message);assert.equal((await poll(c)).profile.hp,0);
+ assert((await event(c,'dm-character',{id:C.ack.id,action:'health',delta:999})).ack.message);assert.equal((await poll(c)).profile.hp,(await poll(c)).profile.maxHp);
+ assert((await event(c,'dm-character',{id:C.ack.id,action:'health',delta:1000})).ack.error);
+ 
  assert.equal((await poll(c)).players.length,0);assert.equal((await poll(c)).board.objects.length,0);
  assert.equal((await req(url,{cookie:c})).status,404);
  // Identical uploaded bytes in another campaign get a different campaign-scoped map URL.

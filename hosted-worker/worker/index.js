@@ -2,6 +2,7 @@
 // login, remote DB, tunnel, or runtime Node process required. All secrets are bindings.
 import {ASSETS} from './assets.js';
 import {freshRealm,realmEvent,snapshot,privateProfile,roster} from './realm.js';
+import {campaignRules} from '../shared/rules.js';
 
 const encoder=new TextEncoder();
 const accountTtl=30*24*60*60*1000;
@@ -30,8 +31,8 @@ async function body(req,limit){
 const escapeHTML=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pageSecurity="default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; script-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 function accessPage(heading,content,note='',status=200){
- const markup='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DNDonline · '+escapeHTML(heading)+'</title><link rel="icon" type="image/svg+xml" sizes="96x96" href="/favicon.svg?v=5"><meta name="description" content="DNDonline: a multiplayer pixel-art tabletop adventure. Sign in, host a campaign or join friends with their campaign code."><style>*{box-sizing:border-box}body{margin:0;color:#f1dfb0;font:16px ui-monospace,monospace;background:radial-gradient(ellipse at 50% 25%,#284a3f,#0e211e 70%);min-height:100svh;display:grid;place-items:center;padding:18px}main{width:min(460px,100%);padding:30px;border:1px solid #63846a;border-radius:12px;background:#183129;box-shadow:0 18px 80px #0c1713}h1{font-size:34px;margin:0 0 12px}h2{font-size:21px;margin:8px 0}p{line-height:1.5;color:#c8c4aa}form{display:grid;gap:12px;margin:15px 0}input,button,.button{font:inherit;padding:13px;border-radius:6px}input{border:1px solid #63846a;background:#10231c;color:#f7e6be;min-width:0;width:100%}button,.button{display:block;text-align:center;background:#ddbd75;border:0;color:#14251c;font-weight:bold;cursor:pointer;text-decoration:none}a{color:#e9c981}.note{color:#f4a888}.secondary{background:#29483a;color:#f1dfb0;border:1px solid #6c8a6b}.box{padding:18px 0;border-top:1px solid #54715c}.key{padding:12px;border:1px dashed #b79e67;letter-spacing:.2em;background:#10231c;color:#f9df9b;font-weight:bold;user-select:all;overflow-wrap:anywhere}#copy-join-code{width:100%;margin:0 0 14px}.sub{font-size:13px}.tag{font-size:13px;letter-spacing:.1em;color:#b7c5a3}</style></head><body><main><p class="tag">THE COASTAL REALM</p><h1>'+escapeHTML(heading)+'</h1>'+(note?'<p class="note" role="alert">'+escapeHTML(note)+'</p>':'')+content+'</main></body></html>';
- return new Response(markup,{status,headers:{'Content-Type':'text/html; charset=utf-8',...noCache,'Content-Security-Policy':pageSecurity,...(['Your campaign','Choose a campaign'].includes(heading)?{'X-Robots-Tag':'noindex, nofollow'}:{})}})
+ const markup='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DNDonline · '+escapeHTML(heading)+'</title><link rel="icon" type="image/svg+xml" sizes="96x96" href="/favicon.svg?v=5"><meta name="description" content="DNDonline: a multiplayer pixel-art tabletop adventure. Sign in, host a campaign or join friends with their campaign code."><style>*{box-sizing:border-box}body{margin:0;color:#f1dfb0;font:16px ui-monospace,monospace;background:radial-gradient(ellipse at 50% 25%,#284a3f,#0e211e 70%);min-height:100svh;display:grid;place-items:center;padding:18px}main{width:min(460px,100%);padding:30px;border:1px solid #63846a;border-radius:12px;background:#183129;box-shadow:0 18px 80px #0c1713}h1{font-size:34px;margin:0 0 12px}h2{font-size:21px;margin:8px 0}p{line-height:1.5;color:#c8c4aa}form{display:grid;gap:12px;margin:15px 0}input,select,button,.button{font:inherit;padding:13px;border-radius:6px}input,select{border:1px solid #63846a;background:#10231c;color:#f7e6be;min-width:0;width:100%}button,.button{display:block;text-align:center;background:#ddbd75;border:0;color:#14251c;font-weight:bold;cursor:pointer;text-decoration:none}a{color:#e9c981}.note{color:#f4a888}.secondary{background:#29483a;color:#f1dfb0;border:1px solid #6c8a6b}.box{padding:18px 0;border-top:1px solid #54715c}.key{padding:12px;border:1px dashed #b79e67;letter-spacing:.2em;background:#10231c;color:#f9df9b;font-weight:bold;user-select:all;overflow-wrap:anywhere}#copy-join-code{width:100%;margin:0 0 14px}.rule-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.rule-grid label{display:grid;gap:6px;font-size:13px}.rule-grid select,.rule-grid input{width:100%}.sub{font-size:13px}@media(max-width:390px){.rule-grid{grid-template-columns:1fr}}.tag{font-size:13px;letter-spacing:.1em;color:#b7c5a3}</style></head><body><main><p class="tag">THE COASTAL REALM</p><h1>'+escapeHTML(heading)+'</h1>'+(note?'<p class="note" role="alert">'+escapeHTML(note)+'</p>':'')+content+'</main></body></html>';
+ return new Response(markup,{status,headers:{'Content-Type':'text/html; charset=utf-8',...noCache,'Content-Security-Policy':pageSecurity,...(['Your campaign','Choose a campaign','Campaign settings'].includes(heading)?{'X-Robots-Tag':'noindex, nofollow'}:{})}})
 }
 function accountPage(mode='login',note='',status=200){
  const signup=mode==='register';
@@ -40,7 +41,22 @@ function accountPage(mode='login',note='',status=200){
 function campaignPage(session,note='',status=200){
  const user=escapeHTML(session.username),name=escapeHTML(session.campaign_name),code=escapeHTML(session.campaign_code),signout='<form method="post" action="/logout"><button class="secondary" type="submit">Sign out</button></form>';
  if(session.campaign_id){return accessPage('Your campaign','<p>Signed in as <strong>'+user+'</strong></p><div class="box"><h2>'+name+'</h2><p>'+ (session.dm?'You are the Dungeon Master. Share this permanent join code with friends anytime, even after the campaign starts.':'You are an adventurer in this campaign.') +'</p>'+(session.dm?'<p class="key" id="campaign-join-code" aria-label="Campaign join code">'+code+'</p><button type="button" id="copy-join-code" class="secondary">Copy join code</button><script src="/invite-copy.js" defer></script>':'')+'<a class="button" href="/play">Return to campaign</a><p class="sub">Your account and character remain linked to this campaign.</p></div>'+signout,note,status)}
- return accessPage('Choose a campaign','<p>Welcome, '+user+'. Create a realm for your group or enter a host’s join code. Your account will remain linked to the campaign you choose.</p><div class="box"><h2>Host a campaign</h2><p>You become its Dungeon Master and receive a join code for friends.</p><form method="post" action="/campaign/host"><label for="campaign-name">Campaign name</label><input id="campaign-name" name="name" maxlength="60" placeholder="The Coastal Realm" autocomplete="off"><button type="submit">Host campaign</button></form></div><div class="box"><h2>Join a campaign</h2><form method="post" action="/campaign/join"><label for="join-code">Host’s 8-character code</label><input id="join-code" name="code" maxlength="12" autocapitalize="characters" autocomplete="off" spellcheck="false" required><button class="secondary" type="submit">Join campaign</button></form></div>'+signout,note,status)
+ return accessPage('Choose a campaign','<p>Welcome, '+user+'. Create a realm for your group or enter a host’s join code. Your account will remain linked to the campaign you choose.</p><div class="box"><h2>Host a campaign</h2><p>You become its Dungeon Master and receive a join code for friends.</p><a class="button" href="/campaign/setup">Host campaign</a><p class="sub">Set the starting level, progression and world rules first.</p></div><div class="box"><h2>Join a campaign</h2><form method="post" action="/campaign/join"><label for="join-code">Host’s 8-character code</label><input id="join-code" name="code" maxlength="12" autocapitalize="characters" autocomplete="off" spellcheck="false" required><button class="secondary" type="submit">Join campaign</button></form></div>'+signout,note,status)
+}
+function campaignSetup(note='',status=200){
+ const number=(label,key,value,min,max)=>'<label>'+label+'<input type="number" name="'+key+'" value="'+value+'" min="'+min+'" max="'+max+'" required></label>';
+ const toggle=(label,key)=>'<label>'+label+'<select name="'+key+'"><option value="on">Enabled</option><option value="off">Disabled</option></select></label>';
+ return accessPage('Campaign settings','<p>Shape your realm before your friends join. These settings apply to new characters in this campaign.</p><form method="post" action="/campaign/host"><label for="campaign-name">Campaign name</label><input id="campaign-name" name="name" maxlength="60" placeholder="The Coastal Realm" autocomplete="off"><div class="box"><h2>Character progression</h2><div class="rule-grid">'+number('Starting level','startLevel',1,1,20)+number('Level cap','maxLevel',20,1,20)+toggle('Subclasses','subclasses')+toggle('Multiclassing','multiclass')+'</div><p class="sub">Subclasses unlock at class level 3. Multiclassing requires total level 5 and ability prerequisites.</p><label for="progression">Leveling style</label><select id="progression" name="progression"><option value="xp">Experience points</option><option value="milestone">DM-granted milestones</option></select></div><div class="box"><h2>Travel & supplies</h2><div class="rule-grid">'+number('Starting gold (GP)','startingGold',15,0,5000)+number('Starting rations','startingRations',3,0,99)+toggle('Hunger tracking','hunger')+'</div><p class="sub">Survival tracking and the level-5 multiclass limit are realm-specific rules, not official tabletop requirements.</p></div><button type="submit">Create campaign</button><a class="button secondary" href="/campaign">Back</a></form>',note,status)
+}
+function parseCampaignSettings(form){
+ const settings={};
+ for(const key of ['startLevel','maxLevel','startingGold','startingRations']){if(form.has(key)){const str=form.get(key);if(!/^\d{1,4}$/.test(str))return null;settings[key]=Number(str)}}
+ for(const key of ['subclasses','multiclass','hunger']){if(form.has(key)){const str=form.get(key);if(!['on','off'].includes(str))return null;settings[key]=str==='on'}}
+ if(form.has('progression')){if(!['xp','milestone'].includes(form.get('progression')))return null;settings.progression=form.get('progression')}
+ const normalized=campaignRules(settings);
+ // Reject out-of-range settings rather than silently accepting surprising values.
+ if(Object.keys(settings).some(key=>settings[key]!==normalized[key]))return null;
+ return normalized
 }
 function cookieToken(req,name){return new RegExp('(?:^|;\\s*)'+name+'=([a-f0-9]{64})(?:;|$)').exec(req.headers.get('cookie')||'')?.[1]||null}
 async function auth(req,env){
@@ -110,6 +126,7 @@ function joinCode(){const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',bytes=cryp
 async function campaignForm(req,env,url,session){
  if(!session)return redirect('/account');
  if(req.method==='GET'&&url.pathname==='/campaign')return campaignPage(session);
+ if(req.method==='GET'&&url.pathname==='/campaign/setup')return session.campaign_id?redirect('/campaign'):campaignSetup();
  if(req.method!=='POST'||!['/campaign/host','/campaign/join'].includes(url.pathname))return campaignPage(session,'Method not allowed.',405);
  if(!sameOrigin(req))return campaignPage(session,'Invalid request origin.',403);
  if(session.campaign_id)return redirect('/campaign');
@@ -117,6 +134,7 @@ async function campaignForm(req,env,url,session){
  let form;try{form=new URLSearchParams(await body(req,4096))}catch{return campaignPage(session,'Invalid campaign details.',400)}
  const id=session.client_id,now=Date.now();
  if(url.pathname==='/campaign/host'){
+  const settings=parseCampaignSettings(form);if(!settings)return campaignSetup('Check the numerical ranges and make sure the level cap is at least the starting level.',400);
   const name=(form.get('name')||'The Coastal Realm').replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,60)||'The Coastal Realm';
   // The two statements are a D1 batch transaction; a concurrent join or another host
   // request cannot attach this account to two campaigns or create an unowned orphan.
@@ -125,7 +143,8 @@ async function campaignForm(req,env,url,session){
    try{
     await env.DB.batch([
      env.DB.prepare('INSERT INTO dnd_campaigns(id,join_code,name,host_account_id,created_at) SELECT ?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM dnd_memberships WHERE account_id=?)').bind(cid,code,name,id,now,id),
-     env.DB.prepare('INSERT OR IGNORE INTO dnd_memberships(account_id,campaign_id,joined_at) SELECT ?,id,? FROM dnd_campaigns WHERE id=? AND host_account_id=?').bind(id,now,cid,id)
+     env.DB.prepare('INSERT OR IGNORE INTO dnd_memberships(account_id,campaign_id,joined_at) SELECT ?,id,? FROM dnd_campaigns WHERE id=? AND host_account_id=?').bind(id,now,cid,id),
+     env.DB.prepare('INSERT OR IGNORE INTO dnd_campaign_state(campaign_id,version,payload) SELECT id,0,? FROM dnd_campaigns WHERE id=? AND host_account_id=?').bind(JSON.stringify(freshRealm(settings)),cid,id)
     ]);
     const member=await env.DB.prepare('SELECT campaign_id FROM dnd_memberships WHERE account_id=?').bind(id).first();if(member)return redirect('/campaign')
    }catch(e){if(i===4)throw e}
@@ -255,7 +274,7 @@ export default {async fetch(req,env){
   // Once verified, move browser navigations to the owned hostname, never POST
   // credentials across origins and never disrupt already-connected game APIs.
   const canonical=env.DND_CANONICAL_HOST;
-  if(req.method==='GET'&&canonical==='dnd.sankrillion.com'&&url.hostname!==canonical&&['/','/account','/campaign','/play','/enter','/index.html'].includes(path))return redirect('https://'+canonical+path+url.search);
+  if(req.method==='GET'&&canonical==='dnd.sankrillion.com'&&url.hostname!==canonical&&['/','/account','/campaign','/campaign/setup','/play','/enter','/index.html'].includes(path))return redirect('https://'+canonical+path+url.search);
 
   if(path==='/favicon.svg'&&['GET','HEAD'].includes(req.method))return staticAsset(path,req);
   if(!env.DB||!accountPepper(env))return path.startsWith('/api/')?json({error:'Realm not configured'},503):accountPage('login','The realm host has not configured access yet.',503);
@@ -263,7 +282,7 @@ export default {async fetch(req,env){
   if(path==='/enter')return redirect(landing(session));
   if(path==='/logout'&&req.method==='POST'&&sameOrigin(req)){if(session)await env.DB.prepare('DELETE FROM dnd_account_sessions WHERE token_hash=?').bind(session.token_hash).run();return redirect('/account',cookie('dnd_account_session','',0))}
   if(['/account','/account/register','/account/login'].includes(path))return await accountForm(req,env,url,session);
-  if(['/campaign','/campaign/host','/campaign/join'].includes(path))return await campaignForm(req,env,url,session);
+  if(['/campaign','/campaign/setup','/campaign/host','/campaign/join'].includes(path))return await campaignForm(req,env,url,session);
   if(!session){if(path.startsWith('/api/'))return json({error:'Personal account sign-in required'},401);if(path==='/'||path==='/index.html'||path==='/play'){return redirect('/account')}return new Response('Unauthorized',{status:401,headers:noCache})}
   if(!session.campaign_id){if(path.startsWith('/api/'))return json({error:'Host or join a campaign first'},403);if(path==='/'||path==='/index.html'||path==='/play')return redirect('/campaign');return new Response('Campaign required',{status:403,headers:noCache})}
   if(path==='/invite-copy.js'&&(req.method==='GET'||req.method==='HEAD')&&session.dm){

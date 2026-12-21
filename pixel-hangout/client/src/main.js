@@ -68,7 +68,7 @@ setupCustomNpcs({socket,scene:()=>scene(),onProfile:refreshPlayer,getPosition:()
 function request(event,data){
  if(event==='building-service'){data={...data,priceMultiplier};const me=scene()?.me;if(me)socket.emit('move',{x:me.x,y:me.y,zone:me.zone,facing:me.facing,moving:false})}
  if(event==='roll-check'||event==='dm-roll-check'){$('sheet-panel').hidden=true;$('action-dropdown').hidden=true;$('character-toggle').setAttribute('aria-expanded','false');document.activeElement?.blur?.()}
- socket.timeout(4000).emit(event,data,(err,r)=>{if(err||r?.error){show(r?.error||'Action timed out');sound('error');return}if(event==='ability-dice'){$('action-dropdown').hidden=true;$('character-toggle').setAttribute('aria-expanded','false');document.activeElement?.blur?.()}if(r?.profile)refreshPlayer(r.profile);if(r?.message){log(r.message,true);sound('join');show(r.message);setTimeout(()=>{if(status.textContent===r.message)status.hidden=true},2400)}});
+ socket.timeout(4000).emit(event,data,(err,r)=>{if(err||r?.error){show(r?.error||'Action timed out');sound('error');return}if(event==='ability-dice'){$('action-dropdown').hidden=true;$('character-toggle').setAttribute('aria-expanded','false');document.activeElement?.blur?.()}if(r?.profile)refreshPlayer(r.profile);if(r?.message){sound('join');show(r.message);setTimeout(()=>{if(status.textContent===r.message)status.hidden=true},2400)}});
 }
 function updateKeyLabels(){const bindings=getBindings();document.querySelectorAll('[data-binding]').forEach(e=>e.textContent=labelKey(bindings[e.dataset.binding]));document.querySelectorAll('.action-key').forEach((e,i)=>e.textContent=labelKey(bindings['ability'+(i+1)])+'.')}
 function drawKeybinds(){const el=$('keybind-list');el.replaceChildren();const current=getBindings();for(const [key,label] of Object.entries(KEY_LABELS)){const row=document.createElement('label');row.className='keybind-row';row.textContent=label;const select=document.createElement('select');select.name=key;for(const item of ALLOWED_KEYS)select.add(new Option(labelKey(item),item));select.value=current[key];row.append(select);el.append(row)}}
@@ -166,7 +166,8 @@ let environmentKey='';
 let suspensefulDice=false;function showSuspense(enabled){suspensefulDice=!!enabled;const btn=$('dm-suspense-quick');btn.textContent='Suspenseful Dice · '+(enabled?'On':'Off');btn.setAttribute('aria-pressed',String(!!enabled))}
 $('dm-suspense-quick').onclick=()=>socket.timeout(5000).emit('dm-suspenseful-dice',{enabled:!suspensefulDice},(err,r)=>{if(err||r?.error){$('dm-party-status').textContent=r?.error||'Connection timed out';sound('error');return}showSuspense(r.enabled);$('dm-party-status').textContent=r.message;sound('join')});
 socket.on('board-state',state=>{const nextPrice=validPriceMultiplier(state.priceMultiplier)?state.priceMultiplier:1;if(nextPrice!==priceMultiplier){priceMultiplier=nextPrice;if(!$('service-panel').hidden)drawBuildingService()}$('dm-price-toggle').textContent='Price multiplier · '+priceMultiplier+'×';if(document.activeElement!==$('dm-price-multiplier'))$('dm-price-multiplier').value=String(priceMultiplier);const keyEnv=JSON.stringify(environmentFor(state.environment));if(keyEnv!==environmentKey){environmentKey=keyEnv;setEnvironment(state.environment)}showSuspense(state.suspensefulDice);const host=state.dm===true&&(!state.campaign||state.campaign.role==='host');$('dm-party-toggle').hidden=!host;$('dm-advanced-open').hidden=!host;if(!host){$('dm-advanced-panel').hidden=true;if(dmSheet){dmSheet=null;$('sheet-panel').hidden=true}}if(!host){$('dm-party-panel').hidden=true;dmRoster=[];dmRosterKey='';return}const players=Array.isArray(state.partyRoster)?state.partyRoster:[];const key=JSON.stringify(players);if(key!==dmRosterKey){dmRoster=players;dmRosterKey=key;if(!$('dm-party-panel').hidden)drawDMParty()}});
-socket.on('dm-character-notice',d=>{if(d?.message)log(d.message,true)});
+socket.on('dm-character-notice',d=>{if(d?.message&&!['dice-lock','check-lock'].includes(d.action))log(d.message,true)});
+socket.on('progression-notice',d=>{if(d?.message)log(d.message,true)});
 function drawBuildingService(){
  const z=zoneInfo(scene()?.zone);if(z?.biome!=='interior')return;
  $('service-title').textContent=z.name;const list=$('service-content');list.replaceChildren();
@@ -180,12 +181,12 @@ function drawBuildingService(){
 }
 function buildingService(){drawBuildingService();modal('service-panel')}
 window.openBuildingService=buildingService;window.refreshProfile=refreshPlayer;
-window.worldLoot=(rewards,message)=>{log(message,true);status.replaceChildren(document.createTextNode('Found '));let highest='common';for(const [key,n] of Object.entries(rewards||{})){if(n>0){const gear=gearInfo(key);if(gear&&RARITIES[gear.rarity].bonus>RARITIES[highest].bonus)highest=gear.rarity;status.append(itemLabel(key,key==='gold'?n+' GP':key==='xp'?n+' XP':n+' × '+(ITEMS[key]?.name||gear?.name||key)))}}sound(highest==='common'?'join':'loot-'+highest);status.hidden=false;const value=status.textContent;setTimeout(()=>{if(status.textContent===value)status.hidden=true},4000)};
-window.worldNotice=message=>{log(message,true);show(message);setTimeout(()=>{if(status.textContent===message)status.hidden=true},3000)};
+window.worldLoot=(rewards,message,pivotal=false)=>{if(pivotal)log(message,true);status.replaceChildren(document.createTextNode('Found '));let highest='common';for(const [key,n] of Object.entries(rewards||{})){if(n>0){const gear=gearInfo(key);if(gear&&RARITIES[gear.rarity].bonus>RARITIES[highest].bonus)highest=gear.rarity;status.append(itemLabel(key,key==='gold'?n+' GP':key==='xp'?n+' XP':n+' × '+(ITEMS[key]?.name||gear?.name||key)))}}sound(highest==='common'?'join':'loot-'+highest);status.hidden=false;const value=status.textContent;setTimeout(()=>{if(status.textContent===value)status.hidden=true},4000)};
+window.worldNotice=message=>{show(message);setTimeout(()=>{if(status.textContent===message)status.hidden=true},3000)};
 socket.on('world-snapshot-restored',data=>{if(data?.board&&tabletop.isOpen())tabletop.close();window.worldNotice?.('Dungeon Master restored world settings. Character progress unchanged.');});
 socket.on('npc-speech',data=>{if(data?.name&&data?.message)window.worldNotice?.(data.name+': '+data.message)});
-socket.on('encounter-reward',r=>{if(!r)return;const rewards={xp:r.xp,gold:r.gold,...(r.gear?{[r.gear]:1}:{})};window.worldLoot?.(rewards,'Victory rewards: '+r.xp+' XP · '+r.gold+' GP'+(r.gear?' · '+(gearInfo(r.gear)?.name||r.gear):''))});
-socket.on('encounter-notice',data=>{if(data?.message)window.worldNotice?.(data.message)});
+socket.on('encounter-reward',r=>{if(!r)return;const rewards={xp:r.xp,gold:r.gold,...(r.gear?{[r.gear]:1}:{})};window.worldLoot?.(rewards,'Victory rewards: '+r.xp+' XP · '+r.gold+' GP'+(r.gear?' · '+(gearInfo(r.gear)?.name||r.gear):''),true)});
+socket.on('encounter-notice',data=>{if(data?.message){log(data.message,true);window.worldNotice?.(data.message)}});
 socket.on('profile',p=>{refreshPlayer(p);const w=scene();if(w?.me&&Array.isArray(p.claimedLoot)){w.me.claimedLoot=p.claimedLoot;w.population?.setClaims(p.claimedLoot)}});
 
 socket.on('connect',()=>{$('connection').textContent='Realm connected';$('connection').classList.add('online');if(!selfId)$('enter').disabled=false});
@@ -193,7 +194,7 @@ socket.on('realm-resume',data=>{if(!selfId&&data?.id){joining=false;enter(data)}
 socket.on('connect_error',()=>{$('connection').textContent='Waiting for realm…';$('connection').classList.remove('online')});
 socket.on('disconnect',()=>{if(selfId){show('Connection lost. Reload to rejoin.');sound('error')}else{$('connection').textContent='Reconnecting…';$('connection').classList.remove('online')}});
 socket.on('chat',m=>{log(m.name+': '+m.text);scene()?.say?.(m.id,m.text);if(m.id===selfId)sound('chat')});
-socket.on('action',m=>{const action=RACES[m.race]?.actions?.[m.n];if(!action)return;log(m.name+' uses '+action,true);scene()?.act?.(m.id,action);sound('spell')});
+socket.on('action',m=>{const action=RACES[m.race]?.actions?.[m.n];if(!action)return;scene()?.act?.(m.id,action);sound('spell')});
 let lastAction=0,lastChat=0,lastJump=0;
 function jump(){if(spectator.isOpen()||possession.isOpen())return;if(!selfId||!socket.connected||Date.now()-lastJump<540)return;const w=scene();if(!w?.avatars?.get(selfId)||w.travelPending||w.avatars.get(selfId).jumpStart)return;lastJump=Date.now();w.hop(selfId);socket.emit('jump');}
 function canHoldJump(){return !!selfId&&socket.connected&&!document.hidden&&!tabletop.isOpen()&&!spectator.isOpen()&&!possession.isOpen()&&!worldSnapshots.isOpen()&&!document.activeElement?.matches('input,select,textarea,[contenteditable=true]')&&!['trigger-panel','whisper-panel','npc-editor-panel','custom-npc-panel','dm-advanced-panel','encounter-editor','settings-panel','sheet-panel','service-panel','dm-party-panel','exploration-panel','world-draft-panel'].some(id=>$(id)&&!$(id).hidden)}
@@ -216,6 +217,17 @@ function dismissGameMenus(){
  jumpHold.stop();if(gift.isOpen())gift.close();if(worldSnapshots.isOpen())worldSnapshots.close();if(possession.isOpen())possession.close();if(spectator.isOpen())spectator.close();if(tabletop.isOpen())tabletop.close();
  for(const id of ids)if($(id))$(id).hidden=true;for(const id of ['character-toggle','world-dice-toggle','dm-menu','dm-party-toggle'])$(id)?.setAttribute('aria-expanded','false');$('world-check-toggle')?.setAttribute('aria-expanded','false');if($('world-check-options'))$('world-check-options').hidden=true;document.activeElement?.blur?.();sound('click');return true
 }
+// An outside pointer press dismisses open menus; actual menu content and
+// toggles retain their normal click behavior. Nothing here intercepts game controls.
+document.addEventListener('pointerdown',e=>{
+ if(!selfId||e.button!==0||!(e.target instanceof Element))return;
+ const target=e.target;
+ if(target.closest('#inventory-toggle,#sheet-toggle,#character-portrait-toggle,#character-toggle,#xp-hud,#dm-menu,#dm-party-toggle,#world-dice-toggle,#board-open,#board-explore,#dm-advanced-open,#dm-encounter-open,#settings-open,#dm-simple-advanced,#sound'))return;
+ const open=[...document.querySelectorAll('.realm-modal:not([hidden]),#action-dropdown:not([hidden]),#dm-dropdown:not([hidden]),#world-dice-menu:not([hidden]),#dm-auth:not([hidden])')].filter(el=>el.getClientRects().length>0);
+ if(tabletop.isOpen()&&target.closest('#board-shell'))return;
+ if(open.some(el=>el.contains(target)))return;
+ if(open.length||tabletop.isOpen())dismissGameMenus()
+},true);
 document.addEventListener('keydown',e=>{if(selfId&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.isComposing&&!document.activeElement?.matches('input,select,textarea,[contenteditable=true]')&&(e.key.toLowerCase()==='e'||isBinding(e,'inventory'))&&dismissGameMenus()){e.preventDefault();e.stopImmediatePropagation()}},true);
 document.addEventListener('keydown',e=>{
  if(e.repeat&&jumpHold.matches(e.code||e.key)){e.preventDefault();return}
@@ -224,8 +236,8 @@ document.addEventListener('keydown',e=>{
  if(e.key==='Enter'||isBinding(e,'chat')){e.preventDefault();$('chat-body').hidden=false;$('chat-toggle').setAttribute('aria-expanded','true');$('message').focus()}
  if(isBinding(e,'map')){e.preventDefault();openMap();return}if(isBinding(e,'inventory')){e.preventDefault();modal('inventory-panel');inventory();return}if(isBinding(e,'ability1')||isBinding(e,'ability2')){e.preventDefault();cast(isBinding(e,'ability1')?0:1)}if(isBinding(e,'interact')){e.preventDefault();scene()?.interact()}if(isBinding(e,'jump')){e.preventDefault();jumpHold.start(e.code||e.key)}
 });
-socket.on('player',p=>{if(!players.has(p.id)&&selfId&&p.id!==selfId)log(p.name+' arrived in town.',true);players.set(p.id,p);if(p.id===selfId)refreshPlayer(p);online()});
-socket.on('left',id=>{if(players.has(id))log('An adventurer left town.',true);players.delete(id);online()});
+socket.on('player',p=>{players.set(p.id,p);if(p.id===selfId)refreshPlayer(p);online()});
+socket.on('left',id=>{players.delete(id);online()});
 const held=new Set();document.querySelectorAll('[data-dir]').forEach(b=>{
  b.addEventListener('pointerdown',e=>{e.preventDefault();held.add(b.dataset.dir);b.setPointerCapture(e.pointerId);sound()});
  for(const t of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(t,()=>held.delete(b.dataset.dir))
@@ -236,7 +248,7 @@ function enter(data){
  $('lobby').hidden=true;document.body.classList.add('playing');$('hud').hidden=false;$('player-name').textContent=me.name;$('player-race').textContent=race.name;
  drawCharacter($('portrait').getContext('2d'),race,'down',0);
  race.actions.forEach((label,n)=>{const button=document.createElement('button');const key=document.createElement('span');key.className='action-key';key.textContent=labelKey(getBindings()['ability'+(n+1)])+'.';button.append(key,document.createTextNode(label));button.onclick=()=>{cast(n);button.blur()};$('actions').append(button)});
- refreshPlayer(me);online();log('Welcome to Emberhaven, '+me.name+'.',true);status.hidden=true;sound('join');
+ refreshPlayer(me);online();status.hidden=true;sound('join');
  game=new Phaser.Game({type:Phaser.AUTO,parent:'game',pixelArt:true,backgroundColor:'#25544c',scale:{mode:Phaser.Scale.RESIZE}});
  game.scene.add('world',World,true,{socket,players,selfId,held,reduced});window.game=game
 }

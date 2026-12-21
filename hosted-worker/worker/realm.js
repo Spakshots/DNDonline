@@ -163,12 +163,12 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
   let message;
   if(d.action==='level'){const r=levelUp(target,target.className,true);if(r.error)return no(r.error);message=target.name+' reached level '+target.level}
   else if(d.action==='level-down'){const r=levelDown(target,d.className||target.className);if(r.error)return no(r.error);message=target.name+' reduced to level '+target.level}
-  else if(d.action==='abilities'){const r=setAbilities(target,d.scores);if(r.error)return no(r.error);for(const o of b.objects)syncTokenGear(o,target);b.revision++;message=target.name+' ability scores updated';}
+  else if(d.action==='abilities'){const prior={...target.abilities};const r=setAbilities(target,d.scores);if(r.error)return no(r.error);for(const o of b.objects)syncTokenGear(o,target);b.revision++;const diff=Object.keys(prior).filter(k=>prior[k]!==target.abilities[k]).map(k=>{const n=target.abilities[k]-prior[k];return (n>0?'+':'')+n+' '+k});message=target.name+(diff.length?' · '+diff.join(', '):' ability scores unchanged');}
   else if(d.action==='dice-lock'&&typeof d.enabled==='boolean'){target.diceLocked=d.enabled;message=target.name+' free dice rolls '+(d.enabled?'locked':'unlocked');}
   else if(d.action==='check-lock'&&typeof d.enabled==='boolean'){target.checkLocked=d.enabled;message=target.name+' character checks '+(d.enabled?'locked':'unlocked');}
   else if(d.action==='health'&&Number.isInteger(d.delta)&&d.delta>=-999&&d.delta<=999&&d.delta!==0){const old=target.hp;target.hp=Math.max(0,Math.min(target.maxHp,target.hp+d.delta));message=target.name+' HP: '+old+' → '+target.hp}
   else return no('Invalid DM character adjustment');
-  target._updatedAt=now;appendEvent(s,'dm-character-notice',{message},target.ghost?target.id:null);return yes({message,character:privateProfile(target)});
+  target._updatedAt=now;appendEvent(s,'dm-character-notice',{message,action:d.action},target.ghost?target.id:null);return yes({message,character:privateProfile(target)});
  }
  if(event==='dm-ghost'){
   if(!dm||!p)return no('Dungeon Master permission required.');
@@ -295,7 +295,7 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
   p._lastAct=now;appendEvent(s,event,event==='chat'?{id,name:p.name,text:message}:{id,name:p.name,race:p.race,n:d},p.ghost?id:null);return yes();
  }
  if(event==='jump'){if(now-(p._lastJump||0)<500)return no('Wait a moment.');p._lastJump=now;appendEvent(s,event,{id},p.ghost?id:null);return yes()}
- if(event==='talk-npc'){const custom=(s.customNpcs||[]).find(n=>n.id===d?.id);if(custom){const r=customNpcInfo(p,custom,s.priceMultiplier||1);return {changed:false,ack:r}}const r=talkToNpc(p,d?.id,now);if(r.lesson){p._updatedAt=now;for(const o of b.objects)syncTokenGear(o,p);b.revision++;return yes({...r,profile:privateProfile(p)})}return {changed:false,ack:r}}
+ if(event==='talk-npc'){const custom=(s.customNpcs||[]).find(n=>n.id===d?.id);if(custom){const r=customNpcInfo(p,custom,s.priceMultiplier||1);return {changed:false,ack:r}}const r=talkToNpc(p,d?.id,now);if(r.lesson){appendEvent(s,'progression-notice',{message:(p.ghost?'Dungeon Master':p.name)+' · +1 '+r.lesson.ability},p.ghost?id:null);p._updatedAt=now;for(const o of b.objects)syncTokenGear(o,p);b.revision++;return yes({...r,profile:privateProfile(p)})}return {changed:false,ack:r}}
  if(event==='custom-npc-action'){if(d?.action==='buy'&&!quoteMatches(d?.priceMultiplier,s.priceMultiplier||1))return no('Prices changed. Review the new prices.');const n=(s.customNpcs||[]).find(n=>n.id===d?.id);if(!n)return no('NPC not found.');const r=customNpcAction(p,n,d?.action,d?.key,s.priceMultiplier||1);if(r.error)return no(r.error);p._updatedAt=now;return yes({...r,profile:privateProfile(p)})}
  if(event==='gift-options')return {changed:false,ack:{items:giftItems(p,{includeUnavailable:true}),recipients:Object.values(s.players).filter(q=>q.id!==id&&!q.ghost&&live.has(q.id)).map(q=>({id:q.id,name:q.name}))}};
  if(event==='give-item'){
@@ -335,5 +335,5 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
  else if(event==='subclass')r=selectSubclass(p,d?.className);
  else if(event==='building-service'){if(!quoteMatches(d?.priceMultiplier,s.priceMultiplier||1))return no('Prices changed. Review the new prices.');const z=zoneInfo(p.zone);if(z?.biome!=='interior'||!nearInteriorService(p.zone,p.x,p.y))return no('Move closer to the service desk');r=service(p,z.building.kind,d?.id,p.zone,now,s.priceMultiplier||1)}
  else return no('Unknown action');
- if(r.error)return no(r.error);p._updatedAt=now;return yes({...r,profile:privateProfile(p)});
+ if(r.error)return no(r.error);if(event==='level-up'||event==='subclass')appendEvent(s,'progression-notice',{message:(p.ghost?'Dungeon Master':p.name)+' · '+r.message},p.ghost?id:null);p._updatedAt=now;return yes({...r,profile:privateProfile(p)});
 }

@@ -38,7 +38,8 @@ try{
  assert.equal((await req('/api/poll')).status,401);
  env.DND_CANONICAL_HOST='dnd.sankrillion.com';assert.equal((await req('/account?mode=register')).headers.get('location'),'https://dnd.sankrillion.com/account?mode=register');assert.equal((await req('/api/poll')).status,401);delete env.DND_CANONICAL_HOST;
  assert.equal((await login('203.0.113.1','https://sankrillion.com')).headers.get('location'),'/account');
- const gateA=null,gateB=null;
+ const publicCard=await req('/social-card.jpg');assert.equal(publicCard.status,200);assert.equal(publicCard.headers.get('content-type'),'image/jpeg');const bytes=new Uint8Array(await publicCard.arrayBuffer());assert.equal(bytes[0],255);assert.equal(bytes[1],216);const publicHTML=await (await req('/account')).text();assert(publicHTML.includes('property="og:image"'));assert(publicHTML.includes('https://dnd.sankrillion.com/social-card.jpg?v=1'));assert.equal((await req('/shared/rules.js')).status,401);
+const gateA=null,gateB=null;
  assert.equal((await req('/api/poll',{cookie:gateA})).status,401);
  assert.equal((await form('/account/register',gateA,{username:'AsterAcct',password:'short'},'203.0.113.1')).status,400);
  assert.equal((await form('/account/register',gateA,{username:'AsterAcct',password:'Fixture-Pass-1234'},'203.0.113.1','https://evil.example')).status,403);

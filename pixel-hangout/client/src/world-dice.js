@@ -37,7 +37,7 @@ export function setupWorldDice(socket,getSelf,log){
  });
  socket.on('world-dice-result',r=>{
   if(!r||!Number.isInteger(r.sides)||r.sides<2||r.sides>1000||!Number.isInteger(r.result)||r.result<1||r.result>r.sides)return;
-  const name=String(r.name||'Adventurer').slice(0,80);rollToast({titleText:(r.private?'Private · ':'')+name+' · d'+r.sides,result:r.result,description:'Rolled '+r.result,min:1,max:r.sides,suspenseful:r.suspenseful===true,report:()=>log((r.private?'Private · ':'')+name+' rolled '+r.result+' on d'+r.sides,true)});
+  const name=String(r.name||'Adventurer').slice(0,80);rollToast({titleText:(r.private?'Private · ':'')+name+' · d'+r.sides,result:r.result,description:'Rolled '+r.result,min:1,max:r.sides,suspenseful:r.suspenseful===true});
  });
  socket.on('ability-dice-result',r=>{
   if(!r)return;const calc=diceEquation(r.dice,r.sides,r.bonus,r.total,{minClamp:true});if(!calc)return;
@@ -57,11 +57,11 @@ export function setupWorldDice(socket,getSelf,log){
     return
    }
    const applied=r.kind==='heal'?' · '+r.healing+' HP restored':' · '+r.remaining+' HP remaining';
-   rollToast({...calc,titleText:title+(r.kind==='heal'?' · Healing':' · Damage'),description:calc.breakdown+(calc.raw!==calc.actual?'Minimum 0 · ':'')+(r.damageType||'damage')+applied,rollingText:'Rolling '+r.damageDice.length+'d'+r.damageSides+'…',suspenseful});
+   rollToast({...calc,titleText:title+(r.kind==='heal'?' · Healing':' · Damage'),description:calc.breakdown+(calc.raw!==calc.actual?'Minimum 0 · ':'')+(r.damageType||'damage')+applied,rollingText:'Rolling '+r.damageDice.length+'d'+r.damageSides+'…',suspenseful,report:()=>log(title+' · '+(r.kind==='heal'?r.healing+' HP restored':r.damage+' damage'),true)});
   }
   if(r.kind==='heal'){damageRoll();return}
   if(!Number.isInteger(r.natural)||r.natural<1||r.natural>20||!Number.isInteger(r.bonus)||r.total!==r.natural+r.bonus)return;
-  rollToast({titleText:title+' · To hit',result:r.natural,min:1,max:20,equation:{modifier:r.bonus,total:r.total},description:(r.mode==='normal'?'':r.mode+' ['+r.rolls.join(', ')+'] · ')+(r.critical?'Critical hit':r.hit?'Hit':'Miss')+' · AC '+r.ac,suspenseful,onReveal:()=>{if(r.hit)setTimeout(damageRoll,200)}});
+  rollToast({titleText:title+' · To hit',result:r.natural,min:1,max:20,equation:{modifier:r.bonus,total:r.total},description:(r.mode==='normal'?'':r.mode+' ['+r.rolls.join(', ')+'] · ')+(r.critical?'Critical hit':r.hit?'Hit':'Miss')+' · AC '+r.ac,suspenseful,onReveal:()=>{if(r.hit)setTimeout(damageRoll,200);else log(title+' · miss ('+r.total+' vs AC '+r.ac+')',true)}});
  });
  update();
 }

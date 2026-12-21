@@ -13,7 +13,7 @@ import { RACES } from '/shared/races.js';
 import { TILE,COLS,ROWS,interactions,zoneInfo,worldLocations } from '/shared/map.js';
 import { drawCharacter,drawEquipment,paintMysticForest,paintZone,FRAME_W,FRAME_H } from './art.js';
 import {gearInfo,equipmentFor,armorClass,armorEligible,RARITIES,weaponTrained} from '/shared/equipment.js';
-import {CLASSES,ABILITIES,ITEMS,XP_THRESHOLDS,defaultScores,canMulticlass,levelForXP,SERVICES,servicesFor,merchantProfile,modifier,sellPrice,marketPrice,validPriceMultiplier,xpProgress,itemRestriction,activeBigotTax} from '/shared/rules.js';
+import {CLASSES,ABILITIES,ITEMS,XP_THRESHOLDS,defaultScores,canMulticlass,levelForXP,SERVICES,servicesFor,merchantProfile,modifier,sellPrice,marketPrice,validPriceMultiplier,xpProgress,itemRestriction,activeBigotTax,conductDialogue} from '/shared/rules.js';
 import {DEFAULT_ENVIRONMENT,environmentFor} from '/shared/environment.js';
 import { applyLightPeriod,setEnvironment,getEnvironment } from './light-cycle.js';
 import {abilityProfile,listAbilities} from '/shared/custom-abilities.js';
@@ -171,7 +171,7 @@ socket.on('progression-notice',d=>{if(d?.message)log(d.message,true)});
 function drawBuildingService(){
  const z=zoneInfo(scene()?.zone);if(z?.biome!=='interior')return;
  $('service-title').textContent=z.name;const list=$('service-content');list.replaceChildren();
- const taxNote=window.realmTaxNote();if(taxNote){const tax=document.createElement('p');tax.className='merchant-tax';tax.dataset.taxNote='';tax.textContent=taxNote;list.append(tax)}const merchant=merchantProfile(z.id);if(merchant){const subtitle=document.createElement('small');subtitle.className='merchant-specialty';subtitle.textContent=merchant.role+' · '+merchant.specialty;list.append(subtitle)}
+ const taxNote=window.realmTaxNote();if(taxNote){const tax=document.createElement('p');tax.className='merchant-tax';tax.dataset.taxNote='';tax.textContent=taxNote;list.append(tax);const rebuke=document.createElement('p');rebuke.className='npc-dialogue';rebuke.dataset.conductDialogue='';rebuke.textContent=conductDialogue(profile,z.id);list.append(rebuke)}const merchant=merchantProfile(z.id);if(merchant){const subtitle=document.createElement('small');subtitle.className='merchant-specialty';subtitle.textContent=merchant.role+' · '+merchant.specialty;list.append(subtitle)}
  for(const option of servicesFor(z.building.kind,z.id)){const row=document.createElement('div');row.className='item-row';const label=itemDisclosure(serviceIcon(option.id),option.name,'service:'+option.id,serviceDetails(option));const price=marketPrice(option.price,priceMultiplier,window.realmTaxFactor()),purchase=createButton(price?'Buy · '+price+' GP':'Use · Free',()=>request('building-service',{id:option.id}));purchase.disabled=price>(profile?.gold||0);if(purchase.disabled)purchase.title='Not enough gold';row.append(label,purchase);list.append(row)}
  if(z.building.kind==='shop'){
   const heading=document.createElement('h3');heading.textContent='Sell items';list.append(heading);

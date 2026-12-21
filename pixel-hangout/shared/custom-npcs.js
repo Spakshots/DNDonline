@@ -3,7 +3,7 @@
 import {worldLocations,zoneInfo,teleportSpots,canStand,interactions} from './map.js';
 import {populationFor,npcPosition} from './population.js';
 import {RACES} from './races.js';
-import {ITEMS,addItem,awardXP,marketPrice,activeBigotTax} from './rules.js';
+import {ITEMS,addItem,awardXP,marketPrice,activeBigotTax,conductDialogue} from './rules.js';
 import {BASE_GEAR,RARITIES,gearInfo,gearKey,equipmentFor} from './equipment.js';
 const own=(o,k)=>Object.hasOwn(o,k),integer=(n,min,max)=>Number.isInteger(n)&&n>=min&&n<=max,point=(p)=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y);
 const clean=(v,n)=>typeof v==='string'?v.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,n):'';
@@ -46,7 +46,7 @@ export function npcNearby(p,n,radius=44){
 export function customNpcInfo(p,n,multiplier=1,now=Date.now()){
  if(!npcNearby(p,n))return {error:'Move closer to this NPC.'};
  const q=p.customQuests?.[n.id]||null,quest=n.quest?{...n.quest,accepted:!!q,completed:q==='complete'}:null;
- return {customNpc:{...publicNpc(n),name:n.name,dialogue:n.dialogue,stock:n.stock.filter(s=>gearInfo(s.key)?.rarity!=='mythic').map(s=>({...s,basePrice:s.price,price:marketPrice(s.price,multiplier,activeBigotTax(p,now)),name:itemName(s.key)})),quest}};
+ return {customNpc:{...publicNpc(n),name:n.name,dialogue:conductDialogue(p,n.id,now)||n.dialogue,stock:n.stock.filter(s=>gearInfo(s.key)?.rarity!=='mythic').map(s=>({...s,basePrice:s.price,price:marketPrice(s.price,multiplier,activeBigotTax(p,now)),name:itemName(s.key)})),quest}};
 }
 export function customNpcAction(p,n,action,key,multiplier=1,now=Date.now()){
  if(!npcNearby(p,n))return {error:'Move closer to this NPC.'};if(p.ghost)return {error:'Exit ghost mode before trading or accepting quests.'};

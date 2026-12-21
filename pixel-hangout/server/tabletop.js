@@ -3,7 +3,7 @@ import {createHash,randomBytes,randomInt,timingSafeEqual} from 'node:crypto';
 import {snapshotTransition} from '../shared/session-snapshots.js';
 import {controlEnemy} from '../shared/possession.js';
 import {triggerTransition} from '../shared/event-triggers.js';
-import {validPriceMultiplier,quoteMatches,taxQuoteMatches} from '../shared/rules.js';
+import {validPriceMultiplier,quoteMatches,taxQuoteMatches,conductDialogue} from '../shared/rules.js';
 import {environmentFor} from '../shared/environment.js';
 import {visibleAbilities} from '../shared/custom-abilities.js';
 import {syncTokenGear,tokenRoster,preserveTokenFields,assignToken,setTokenStats,moveToken,setTokenAttack,resolveAttack,tokenAction} from '../shared/tabletop-tokens.js';
@@ -161,8 +161,8 @@ export function attachTabletop(io,{getPlayer=()=>null,getPlayers=()=>[],getWorld
   });
   s.on('board-npc',(d,ack)=>{
    if(typeof ack!=='function')return;const e=explorers.get(s.id);if(!e)return ack({error:'Not exploring'});
-   if(e.inside&&Math.hypot(e.x-.5,e.y-.28)<.18){const b=objects.get(e.inside);return ack({message:'Welcome to '+(b?.label||'the house')+'. How can I help?',options:SERVICES[kind(b)]})}
-   const n=objects.get(d?.id);if(n?.type==='npc'&&!n.hidden&&Math.hypot(e.x-boardNpcPosition(n,[...objects.values()]).x,e.y-boardNpcPosition(n,[...objects.values()]).y)<.13)return ack({message:(n.label||'Resident')+': Safe travels, adventurer.'});
+   if(e.inside&&Math.hypot(e.x-.5,e.y-.28)<.18){const b=objects.get(e.inside);return ack({message:conductDialogue(getPlayer(s.id),b?.id)||'Welcome to '+(b?.label||'the house')+'. How can I help?',options:SERVICES[kind(b)]})}
+   const n=objects.get(d?.id);if(n?.type==='npc'&&!n.hidden&&Math.hypot(e.x-boardNpcPosition(n,[...objects.values()]).x,e.y-boardNpcPosition(n,[...objects.values()]).y)<.13)return ack({message:(n.label||'Resident')+': '+(conductDialogue(getPlayer(s.id),n.id)||'Safe travels, adventurer.')});
    ack({error:'Walk closer to the resident.'});
   });
   s.on('board-service',(d,ack)=>{if(typeof ack==='function'&&!String(d?.id||'').startsWith('sell:')&&(!quoteMatches(d?.priceMultiplier,priceMultiplier)||!taxQuoteMatches(d?.taxFactor,getPlayer(s.id))))return ack({error:'Prices changed. Review the new prices.'});

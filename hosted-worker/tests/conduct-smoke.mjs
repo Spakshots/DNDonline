@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {abusiveChat,profaneChat,applyConductTax,TAX_DURATION_MS} from '../worker/chat-moderation.js';
-import {newCharacter,activeBigotTax,marketPrice,taxQuoteMatches,service} from '../shared/rules.js';
+import {newCharacter,activeBigotTax,marketPrice,taxQuoteMatches,service,conductDialogue} from '../shared/rules.js';
+import {populationFor,talkToNpc} from '../shared/population.js';
+import {interiorServicePoint,worldLocations} from '../shared/map.js';
 import {customNpcInfo,customNpcAction} from '../shared/custom-npcs.js';
 for(const t of ['nigga','n1gg3r','n i g g a','n.i.g.g.a','chnk','chink','beaner','dirty jew','cracker','you cracker','cr4cker'])assert(abusiveChat(t));
 for(const t of ['Jewish history','Jew','Niger','crackers and cheese','I ate a cracker','the crack in the wall','bean soup','ordinary chat','Scunthorpe'])assert(!abusiveChat(t));
@@ -8,4 +10,6 @@ for(const t of ['fuck','shit','bullshit','fucking hell']){assert(profaneChat(t))
 const p={...newCharacter('Fighter'),gold:100,x:320,y:248,zone:'emberhaven'};const now=1000000;assert.equal(applyConductTax(p,now),now+TAX_DURATION_MS);assert.equal(activeBigotTax(p,now),2);assert.equal(activeBigotTax(p,now+TAX_DURATION_MS),1);assert(!taxQuoteMatches(1,p,now));assert.equal(marketPrice(2,2,2),8);assert.equal(marketPrice(5,10,2),100);
 assert(service(p,'shop','buy-ration','test',now,2).message);assert.equal(p.gold,92);assert(service(p,'shop','sell:ration','test',now,2).message);assert.equal(p.gold,93);
 const n={id:'npc-x',name:'Mara',zone:'emberhaven',role:'Merchant',x:320,y:248,dialogue:'Welcome',stock:[{key:'ration',price:2,count:2}]};assert.equal(customNpcInfo(p,n,2,now).customNpc.stock[0].price,8);assert(customNpcAction(p,n,'buy','ration',2,now).message.includes('8 GP'));assert.equal(p.gold,85);
+assert.equal(customNpcInfo(p,n,2,now).customNpc.dialogue,conductDialogue(p,n.id,now));assert.equal(customNpcInfo(p,n,2,now+TAX_DURATION_MS).customNpc.dialogue,'Welcome');
+const zone=worldLocations().find(z=>z.id.startsWith('interior:')&&z.name.includes('Chapel')).id,chapel=populationFor(zone).npcs[0],visitor={...newCharacter('Fighter'),...interiorServicePoint(zone),zone,bigotTaxUntil:now+TAX_DURATION_MS};const rebuke=talkToNpc(visitor,chapel.id,now);assert(rebuke.shunned&&rebuke.resident&&!rebuke.lesson);assert(rebuke.message.includes(conductDialogue(visitor,chapel.id,now)));assert(!talkToNpc(visitor,chapel.id,now+TAX_DURATION_MS).shunned);
 assert.equal(applyConductTax(p,now+60000),now+60000+TAX_DURATION_MS);console.log('PASS: abusive variants, neutral language, swear-only reaction classification, expiring stacked monetary penalty, no sell reward.');

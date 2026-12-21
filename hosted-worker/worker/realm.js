@@ -9,7 +9,7 @@ import {changeAbility,rollAbility,visibleAbilities} from '../shared/custom-abili
 import {createAbilityRoll,validateAssignment} from '../shared/ability-rolls.js';
 import {SPAWN,canStand,findInteraction,zoneInfo,worldLocations,teleportSpots,nearInteriorService} from '../shared/map.js';
 import {RACES} from '../shared/races.js';
-import {newCharacter,travel,explore,recordVisit,useItem,service,levelUp,levelDown,selectSubclass,characterCheck,setAbilities,SERVICES,campaignRules,validPriceMultiplier,quoteMatches,taxQuoteMatches} from '../shared/rules.js';
+import {newCharacter,travel,explore,recordVisit,useItem,service,levelUp,levelDown,selectSubclass,characterCheck,setAbilities,SERVICES,campaignRules,validPriceMultiplier,quoteMatches,taxQuoteMatches,conductDialogue} from '../shared/rules.js';
 import {editNpc,publicNpc,customNpcInfo,customNpcAction} from '../shared/custom-npcs.js';
 import {claimLoot,talkToNpc,populationFor,npcPosition} from '../shared/population.js';
 import {equipmentFor,equipGear} from '../shared/equipment.js';
@@ -275,8 +275,8 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
    Object.assign(e,{inside:o.id,x:.5,y:.85,at:now,moving:false});return yes();
   }
   if(event==='board-npc'){
-   if(e.inside&&Math.hypot(e.x-.5,e.y-.28)<.18){const o=b.objects.find(o=>o.id===e.inside);return {changed:false,ack:{message:'Welcome to '+(o?.label||'the house')+'. How can I help?',options:SERVICES[buildingKind(o)]}}}
-   const o=b.objects.find(o=>o.id===d?.id&&o.type==='npc'&&!o.hidden);if(o){const n=boardNpcPosition(o,b.objects,now);if(Math.hypot(e.x-n.x,e.y-n.y)<.13)return {changed:false,ack:{message:(o.label||'Resident')+': Safe travels, adventurer.'}}}return no('Walk closer to the resident.')
+   if(e.inside&&Math.hypot(e.x-.5,e.y-.28)<.18){const o=b.objects.find(o=>o.id===e.inside);return {changed:false,ack:{message:conductDialogue(p,o?.id,now)||'Welcome to '+(o?.label||'the house')+'. How can I help?',options:SERVICES[buildingKind(o)]}}}
+   const o=b.objects.find(o=>o.id===d?.id&&o.type==='npc'&&!o.hidden);if(o){const n=boardNpcPosition(o,b.objects,now);if(Math.hypot(e.x-n.x,e.y-n.y)<.13)return {changed:false,ack:{message:(o.label||'Resident')+': '+(conductDialogue(p,o.id,now)||'Safe travels, adventurer.')}}}return no('Walk closer to the resident.')
   }
   if(event==='board-service'){if(!String(d?.id||'').startsWith('sell:')&&(!quoteMatches(d?.priceMultiplier,s.priceMultiplier||1)||!taxQuoteMatches(d?.taxFactor,p,now)))return no('Prices changed. Review the new prices.');
    const o=b.objects.find(o=>o.id===e.inside&&o.type==='building'&&!o.hidden);if(!o||Math.hypot(e.x-.5,e.y-.28)>.18)return no('Walk closer to the resident.');

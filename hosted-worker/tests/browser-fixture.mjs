@@ -18,6 +18,8 @@ if(process.argv.includes('--seed')){
  const pal=await account('QAPal','203.0.113.31'),scout=await account('QAScout','203.0.113.32');
  for(const cookie of [pal,scout]){const r=await send('/campaign/join',{cookie,data:{code}});if(r.status!==303)throw Error('Fixture join failed')}
  for(const [cookie,name,race] of [[host,'QA DM',0],[pal,'QA Pal',1],[scout,'QA Scout',7]]){const r=await send('/api/event',{cookie,event:true,data:{event:'join',data:{name,race,className:'Fighter'},rid:'qa-seeded-character-'+race,since:0}});const j=await r.json();if(!j.ack?.id)throw Error('Fixture character failed: '+JSON.stringify(j.ack))}
+ // Keep the two synthetic players online for spectator/targeted trigger tests only.
+ setInterval(()=>{for(const cookie of [pal,scout])send('/api/poll',{cookie}).catch(()=>{})},10000).unref();
  console.log('QA seed: QAHost, QAPal, QAScout in one local realm.');
 }
 createServer(async(req,res)=>{try{const headers={...req.headers},chunks=[];for await(const c of req)chunks.push(c);const r=await worker.fetch(new Request('http://'+req.headers.host+req.url,{method:req.method,headers,...(['GET','HEAD'].includes(req.method)?{}:{body:Buffer.concat(chunks)})}),env);res.statusCode=r.status;for(const [k,v] of r.headers)res.setHeader(k,v);res.end(Buffer.from(await r.arrayBuffer()))}catch(e){res.statusCode=500;res.end('Fixture error');console.error(e.message)}}).listen(port,'0.0.0.0',()=>console.log('Fixture listening '+port));

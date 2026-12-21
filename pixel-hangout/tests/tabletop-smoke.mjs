@@ -11,6 +11,8 @@ try{
  assert((await req(dm,'dm-auth',{password:'incorrect'})).error);
  assert((await req(dm,'dm-auth',{password:secret})).ok);
  const whisper=once(player,'whisper-message');assert((await req(dm,'whisper-send',{playerId:player.id,message:'Secret fixture clue'})).entry);assert.equal((await whisper).message,'Secret fixture clue');assert((await req(player,'whisper-history',{playerId:dm.id})).error);assert.equal((await req(player,'whisper-history',{})).history[0].message,'Secret fixture clue');const replyWhisper=once(dm,'whisper-message');assert((await req(player,'whisper-send',{message:'Private fixture reply'})).entry);assert.equal((await replyWhisper).message,'Private fixture reply');
+ assert((await req(player,'dm-spectate',{id:dm.id})).error);
+ const observed=(await req(dm,'dm-spectate',{id:player.id})).view;assert.equal(observed.target.id,player.id);assert.equal(observed.target.inventory,undefined);assert.equal(observed.target.hp,undefined);
  assert((await req(player,'board-roll',{sides:20,count:1})).error);
  assert((await req(dm,'board-update',{action:'map',image:'data:image/svg+xml;base64,AAAA'})).error);
  const image='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==';

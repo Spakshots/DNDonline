@@ -96,6 +96,15 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
   appendEvent(s,'whisper-message',entry,playerId);appendEvent(s,'whisper-message',entry,hostId);
   return yes({entry})
  }
+ // Read-only, in-game spectator view. No avatar movement, private profile,
+ // chat, inventory, visited history, or ghosted player is exposed by this route.
+ if(event==='dm-spectate'){
+  if(!dm)return no('Dungeon Master permission required.');
+  const target=has(s.players,d?.id)?s.players[d.id]:null;
+  if(!target||target.id===id||target.ghost||!live.has(target.id))return no('Choose an online, visible campaign player.');
+  const peers=Object.values(s.players).filter(q=>q.zone===target.zone&&live.has(q.id)&&!q.ghost).map(publicPlayer);
+  return {changed:false,ack:{view:{target:publicPlayer(target),peers,npcs:(s.customNpcs||[]).filter(n=>n.zone===target.zone).map(publicNpc),at:now}}};
+ }
  if(event==='dm-trigger'){
   const r=triggerTransition(s,b,s.players,id,dm,live,d?.action,d?.data,uuid,rollInt,now);
   if(r.error)return no(r.error);if(!r.changed)return {changed:false,ack:{triggers:r.triggers}};

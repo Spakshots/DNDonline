@@ -392,6 +392,13 @@ assert(late.ack.id);assert.equal(late.snapshot.board.campaign.role,'player');ass
  for(const cookie of [hostAgain,b2,d]){const state=await poll(cookie);assert.equal(state.profile.zone,'verdant');assert(state.profile.seenLocations.includes('verdant'));assert(canStand(state.profile.x,state.profile.y,'verdant'));assert(state.events.some(e=>e.event==='world-teleport'&&e.data.zone==='verdant'));assert.equal(state.events.filter(e=>e.event==='world-teleport').length,1)}
  assert.equal((await poll(c)).profile.zone,otherZone);
  assert((await event(hostAgain,'dm-location-name',{zone:'verdant',name:''})).ack.message);assert.equal((await poll(b2)).locations.verdant,undefined);
+ // Host-only spectator route returns live in-game public art/positions and never moves the host.
+ assert((await event(b2,'dm-spectate',{id:late.ack.id})).ack.error);assert((await event(hostAgain,'dm-spectate',{id:C.ack.id})).ack.error);
+ const oldSpectator=(await poll(hostAgain)),watch=await event(hostAgain,'dm-spectate',{id:bid});
+ assert.equal(watch.ack.view.target.id,bid);assert.equal(watch.ack.view.target.zone,'verdant');assert(watch.ack.view.peers.every(p=>p.zone==='verdant'));
+ for(const field of ['inventory','visited','gold','abilities','hp','chat'])assert.equal(watch.ack.view.target[field],undefined);
+ assert.equal(watch.snapshot.version,oldSpectator.version);assert.equal(watch.snapshot.profile.x,oldSpectator.profile.x);assert.equal(watch.snapshot.profile.zone,oldSpectator.profile.zone);
+ assert(!(await poll(b2)).events.some(e=>e.event==='dm-spectate'));
  // Host-owned event scenes; private narration and trap hits never leak across players/realms.
  const sceneCall=(cookie,action,data)=>event(cookie,'dm-trigger',{action,data});
  assert((await sceneCall(b2,'list',{})).ack.error);

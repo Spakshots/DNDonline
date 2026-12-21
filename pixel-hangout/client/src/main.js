@@ -76,9 +76,9 @@ socket.on('disconnect',()=>{if(selfId){show('Connection lost. Reload to rejoin.'
 socket.on('chat',m=>{log(m.name+': '+m.text);scene()?.say?.(m.id,m.text);if(m.id===selfId)sound('chat')});
 socket.on('action',m=>{const action=RACES[m.race]?.actions?.[m.n];if(!action)return;log(m.name+' uses '+action,true);scene()?.act?.(m.id,action);sound('spell')});
 let lastAction=0,lastChat=0,lastJump=0;
-function jump(){if(!selfId||Date.now()-lastJump<500)return;lastJump=Date.now();socket.emit('jump');}
+function jump(){if(!selfId||!socket.connected||Date.now()-lastJump<540)return;const w=scene();if(!w?.avatars?.get(selfId)||w.travelPending)return;lastJump=Date.now();w.hop(selfId);socket.emit('jump');}
 $('jump').onclick=jump;
-socket.on('jump',m=>scene()?.hop(m.id));
+socket.on('jump',m=>{if(m.id!==selfId)scene()?.hop(m.id)});
 $('character-toggle').onclick=e=>{const panel=$('action-dropdown');panel.hidden=!panel.hidden;$('character-toggle').setAttribute('aria-expanded',String(!panel.hidden));if(e.detail)$('character-toggle').blur();};
 $('interact').onclick=()=>scene()?.interact();
 function cast(n){if(!selfId||Date.now()-lastAction<600)return;lastAction=Date.now();socket.emit('action',n)}

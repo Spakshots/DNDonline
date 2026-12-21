@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#132b27"><title>DNDonline</title><link rel="icon" type="image/svg+xml" sizes="96x96" href="/favicon.svg?v=4"><link rel="stylesheet" href="style.css"></head>
+<meta name="theme-color" content="#132b27"><title>DNDonline</title><link rel="icon" type="image/svg+xml" sizes="96x96" href="/favicon.svg?v=5"><link rel="stylesheet" href="style.css"></head>
 <body>
   <div id="landscape" aria-hidden="true"><canvas id="lobby-map"></canvas><div class="lobby-shade"></div><canvas id="motes"></canvas></div>
   <header id="masthead"><div class="crest" aria-hidden="true">✦</div><div><strong>DNDONLINE</strong><small>THE COASTAL REALM</small></div><button type="button" id="sound" class="icon-button" aria-label="Toggle sounds" aria-pressed="true">♫ <span>Sound</span></button><button type="button" id="dm-menu" class="icon-button" aria-expanded="false">☰ Menu</button></header>
@@ -15,7 +15,7 @@
     </form>
     <footer>✦ &nbsp; A small world. A thousand stories. &nbsp; ✦</footer>
   </main>
-  <div id="game"></div>
+  <div id="game"></div><div id="location-banner" role="status" aria-live="polite"><div id="location-detail"></div><h2 id="location-title"></h2><div class="location-rule"></div></div>
   <div id="hud" hidden>
     <div class="health-wrap" aria-label="Hit points"><span class="heart" aria-hidden="true">♥</span><div class="health-track" role="progressbar" aria-valuemin="0" aria-valuemax="10" aria-valuenow="10"><div id="health-fill"></div></div><strong id="health-num">10 / 10</strong></div><div class="health-wrap hunger-wrap" aria-label="Hunger"><span aria-hidden="true">◆</span><div class="health-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><div id="hunger-fill"></div></div><strong id="hunger-num">100 / 100</strong></div>
     <div class="realm-label panel"><span class="live-dot"></span><div><strong id="region-name">Emberhaven</strong><small id="region-subtitle">Mediterranean harbor</small></div></div>

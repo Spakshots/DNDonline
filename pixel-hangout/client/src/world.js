@@ -20,7 +20,7 @@ export class World extends Phaser.Scene {
     this.game.events.on('blur',()=>this.input.keyboard.resetKeys());
     this.zoneObjects=[];this.renderZone(this.me.zone);this.lastStep=0;
   }
-  renderZone(zone) {
+  renderZone(zone, discovered=false) {
     const info=zoneInfo(zone);if(!info)return;
     const previous=this.zone;
     // Build new textures before clearing the previous view.
@@ -63,6 +63,15 @@ export class World extends Phaser.Scene {
     this.cameras.main.scrollX=this.me.x-this.cameras.main.width/(2*ZOOM);
     this.cameras.main.scrollY=this.me.y-this.cameras.main.height/(2*ZOOM);
     if(!this.reduced)this.cameras.main.fadeIn(220,12,25,22);
+    if(previous&&previous!==zone&&info.biome!=='interior')this.locationTitle(info,discovered);
+  }
+  locationTitle(info,discovered){
+    const banner=document.getElementById('location-banner');if(!banner)return;
+    document.getElementById('location-title').textContent=info.name;
+    document.getElementById('location-detail').textContent=discovered?'New location discovered':info.subtitle||'';
+    banner.classList.remove('location-arrive');void banner.offsetWidth;banner.classList.add('location-arrive');
+    clearTimeout(this.locationTimer);this.locationTimer=setTimeout(()=>banner.classList.remove('location-arrive'),1900);
+    if(discovered)sound('discover');
   }
   interact(q=null){
     if(this.travelPending)return;
@@ -88,7 +97,7 @@ export class World extends Phaser.Scene {
       this.travelPending=false;
       if(err||!data?.player){sound('error');return;}
       this.me={...data.player};this.players.set(this.selfId,{...this.me});this.lastSent='';window.refreshProfile?.(data.player);
-      if(!q.auto){this.held.clear();this.input.keyboard.resetKeys();}sound('travel');this.renderZone(this.me.zone);this.travelAt=this.time.now;
+      if(!q.auto){this.held.clear();this.input.keyboard.resetKeys();}sound('travel');this.renderZone(this.me.zone,!!data.notice);this.travelAt=this.time.now;
     });
   }
 

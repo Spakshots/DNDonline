@@ -1,3 +1,4 @@
+import {giftItems,transferGift} from '../shared/item-transfer.js';
 // Worker-side pure realm/event logic. Used with an optimistic D1 transaction; no Node APIs.
 import {snapshotTransition} from '../shared/session-snapshots.js';
 import {controlNpc,controlEnemy} from '../shared/possession.js';
@@ -28,7 +29,7 @@ const obstacle=(b,x,y)=>b.objects.some(o=>['building','wall'].includes(o.type)&&
 const roomBlocked=(x,y)=>x<.085||x>.915||y<.20||y>.94||[.17,.72].some(a=>[.33,.63].some(b=>x>a&&x<a+.11&&y>b&&y<b+.13));
 const buildingKind=b=>/inn|tavern|lodge|hotel/i.test(b?.label)?'inn':/market|shop|trader|smith|merchant/i.test(b?.label)?'shop':/temple|church|shrine|chapel/i.test(b?.label)?'temple':/hall|guild|palace/i.test(b?.label)?'hall':/library|study|school/i.test(b?.label)?'study':'home';
 export const publicPlayer=p=>({id:p.id,name:p.name,race:p.race,x:p.x,y:p.y,zone:p.zone,facing:p.facing,moving:p.moving,level:p.level,equipment:equipmentFor(p)});
-export function privateProfile(p){if(!p)return null;const {studied,quests,travelDistance,lastRest,_moveAt,_updatedAt,_lastAct,_lastJump,_lastDice,_lastWhisper,...safe}=p;return {...safe,equipment:equipmentFor(p)}}
+export function privateProfile(p){if(!p)return null;const {studied,quests,travelDistance,lastRest,_moveAt,_updatedAt,_lastAct,_lastJump,_lastDice,_lastWhisper,_lastGift,_giftReceipts,...safe}=p;return {...safe,equipment:equipmentFor(p)}}
 const publicExplorer=e=>({id:e.id,name:e.name,race:e.race,x:e.x,y:e.y,inside:e.inside,moving:e.moving,facing:e.facing,at:e.at});
 export function roster(s,id,live){return Object.values(s.players).filter(p=>p.id===id||live.has(p.id)&&!p.ghost).map(p=>p.id===id?privateProfile(p):publicPlayer(p))}
 const rollInt=n=>{const range=0x100000000,ceil=range-range%n,r=new Uint32Array(1);do{crypto.getRandomValues(r)}while(r[0]>=ceil);return r[0]%n+1};
@@ -294,6 +295,19 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
  if(event==='jump'){if(now-(p._lastJump||0)<500)return no('Wait a moment.');p._lastJump=now;appendEvent(s,event,{id},p.ghost?id:null);return yes()}
  if(event==='talk-npc'){const custom=(s.customNpcs||[]).find(n=>n.id===d?.id);if(custom){const r=customNpcInfo(p,custom);return {changed:false,ack:r}}const r=talkToNpc(p,d?.id,now);if(r.lesson){p._updatedAt=now;for(const o of b.objects)syncTokenGear(o,p);b.revision++;return yes({...r,profile:privateProfile(p)})}return {changed:false,ack:r}}
  if(event==='custom-npc-action'){const n=(s.customNpcs||[]).find(n=>n.id===d?.id);if(!n)return no('NPC not found.');const r=customNpcAction(p,n,d?.action,d?.key);if(r.error)return no(r.error);p._updatedAt=now;return yes({...r,profile:privateProfile(p)})}
+ if(event==='gift-options')return {changed:false,ack:{items:giftItems(p),recipients:Object.values(s.players).filter(q=>q.id!==id&&!q.ghost&&live.has(q.id)).map(q=>({id:q.id,name:q.name}))}};
+ if(event==='give-item'){
+  if(typeof d?.giftId!=='string'||!/^[-a-zA-Z0-9]{12,80}$/.test(d.giftId))return no('Invalid gift identifier.');
+  const fingerprint=JSON.stringify([d.recipientId,d.key,d.quantity]),previous=(p._giftReceipts||[]).find(r=>r.id===d.giftId);
+  if(previous)return previous.fingerprint===fingerprint?{changed:false,ack:{message:previous.message,profile:privateProfile(p)}}:no('Gift identifier already used.');
+  const q=typeof d?.recipientId==='string'&&has(s.players,d.recipientId)?s.players[d.recipientId]:null;
+  if(!q||q.id===id||q.ghost||!live.has(q.id))return no('Choose another online adventurer.');
+  if(now-(p._lastGift||0)<500)return no('Wait a moment.');
+  const gift=transferGift(p,q,d.key,d.quantity);if(gift.error)return no(gift.error);
+  p._lastGift=now;p._updatedAt=q._updatedAt=now;
+  appendEvent(s,'gift-received',{message:(p.ghost?'Dungeon Master':p.name)+' gave you '+gift.label+'.',key:gift.key},q.id);
+  const message='Gave '+gift.label+' to '+q.name+'.';p._giftReceipts=[...(p._giftReceipts||[]),{id:d.giftId,fingerprint,message}].slice(-50);return yes({message,profile:privateProfile(p)})
+ }
  if(event==='ability-dice'){
   if(p.diceLocked)return no('The DM has locked your free dice rolls.');
   if(p.ghost&&!dm)return no('Dungeon Master permission required.');if(now-(p._lastDice||0)<1000)return no('Wait a moment before rolling again.');

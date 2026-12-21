@@ -1,7 +1,7 @@
 // Deterministic, shared inhabitants and adventure caches. All coordinates are world pixels;
 // only the server's authoritative character may claim rewards. NPC position is computed
 // against wall-clock time so separate players see the same traveler on a shared trail.
-import {TILE,COLS,ROWS,SPAWN,zoneInfo,interactions,canStand,interiorServicePoint} from './map.js';
+import {TILE,COLS,ROWS,SPAWN,zoneInfo,interactions,canStand,interiorServicePoint,nearInteriorService} from './map.js';
 import {lootGear,gearInfo} from './equipment.js';
 import {PRESERVED_INTERIORS} from './interior-preserved.js';
 import {ITEMS,addItem,awardXP,learnNpc} from './rules.js';
@@ -149,7 +149,7 @@ export function nearbyPopulation(zone,x,y,claims=[],now=Date.now()){
  const {npcs,caches}=populationFor(zone),p={x,y};if(!Number.isFinite(x)||!Number.isFinite(y))return null;
  const loot=caches.filter(c=>!claimed(claims,c.id)&&distance(p,c)<=REACH&&clearSegment(zone,p,c))
    .map(c=>({id:c.id,x:c.x,y:c.y,kind:'loot',distance:distance(p,c),label:c.style==='stash'?'Search hidden cache':'Open chest'}));
- const people=npcs.map(n=>({...npcPosition(n,now),npc:n})).filter(o=>distance(p,o)<=TALK_REACH&&clearSegment(zone,p,o))
+ const people=npcs.map(n=>({...npcPosition(n,now),npc:n})).filter(o=>o.npc.resident?nearInteriorService(zone,x,y):distance(p,o)<=TALK_REACH&&clearSegment(zone,p,o))
   .map(o=>({id:o.npc.id,x:o.x,y:o.y,kind:o.npc.resident?'resident':'npc',distance:distance(p,o),label:'Talk to '+o.npc.role}));
  return [...loot,...people].sort((a,b)=>a.distance-b.distance)[0]||null;
 }
@@ -173,6 +173,6 @@ export function talkToNpc(p,id,now=Date.now()){
  if(!p||typeof id!=='string'||id.length>100)return {error:'Unknown person'};
  const npc=populationFor(p.zone).npcs.find(n=>n.id===id);
  if(!npc)return {error:'No such person here'};
- if(!closeEnough(p,npcPosition(npc,now),TALK_REACH+7))return {error:'Move closer to talk'};
+ if(npc.resident?!nearInteriorService(p.zone,p.x,p.y):!closeEnough(p,npcPosition(npc,now),TALK_REACH+7))return {error:'Move closer to talk'};
  const lesson=learnNpc(p,npc.role);return {message:npc.name+' · '+npc.role+': '+(npc.resident?'Welcome. How can I help you?':npc.greeting)+(lesson?' · '+lesson.label+': +1 '+lesson.ability:''),resident:npc.resident,name:npc.name,role:npc.role,...(lesson?{lesson}:{})};
 }

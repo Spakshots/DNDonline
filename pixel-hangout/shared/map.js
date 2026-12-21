@@ -237,7 +237,7 @@ export function interiorDesign(zone){
 }
 
 export function interiorServicePoint(zone){return interiorDesign(zone)?.service||null}
-export function nearInteriorService(zone,x,y){const p=interiorServicePoint(zone);return !!p&&Math.hypot(x-p.x,y-p.y)<=42}
+export function nearInteriorService(zone,x,y){const p=interiorServicePoint(zone);return !!p&&canStand(x,y,zone)&&Math.hypot(x-p.x,y-p.y)<=56}
 // No character reset: a player standing on a new wall moves only to the closest
 // legal tile within the same room. Outside positions are never touched.
 export function recoverInteriorPosition(zone,x,y){

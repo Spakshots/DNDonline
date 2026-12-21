@@ -1,0 +1,11 @@
+import {sound} from './audio.js';
+const $=id=>document.getElementById(id);
+export function setupGift({socket,onProfile,onNotice}){
+ const panel=$('gift-panel'),open=$('give-item-open'),close=$('gift-close'),item=$('gift-item'),recipient=$('gift-recipient'),count=$('gift-quantity'),send=$('gift-send'),message=$('gift-status');
+ let items=[],busy=false,pending=null;
+ function update(){const row=items.find(i=>i.key===item.value);count.max=String(row?.count||1);if(+count.value>+count.max)count.value=count.max;send.disabled=busy||(!pending&&(!row||!recipient.value||!Number.isInteger(+count.value)||+count.value<1||+count.value>row.count));item.disabled=recipient.disabled=count.disabled=busy||!!pending;send.textContent=pending?'Retry same gift':'Give item'}
+ function load(){if(pending){update();return}busy=true;update();message.textContent='Loading…';socket.timeout(5000).emit('gift-options',{},(err,r)=>{busy=false;if(err||r?.error){message.textContent=r?.error||'Unable to load recipients.';update();return}items=r.items||[];item.replaceChildren(new Option('Choose an item',''));for(const i of items)item.add(new Option(i.name+' · '+i.count+' available',i.key));recipient.replaceChildren(new Option('Choose a player',''));for(const p of r.recipients||[])recipient.add(new Option(p.name,p.id));count.value='1';message.textContent=items.length===0?'No unequipped items or coins available.':recipient.options.length===1?'No other online adventurers.':'';update()})}
+ open.onclick=()=>{panel.hidden=!panel.hidden;if(!panel.hidden)load()};close.onclick=()=>{panel.hidden=true};item.onchange=recipient.onchange=count.oninput=update;
+ $('gift-form').onsubmit=e=>{e.preventDefault();if(busy||send.disabled)return;if(!pending)pending={giftId:crypto.randomUUID(),recipientId:recipient.value,key:item.value,quantity:Number(count.value)};busy=true;message.textContent='Sending gift…';update();socket.timeout(6000).emit('give-item',pending,(err,r)=>{busy=false;if(err||!r){message.textContent='Connection interrupted. Retry this same gift safely.';update();return}pending=null;if(r?.error){message.textContent=r.error;sound('error');update();return}if(r?.profile)onProfile(r.profile);onNotice(r?.message||'Gift sent.');sound('join');panel.hidden=true;update()})};
+ socket.on('gift-received',r=>{if(r?.message){onNotice(r.message);sound('join')}});
+}

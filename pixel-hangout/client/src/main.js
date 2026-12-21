@@ -22,6 +22,7 @@ import {setupTabletop} from './tabletop.js';
 import {itemLabel,itemDisclosure,serviceDetails,serviceIcon} from './item-icons.js';
 import {DEFAULT_KEYS,KEY_LABELS,ALLOWED_KEYS,labelKey,getBindings,setBindings,isBinding} from './keybindings.js';
 import {createJumpHold} from './jump-hold.js';
+import {setupGift} from './gift-ui.js';
 import { installFeedback,sound,isMuted,toggleMuted } from './audio.js';
 const $=id=>document.getElementById(id), form=$('join'), status=$('status');
 const socket=io(),players=new Map();let selfId=null, game=null,joining=false;
@@ -62,6 +63,7 @@ function refreshPlayer(p){
 }
 setupCustomNpcs({socket,scene:()=>scene(),onProfile:refreshPlayer,getPosition:()=>scene()?.me,onClose:()=>{$('dm-advanced-panel').hidden=false}});
 function request(event,data){
+ if(event==='building-service'){const me=scene()?.me;if(me)socket.emit('move',{x:me.x,y:me.y,zone:me.zone,facing:me.facing,moving:false})}
  if(event==='roll-check'||event==='dm-roll-check'){$('sheet-panel').hidden=true;$('action-dropdown').hidden=true;$('character-toggle').setAttribute('aria-expanded','false');document.activeElement?.blur?.()}
  socket.timeout(4000).emit(event,data,(err,r)=>{if(err||r?.error){show(r?.error||'Action timed out');sound('error');return}if(r?.profile)refreshPlayer(r.profile);if(r?.message){log(r.message,true);sound('join');show(r.message);setTimeout(()=>{if(status.textContent===r.message)status.hidden=true},2400)}});
 }
@@ -72,13 +74,14 @@ $('settings-close').onclick=()=>{$('settings-panel').hidden=true};
 $('keybind-form').onsubmit=e=>{e.preventDefault();if(!setBindings(Object.fromEntries(new FormData(e.target)))){$('settings-message').textContent='Each action needs a different key.';sound('error');return}updateKeyLabels();$('settings-message').textContent='Keybinds saved on this device.';sound('join')};
 $('keybind-reset').onclick=()=>{setBindings(DEFAULT_KEYS);drawKeybinds();updateKeyLabels();$('settings-message').textContent='Default controls restored.';sound('join')};updateKeyLabels();
 let atlasKey="";
-$("map-toggle").onclick=()=>openMap();
+
 function openMap(){atlasKey="";modal('exploration-panel');if(!$('exploration-panel').hidden)renderMap()}
 function renderMap(){const current=scene()?.me?.zone||profile?.zone,renamed=window.realmLocations||{},key=JSON.stringify([profile?.id,profile?.visited,profile?.seenLocations,current,renamed]);if(key===atlasKey)return;atlasKey=key;renderExploration($('exploration-map'),$('exploration-ledger'),$('exploration-detail'),profile,current,renamed)}
 function modal(id){for(const m of ['inventory-panel','sheet-panel','service-panel','dm-party-panel','exploration-panel'])$(m).hidden=m!==id?true:!$(m).hidden}
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>{ $(b.dataset.close).hidden=true;if(b.dataset.close==='dm-party-panel')$('dm-party-toggle').setAttribute('aria-expanded','false') });
 $('inventory-toggle').onclick=()=>{modal('inventory-panel');inventory()};
 $('sheet-toggle').onclick=()=>{dmSheet=null;modal('sheet-panel');sheet()};$('character-portrait-toggle').onclick=()=>{dmSheet=null;modal('sheet-panel');sheet()};
+setupGift({socket,onProfile:refreshPlayer,onNotice:message=>window.worldNotice?.(message)});
 let inventoryKey='';
 function inventory(){
  const p=profile;if(!p)return;const nextKey=JSON.stringify([p.id,p.inventory,p.gold,p.equipment,p.abilities,p.className,p.race,p.level]);if(nextKey===inventoryKey)return;inventoryKey=nextKey;const list=$('inventory-list');const savedScroll=list.scrollTop;list.replaceChildren();$('gold').replaceChildren(itemDisclosure('gold',(p.gold||0)+' GP','currency'));

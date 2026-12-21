@@ -455,6 +455,17 @@ assert(late.ack.id);assert.equal(late.snapshot.board.campaign.role,'player');ass
  const preserved=(await poll(b2));assert.equal(preserved.profile.hp,liveHp);assert.equal(preserved.profile.gold,initial.gold);assert.deepEqual(preserved.profile.inventory,initial.inventory);assert.equal(preserved.profile.zone,initial.zone);assert.equal(preserved.locations.verdant,undefined);assert.equal(preserved.board.environment.weather,'snow');assert(!(await poll(hostAgain)).board.objects.some(o=>o.id==='later_scene'));assert.deepEqual((await poll(hostAgain)).board.objects.map(o=>o.id).sort(),originalMap.sort());
  const backup=restore.ack.snapshots.find(s=>s.rollback);assert((await event(hostAgain,'dm-snapshot',{action:'restore',data:{id:backup.id,confirm:'RESTORE'}})).ack.restored);
  assert.equal((await poll(b2)).locations.verdant,'Later name');assert((await poll(hostAgain)).board.objects.some(o=>o.id==='later_scene'));assert.equal((await poll(b2)).profile.hp,liveHp);
+ // Gifts transfer exact quantities atomically, including coins. Same gift ID retries
+ // are idempotent even with a different transport request ID; other campaigns cannot receive.
+ const giverBefore=(await poll(hostAgain)).profile,recipientBefore=(await poll(b2)).profile;
+ const options=(await event(hostAgain,'gift-options',{})).ack;assert(options.recipients.some(x=>x.id===bid));assert(!options.recipients.some(x=>x.id===C.ack.id));
+ const gift={giftId:'stable-gift-000001',recipientId:bid,key:'gold',quantity:1};assert((await event(hostAgain,'give-item',gift)).ack.message);
+ assert((await event(hostAgain,'give-item',gift)).ack.message);assert((await event(hostAgain,'give-item',{...gift,quantity:2})).ack.error);
+ assert.equal((await poll(hostAgain)).profile.gold,giverBefore.gold-1);assert.equal((await poll(b2)).profile.gold,recipientBefore.gold+1);
+ assert((await poll(b2)).events.some(e=>e.event==='gift-received'));assert(!(await poll(d)).events.some(e=>e.event==='gift-received'));assert(!(await poll(c)).events.some(e=>e.event==='gift-received'));
+ assert((await event(hostAgain,'give-item',{giftId:'stable-gift-000002',recipientId:C.ack.id,key:'gold',quantity:1})).ack.error);
+ now+=600;const pbefore=(await poll(hostAgain)).profile,rbefore=(await poll(b2)).profile;const key='potion';assert(pbefore.inventory[key]>0);const itemGift={giftId:'stable-gift-000003',recipientId:bid,key,quantity:1};
+ const gifts=await Promise.all([event(hostAgain,'give-item',itemGift),event(hostAgain,'give-item',itemGift)]);assert(gifts.every(r=>r.ack.message));assert.equal((await poll(hostAgain)).profile.inventory[key]||0,pbefore.inventory[key]-1);assert.equal((await poll(b2)).profile.inventory[key],(rbefore.inventory[key]||0)+1);
  now+=31*24*60*60*1000;assert.equal((await req('/api/poll',{cookie:hostAgain})).status,401);
 
  console.log('PASS: invite → personal accounts → host/join, salted peppered password hashes, campaign roles and isolated maps/events/membership, private profiles, CAS concurrent markers/chat, board walk/interior/shop, server collision/travel, logout/relogin persistence beyond gate expiry, account session expiry, legacy database untouched');

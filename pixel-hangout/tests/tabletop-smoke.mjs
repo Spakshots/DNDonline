@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {io} from 'socket.io-client';
+const port=3095,secret='test-dm-only-not-production',server=spawn(process.execPath,['server/index.js'],{env:{...process.env,PORT:String(port),DM_PASSWORD:secret},stdio:['ignore','pipe','pipe']});const sockets=[];
+const once=(s,e,p=()=>true)=>new Promise((resolve,reject)=>{const timeout=setTimeout(()=>{s.off(e,cb);reject(Error('Timeout '+e))},5000);function cb(v){if(p(v)){clearTimeout(timeout);s.off(e,cb);resolve(v)}}s.on(e,cb)});
+try{
+ await new Promise((resolve,reject)=>{server.stdout.on('data',b=>{if(String(b).includes('Open http'))resolve()});server.on('exit',c=>reject(Error('Server exited '+c)))});
+ const mk=async(name)=>{const s=io('http://127.0.0.1:'+port,{transports:['websocket'],forceNew:true});sockets.push(s);await once(s,'connect');await s.timeout(3000).emitWithAck('join',{name,race:0,className:'Fighter'});return s};
+ const dm=await mk('DM'),player=await mk('Paladin'),req=(s,e,v)=>s.timeout(3000).emitWithAck(e,v);
+ assert((await req(player,'board-update',{action:'active',value:true})).error);
+ assert((await req(dm,'dm-auth',{password:'incorrect'})).error);
+ assert((await req(dm,'dm-auth',{password:secret})).ok);
+ assert((await req(player,'board-roll',{sides:20,count:1})).error);
+ assert((await req(dm,'board-update',{action:'map',image:'data:image/svg+xml;base64,AAAA'})).error);
+ const image='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==';
+ const mapUpdate=once(player,'board-map',v=>v===image);assert((await req(dm,'board-update',{action:'build-map',image,buildings:[{x:.2,y:.2,x2:.3,y2:.3,label:'Hall'}],names:['Mira'],notes:'hidden secret note'})).ok);await mapUpdate;
+ const publicBoard=await req(player,'board-open',{});assert(!Object.hasOwn(publicBoard,'notes'));assert(publicBoard.objects.some(o=>o.type==='building'));assert(publicBoard.objects.some(o=>o.type==='npc'));
+ const privateState=once(dm,'board-state',s=>s.objects.some(o=>o.id==='dm_secret'));const publicState=once(player,'board-state');
+ assert((await req(dm,'board-update',{action:'upsert',object:{id:'dm_secret',type:'text',x:.4,y:.5,label:'DM secret',hidden:true}})).ok);assert((await privateState).objects.some(o=>o.id==='dm_secret'));assert(!(await publicState).objects.some(o=>o.id==='dm_secret'));
+ assert((await req(dm,'board-update',{action:'active',value:true})).ok);
+ assert((await req(player,'board-enter',{})).ok);
+ assert((await req(player,'board-door',{id:publicBoard.objects.find(o=>o.type==='building').id})).error);
+ assert((await req(dm,'board-update',{action:'upsert',object:{id:'near_house',type:'building',label:'Market',x:.06,y:.64,x2:.14,y2:.81}})).ok);
+ const enters=once(player,'board-explorers',rs=>rs.some(x=>x.id===player.id&&x.inside==='near_house'));assert((await req(player,'board-door',{id:'near_house'})).ok);await enters;
+ assert((await req(player,'board-service',{id:'buy-ration'})).error);
+ const leaves=once(player,'board-explorers',rs=>rs.some(x=>x.id===player.id&&!x.inside));assert((await req(player,'board-door',{})).ok);await leaves;
+ const rollEvent=once(player,'board-roll');assert((await req(dm,'board-roll',{sides:20,count:3,modifier:2})).ok);const roll=await rollEvent;assert(roll.dice.length===3&&roll.dice.every(n=>n>=1&&n<=20));assert.equal(roll.total,roll.dice.reduce((a,b)=>a+b,2));
+ let leak=false;player.once('board-roll',()=>leak=true);const privateRoll=once(dm,'board-roll',r=>r.private);assert((await req(dm,'board-roll',{sides:6,count:2,private:true})).ok);await privateRoll;await new Promise(r=>setTimeout(r,100));assert(!leak);
+ console.log('PASS: real multiplayer DM auth, unauthorized edit and dice rejection, PNG upload, auto-generated structures/NPCs, private notes/objects/rolls, public dice, map exploration and proximity.');
+}finally{sockets.forEach(s=>s.disconnect());server.kill()}

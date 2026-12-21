@@ -27,7 +27,7 @@ try{
   await p;zone=reply.player.zone;return reply.player;
  }
  await portal('door:emberhaven:0');assert.equal(zone,'interior:emberhaven:0');await portal('exit');assert.equal(zone,'emberhaven');
- await portal('gate:north');assert.equal(zone,'trail:0');await portal('gate:north');assert.equal(zone,'verdant');
+ await portal('gate:north');assert.equal(zone,'trail:0');for(let i=0;i<4;i++)await portal('gate:north');assert.equal(zone,'verdant');
  await portal('door:verdant:1');assert.equal(zone,'interior:verdant:1');await portal('exit');
  const invalidTravel=await a.timeout(3000).emitWithAck('interact',{id:'gate:east'});assert(invalidTravel.error);
  const jump=once(b,'jump');a.emit('jump');assert.equal((await jump).id,A.id);

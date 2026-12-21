@@ -2,6 +2,8 @@ import express from 'express';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { Server } from 'socket.io';
+import {attachTabletop} from './tabletop.js';
+import {claimLoot,talkToNpc} from '../shared/population.js';
 import { SPAWN, canStand, findInteraction, zoneInfo } from '../shared/map.js';
 import { RACES } from '../shared/races.js';
 import {newCharacter,travel,explore,useItem,service,levelUp,selectSubclass,d20} from '../shared/rules.js';
@@ -13,8 +15,9 @@ app.use('/shared', express.static(dir('../shared')));
 app.use('/vendor', express.static(dir('../node_modules/phaser/dist')));
 
 const http = createServer(app);
-const io = new Server(http);
+const io = new Server(http,{maxHttpBufferSize:2200000});
 const players = new Map();
+attachTabletop(io,{getPlayer:id=>players.get(id)});
 const FACING = ['up', 'down', 'left', 'right'];
 const publicPlayer=p=>({id:p.id,name:p.name,race:p.race,x:p.x,y:p.y,zone:p.zone,facing:p.facing,moving:p.moving,level:p.level});
 const profilePlayer=p=>{const {visited,studied,quests,travelDistance,lastRest,...pub}=p;return pub};
@@ -52,6 +55,8 @@ io.on('connection', (socket) => {
     const notice=explore(p,p.zone);socket.to('world').emit('player',publicPlayer(p));reply({player:profilePlayer(p),notice});
   });
   const actionResult=(p,reply,result)=>{if(!result.error){socket.emit('profile',profilePlayer(p));socket.to('world').emit('player',publicPlayer(p));}reply({...result,profile:profilePlayer(p)});};
+  socket.on('claim-loot',(d,reply)=>{const p=players.get(socket.id);if(p&&typeof reply==='function')actionResult(p,reply,claimLoot(p,d?.id))});
+  socket.on('talk-npc',(d,reply)=>{const p=players.get(socket.id);if(p&&typeof reply==='function')reply(talkToNpc(p,d?.id))});
   socket.on('use-item',(data,reply)=>{const p=players.get(socket.id);if(p&&typeof reply==='function')actionResult(p,reply,useItem(p,data?.id))});
   socket.on('building-service',(data,reply)=>{
     const p=players.get(socket.id);if(!p||typeof reply!=='function')return;

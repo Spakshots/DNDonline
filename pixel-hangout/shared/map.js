@@ -55,28 +55,83 @@ for(const [id,z] of Object.entries(REGIONS)){
 const coords={north:[320,26],south:[320,454],west:[26,232],east:[614,232]};
 const arrival={north:[320,45],south:[320,435],west:[44,232],east:[596,232]};
 const opposite={north:'south',south:'north',east:'west',west:'east'};
-const routes=[
- ['emberhaven','north','verdant','south','Cypress Passage','jungle'],
- ['emberhaven','east','sunstone','west','Olivewood Way','mediterranean'],
- ['emberhaven','west','moonfen','east','Duskmoss Trail','swamp'],
- ['verdant','east','frostfall','west','Highland Grove','pine'],
- ['sunstone','north','frostfall','south','Cedar Foothills','mediterranean'],
- ['moonfen','north','verdant','west','Moonvine Crossing','jungle']
+// Roads unfold into four genuinely separate walking areas each. The original entrance IDs
+// (trail:0 .. trail:5) stay valid; suffixes denote the three further sections.
+export const ROUTES=[
+ ['emberhaven','north','verdant','south','Cypress Passage','jungle',[
+  ['Cypress Passage','mediterranean','camp'],['Cypress Creek','jungle','fern'],['Fern Basin','jungle','ruins'],['Verdant Verge','jungle','flowers']]],
+ ['emberhaven','east','sunstone','west','Olivewood Way','mediterranean',[
+  ['Olivewood Way','mediterranean','flowers'],['Amber Ford','mediterranean','camp'],['Redrock Ravine','desert','stones'],['Caravan Cut','desert','oasis']]],
+ ['emberhaven','west','moonfen','east','Duskmoss Trail','swamp',[
+  ['Duskmoss Trail','mediterranean','ruins'],['Reedwater Brook','swamp','reeds'],['Lantern Fen','swamp','stones'],['Mistwood Gate','swamp','camp']]],
+ ['verdant','east','frostfall','west','Highland Grove','pine',[
+  ['Highland Grove','jungle','fern'],['Silver Run','pine','camp'],['Glacier Foot','snow','crystal'],['Frostpine Ridge','pine','stones']]],
+ ['sunstone','north','frostfall','south','Cedar Foothills','mediterranean',[
+  ['Cedar Foothills','desert','oasis'],['Copper Brook','mediterranean','flowers'],['Firwood Hollow','pine','camp'],['Snowcap Pass','snow','crystal']]],
+ ['moonfen','north','verdant','west','Moonvine Crossing','jungle',[
+  ['Moonvine Crossing','swamp','reeds'],['Moonvine Rapids','jungle','ruins'],['Rainleaf Glade','jungle','fern'],['Orchid Approach','jungle','flowers']]]
 ];
-const TRAILS={};
-for(let n=0;n<routes.length;n++){
- const [a,dir,b,back,name,theme]=routes[n],id='trail:'+n,vertical=dir==='north'||dir==='south',far=dir,near=opposite[dir];
- const paths=vertical?[[18,0,4,30],[15,8,7,5],[18,19,7,5]]:[[0,13,40,3],[9,10,6,6],[25,13,6,6]];
- const trees=[],props=[];
- let seed=(n+1)*21971;const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};
- for(let y=2;y<28;y+=2)for(let x=2;x<38;x+=2){
-  if(inside(paths,x,y)||inside(paths,x+1,y)||inside(paths,x,y+1)||random()<.12)continue;
-  let type=theme==='jungle'?(random()<.5?'jungle':'palm'):theme==='swamp'?'willow':theme==='pine'?'pine':(random()<.5?'olive':'palm');
-  trees.push([x,y,type]);
+export const TRAIL_SEGMENTS=4;
+export const trailId=(route,section=0)=>'trail:'+route+(section?':'+section:'');
+const clamp=(v,min,max)=>Math.min(max,Math.max(min,v));
+const tileKey=(x,y)=>x+','+y;
+// Merge identical consecutive bands to avoid excess draw calls without flattening the winding road.
+function bands(values,vertical,widths){
+ const out=[];let i=0;
+ while(i<values.length){let end=i+1,w=widths[i],v=values[i];while(end<values.length&&values[end]===v&&widths[end]===w)end++;
+  out.push(vertical?[v-Math.floor(w/2),i,w,end-i]:[i,v-Math.floor(w/2),end-i,w]);i=end}
+ return out;
+}
+export const TRAILS={};
+for(let n=0;n<ROUTES.length;n++){
+ const [a,dir,b,back,routeName,theme,sections]=ROUTES[n],vertical=dir==='north'||dir==='south',far=dir,near=opposite[dir];
+ for(let section=0;section<sections.length;section++){
+  const [name,biome,feature]=sections[section],id=trailId(n,section),length=vertical?ROWS:COLS,breadth=vertical?COLS:ROWS;
+  const middle=vertical?20:14,cross=Math.floor(length/2)+(n%3-1);
+  const lake=section===1||(section===2&&[0,2,3,5].includes(n));
+  const phase=n*1.2+section*1.9,amplitude=3+.7*((n+section)%4);
+  const centers=Array.from({length},(_,i)=>middle+Math.round(Math.sin(i/(length-1)*Math.PI*2+phase)*amplitude*Math.sin(i/(length-1)*Math.PI)));
+  // Bridge approach is broad and straight, while the rest of the route curves through little glades.
+  if(lake){const c=centers[cross];for(let i=0;i<length;i++)if(Math.abs(i-cross)<7){const weight=clamp((7-Math.abs(i-cross))/3,0,1);centers[i]=Math.round(centers[i]*(1-weight)+c*weight)}}
+  const widths=Array.from({length},(_,i)=>(Math.abs(i-7)<3||Math.abs(i-(length-8))<3)&&(!lake||Math.abs(i-cross)>5)?7:5);
+  const paths=bands(centers,vertical,widths),water=[],bridges=[];
+  if(lake){
+   const bc=centers[cross],depth=biome==='swamp'?4:3;
+   const river=Array.from({length:breadth},(_,j)=>cross+Math.round(2.6*Math.sin(j*.22+n+section)*(clamp((Math.abs(j-bc)-4)/5,0,1))));
+   water.push(...bands(river,!vertical,Array(breadth).fill(depth)));
+   bridges.push(vertical?[bc-2,cross-Math.floor(depth/2)-1,5,depth+2]:[cross-Math.floor(depth/2)-1,bc-2,depth+2,5]);
+  }
+  const trees=[],props=[],landmarks=[],occupied=new Set();
+  let seed=(n+1)*21971+(section+1)*8729;const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};
+  const treeType=()=>biome==='jungle'?(random()<.74?'jungle':'palm'):biome==='swamp'?'willow':biome==='pine'||biome==='snow'?'pine':biome==='desert'?'desert':(random()<.72?'olive':'palm');
+  // Landmark clearings give each section distinct discoveries. Low flora/campsite floor is walkable;
+  // the standing feature itself lives outside the corridor and has a small collision footprint.
+  for(const k of [7,length-8]){
+   const side=(n+section+k)%2?1:-1,c=centers[k],offset=side*(5+Math.floor(random()*2));
+   let tx=vertical?clamp(c+offset,3,COLS-4):k,ty=vertical?k:clamp(c+offset,3,ROWS-4);
+   if(inside(water,tx,ty)){tx=vertical?clamp(c+offset,3,COLS-4):Math.max(3,k-4);ty=vertical?Math.max(3,k-4):clamp(c+offset,3,ROWS-4)}
+   if(!inside(paths,tx,ty)&&!inside(water,tx,ty)){
+    landmarks.push({x:tx,y:ty,kind:feature,blocking:['ruins','stones','crystal'].includes(feature)});occupied.add(tileKey(tx,ty));
+   }
+  }
+  // Irregular canopy rather than rows: the path remains reliably visible and waterbanks open.
+  for(let y=2;y<28;y+=2)for(let x=2;x<38;x+=2){
+   const tx=clamp(x+Math.floor(random()*2),2,COLS-3),ty=clamp(y+Math.floor(random()*2),2,ROWS-3);
+   const density=biome==='desert'?.56:biome==='snow'?.4:biome==='swamp'?.24:.17;
+   if(occupied.has(tileKey(tx,ty))||inside(paths,tx,ty)||inside(water,tx,ty)||inside(bridges,tx,ty)||random()<density)continue;
+   // Clear a one-tile halo at landmarks so the details and chest/NPC approach are not buried.
+   if(landmarks.some(l=>Math.hypot(tx-l.x,ty-l.y)<2.1))continue;
+   trees.push([tx,ty,treeType()]);occupied.add(tileKey(tx,ty));
+  }
+  const prev=section?trailId(n,section-1):a,next=section<sections.length-1?trailId(n,section+1):b;
+  const prevArrival=section?arrival[far]:a==='emberhaven'&&dir==='north'?[304,51]:arrival[dir];
+  const nextArrival=section<sections.length-1?arrival[near]:arrival[back];
+  TRAILS[id]={id,name,biome,subtitle:routeName+' · '+(section+1)+' / '+sections.length,route:n,section,buildings:[],paths,water,bridges,landmarks,trees,props,trail:true,
+   ends:[
+    {id:'gate:'+near,label:'Return to '+(section?sections[section-1][0]:REGIONS[a].name),x:coords[near][0],y:coords[near][1],destination:prev,arrival:prevArrival,direction:near,auto:true},
+    {id:'gate:'+far,label:'Continue to '+(section<sections.length-1?sections[section+1][0]:REGIONS[b].name),x:coords[far][0],y:coords[far][1],destination:next,arrival:nextArrival,direction:far,auto:true}
+   ]}
  }
- TRAILS[id]={id,name,biome:theme,subtitle:'Forest trail',buildings:[],paths,trees,props,
-  trail:true,ends:[{id:'gate:'+near,label:'Return to '+REGIONS[a].name,x:coords[near][0],y:coords[near][1],destination:a,arrival:a==='emberhaven'&&dir==='north'?[304,51]:arrival[dir],direction:near},
-  {id:'gate:'+far,label:'Continue to '+REGIONS[b].name,x:coords[far][0],y:coords[far][1],destination:b,arrival:arrival[back],direction:far}]};
 }
 export function zoneInfo(zone='emberhaven'){
  if(REGIONS[zone])return REGIONS[zone];
@@ -92,10 +147,10 @@ export function interactions(zone='emberhaven'){
  if(z.biome==='interior')return [{id:'exit',label:'Leave '+z.name,x:320,y:394,destination:z.parent,arrival:door(z.building)}];
  if(z.trail)return z.ends;
  const r=[];
- routes.forEach(([a,dir,b,back,name],i)=>{
+ ROUTES.forEach(([a,dir,b,back,name,theme,sections],i)=>{
   if(zone!==a&&zone!==b)return;
   const start=zone===a,gate=start?dir:back,entry=start?opposite[dir]:dir;
-  r.push({id:'gate:'+gate,label:'Take '+name+' → '+REGIONS[start?b:a].name,x:coords[gate][0],y:coords[gate][1],destination:'trail:'+i,arrival:arrival[entry],direction:gate});
+  r.push({id:'gate:'+gate,label:'Take '+name+' → '+REGIONS[start?b:a].name,x:coords[gate][0],y:coords[gate][1],destination:trailId(i,start?0:sections.length-1),arrival:arrival[entry],direction:gate,auto:true});
  });
  return [...r,...z.buildings.map(h=>{const [x,y]=door(h);return {id:'door:'+h.id,label:'Enter '+h.name,x,y,destination:'interior:'+h.id,arrival:[320,380],building:h};})];
 }
@@ -114,7 +169,7 @@ export function zoneSolid(zone,x,y){
    // Furniture and fixtures occupy the upper/side part of room; central aisles always open.
    return inside(interiorFixtures(z.building.kind),x,y);
  }
- return x===0||x===COLS-1||y===0||y===ROWS-1||z.trees.some(([a,c])=>a===x&&c===y)||z.props.some(([a,c])=>a===x&&c===y)||z.buildings.some(h=>inside([[h.x,h.y,h.w,h.h]],x,y));
+ return x===0||x===COLS-1||y===0||y===ROWS-1||((z.water?.length||0)>0&&inside(z.water,x,y)&&!inside(z.bridges,x,y))||z.landmarks?.some(l=>l.blocking&&l.x===x&&l.y===y)||z.trees.some(([a,c])=>a===x&&c===y)||z.props.some(([a,c])=>a===x&&c===y)||z.buildings.some(h=>inside([[h.x,h.y,h.w,h.h]],x,y));
 }
 export function interiorFixtures(kind){
  const common=[[7,7,5,2],[28,7,5,2],[8,20,4,2],[28,20,4,2],[6,10,2,3],[32,10,2,3]];
@@ -132,6 +187,7 @@ export function surfaceAt(zone,x,y){
  if(z.biome==='interior')return z.building.kind==='temple'||z.building.kind==='hall'?'stone':'wood';
  if(zone==='emberhaven'&&inside(PIERS,tx,ty))return 'wood';
  if(zone==='emberhaven'&&ty>=21)return 'sand';
+ if(z.bridges?.length&&inside(z.bridges,tx,ty))return 'wood';
  if(inside(z.paths,tx,ty))return z.trail?'dirt':'stone';
  return z.biome==='snow'?'snow':z.biome==='desert'?'sand':z.biome==='swamp'?'mud':'grass';
 }

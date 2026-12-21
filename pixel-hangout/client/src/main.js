@@ -5,10 +5,12 @@ import { TILE,COLS,ROWS,interactions,zoneInfo } from '/shared/map.js';
 import { drawCharacter,paintMysticForest,paintZone,FRAME_W,FRAME_H } from './art.js';
 import {CLASSES,ABILITIES,ITEMS,XP_THRESHOLDS,defaultScores,canMulticlass,levelForXP,SERVICES,modifier} from '/shared/rules.js';
 import { applyLightPeriod } from './light-cycle.js';
+import {setupTabletop} from './tabletop.js';
 import { installFeedback,sound,isMuted,toggleMuted } from './audio.js';
 const $=id=>document.getElementById(id), form=$('join'), status=$('status');
 const socket=io(),players=new Map();let selfId=null, game=null,joining=false;
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const tabletop=setupTabletop(socket,()=>selfId);
 installFeedback();applyLightPeriod();setInterval(applyLightPeriod,60000);
 function setSound(){const b=$('sound');b.setAttribute('aria-pressed',String(!isMuted()));b.innerHTML=isMuted()?'♪ <span>Muted</span>':'♫ <span>Sound</span>'}
 $('sound').onclick=()=>{toggleMuted();setSound();sound()};setSound();
@@ -65,7 +67,8 @@ function buildingService(){
  modal('service-panel');
 }
 window.openBuildingService=buildingService;window.refreshProfile=refreshPlayer;
-socket.on('profile',refreshPlayer);
+window.worldNotice=message=>{log(message,true);show(message);setTimeout(()=>{if(status.textContent===message)status.hidden=true},3000)};
+socket.on('profile',p=>{refreshPlayer(p);const w=scene();if(w?.me&&Array.isArray(p.claimedLoot)){w.me.claimedLoot=p.claimedLoot;w.population?.setClaims(p.claimedLoot)}});
 
 socket.on('connect',()=>{$('connection').textContent='Realm connected';$('connection').classList.add('online');if(!selfId)$('enter').disabled=false});
 socket.on('connect_error',()=>{$('connection').textContent='Waiting for realm…';$('connection').classList.remove('online')});
@@ -82,7 +85,7 @@ function cast(n){if(!selfId||Date.now()-lastAction<600)return;lastAction=Date.no
 $('chat').addEventListener('submit',e=>{e.preventDefault();const s=$('message').value.trim();if(!s)return;if(Date.now()-lastChat<600){sound('error');return}lastChat=Date.now();socket.emit('chat',s);$('message').value='';$('message').blur()});
 $('chat-toggle').onclick=()=>{const v=$('chat-body').hidden=!$('chat-body').hidden;$('chat-toggle').setAttribute('aria-expanded',String(!v))};
 document.addEventListener('keydown',e=>{
- if(!selfId||e.repeat)return;if(['inventory-panel','sheet-panel','service-panel'].some(id=>!$(id).hidden)){if(e.key==='Escape')for(const id of ['inventory-panel','sheet-panel','service-panel'])$(id).hidden=true;return;}if(document.activeElement?.matches('input,select,textarea')){if(e.key==='Escape')document.activeElement.blur();return}
+ if(!selfId||e.repeat||tabletop.isOpen())return;if(['inventory-panel','sheet-panel','service-panel'].some(id=>!$(id).hidden)){if(e.key==='Escape')for(const id of ['inventory-panel','sheet-panel','service-panel'])$(id).hidden=true;return;}if(document.activeElement?.matches('input,select,textarea')){if(e.key==='Escape')document.activeElement.blur();return}
  if(e.key==='Enter'){e.preventDefault();$('chat-body').hidden=false;$('chat-toggle').setAttribute('aria-expanded','true');$('message').focus()}
  if(e.key==='1'||e.key==='2')cast(Number(e.key)-1);if(e.key.toLowerCase()==='e')scene()?.interact();if(e.code==='Space'){e.preventDefault();jump()}
 });
@@ -93,7 +96,7 @@ const held=new Set();document.querySelectorAll('[data-dir]').forEach(b=>{
  for(const t of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(t,()=>held.delete(b.dataset.dir))
 });window.addEventListener('blur',()=>held.clear());
 function enter(data){
- selfId=data.id;data.players.forEach(p=>players.set(p.id,p));const me=players.get(selfId),race=RACES[me.race];
+ selfId=data.id;tabletop.setJoined();data.players.forEach(p=>players.set(p.id,p));const me=players.get(selfId),race=RACES[me.race];
  $('lobby').hidden=true;document.body.classList.add('playing');$('hud').hidden=false;$('player-name').textContent=me.name;$('player-race').textContent=race.name;
  drawCharacter($('portrait').getContext('2d'),race,'down',0);
  race.actions.forEach((label,n)=>{const button=document.createElement('button');const key=document.createElement('span');key.className='action-key';key.textContent=(n+1)+'.';button.append(key,document.createTextNode(label));button.onclick=()=>{cast(n);button.blur()};$('actions').append(button)});

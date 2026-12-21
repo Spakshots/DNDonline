@@ -1,0 +1,172 @@
+// Deterministic, shared inhabitants and adventure caches. All coordinates are world pixels;
+// only the server's authoritative character may claim rewards. NPC position is computed
+// against wall-clock time so separate players see the same traveler on a shared trail.
+import {TILE,COLS,ROWS,SPAWN,zoneInfo,interactions,canStand} from './map.js';
+import {addItem,awardXP} from './rules.js';
+
+const memo=new Map(), WIDTH=COLS*TILE, HEIGHT=ROWS*TILE;
+const names=['Mira','Alden','Tamsin','Neri','Ilyan','Bryn','Selene','Kellan','Vara','Fen','Nadia','Corin','Oren','Leona','Carys','Toren','Dara','Maris','Edda','Sable','Rook','Elin','Rowan','Iskra','Leto','Ansel','Vesper','Vela','Nox','Soren','Ash','Ione','Neris','Calla','Rhea','Seda','Tala','Perrin'];
+const townJobs=['Traveler','Craftsperson','Porter','Herbalist','Scout','Resident','Merchant','Wanderer'];
+const roles={inn:'Innkeeper',shop:'Merchant',temple:'Priest',hall:'Steward',study:'Archivist',home:'Resident'};
+const greetings={
+ coast:['The tide looks calm today. Safe travels.','The gulls always know when the fishermen return.','Looking for supplies? The market is worth a visit.'],
+ jungle:['The ruins hide secrets beyond the canopy.','Stay on the marked crossing when the creek swells.','I hear the forest has more than one hidden cache.'],
+ mediterranean:['The shade makes for a pleasant journey.','Watch for little paths branching off the road.','Olive trees make excellent landmarks.'],
+ desert:['Carry water and rations before leaving town.','Travel in the cooler hours if you can.','Our markets sell provisions for the road.'],
+ snow:['The pass is cold, but the snow remembers every step.','A warm bed is worth more than gold some nights.','The highland crossings can be treacherous.'],
+ pine:['Listen carefully at the edge of the woods.','The highlands are quiet, apart from the travelers.','Look beyond the beaten path; there is much to find.'],
+ swamp:['Lanterns and fireflies will guide you after sunset.','There are old crossings amongst these reeds.','Some moss-covered corners hide useful things.'],
+ default:['May the road be kind.','There is always more to discover.','The nearby homes hold their own stories.']
+};
+const racePools={coast:[0,1,7,8,11,14,28,30],jungle:[0,3,11,15,27,28,36,37],mediterranean:[0,1,3,8,9,11,12,45],desert:[0,17,18,26,28,33,34,45],snow:[0,8,9,10,22,32,36],pine:[0,1,3,8,10,15,36],swamp:[0,4,6,23,26,27,35,40],default:[0,1,3,8,11,14,28]};
+const byRole={inn:[0,8,11,13],shop:[0,8,14,28],temple:[1,2,19,30],hall:[0,1,8,10],study:[2,6,14,16],home:[0,1,11,12]};
+const seedOf=s=>{let h=2166136261;for(const c of s)h=Math.imul(h^c.charCodeAt(0),16777619);return h>>>0};
+const rng=seed=>()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};
+const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+const key=(x,y)=>y*COLS+x;
+const tilePoint=(x,y)=>({tx:x,ty:y,x:x*TILE+TILE/2,y:y*TILE+TILE*.75});
+const nearGate=(p,gates,margin=35)=>gates.some(g=>Math.hypot(g.x-p.x,g.y-p.y)<margin);
+const pick=(list,r)=>list[Math.floor(r()*list.length)];
+// Check traversability continuously along the short segment, not merely at endpoints.
+function clearSegment(zone,a,b){
+ const count=Math.max(1,Math.ceil(distance(a,b)/4));
+ for(let i=0;i<=count;i++)if(!canStand(a.x+(b.x-a.x)*i/count,a.y+(b.y-a.y)*i/count,zone))return false;
+ return true;
+}
+function navigation(zone){
+ const nodes=new Map();
+ for(let ty=1;ty<ROWS-1;ty++)for(let tx=1;tx<COLS-1;tx++){
+  const p=tilePoint(tx,ty);if(canStand(p.x,p.y,zone))nodes.set(key(tx,ty),{...p,links:[]});
+ }
+ for(const p of nodes.values())for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
+  const other=nodes.get(key(p.tx+dx,p.ty+dy));if(other&&clearSegment(zone,p,other))p.links.push(key(other.tx,other.ty));
+ }
+ // Only generate entities in a component accessible from a real doorway/gate.
+ const info=zoneInfo(zone), gates=interactions(zone);
+ const anchor=info?.biome==='interior'?{x:320,y:380}:zone==='emberhaven'?SPAWN:(gates[0]||{x:WIDTH/2,y:HEIGHT/2});
+ let start=null;for(const p of nodes.values())if(start===null||distance(p,anchor)<distance(start,anchor))start=p;
+ if(!start)return {nodes:new Map(),gates};
+ const seen=new Set([key(start.tx,start.ty)]),queue=[key(start.tx,start.ty)];
+ for(let i=0;i<queue.length;i++)for(const link of nodes.get(queue[i]).links)if(!seen.has(link)){seen.add(link);queue.push(link)}
+ return {nodes:new Map([...nodes].filter(([k])=>seen.has(k))),gates};
+}
+function shortestPath(nodes,a,b){
+ const ka=key(a.tx,a.ty),kb=key(b.tx,b.ty),from=new Map([[ka,null]]),queue=[ka];
+ for(let i=0;i<queue.length;i++){const at=queue[i];if(at===kb)break;for(const next of nodes.get(at).links)if(!from.has(next)&&nodes.has(next)){from.set(next,at);queue.push(next)}}
+ if(!from.has(kb))return [a];
+ const route=[];for(let k=kb;k!==null;k=from.get(k))route.push(nodes.get(k));return route.reverse();
+}
+const direction=(a,b)=>Math.abs(b.x-a.x)>Math.abs(b.y-a.y)?(b.x>a.x?'right':'left'):(b.y>a.y?'down':'up');
+function makeSegments(route,speed){
+ // Walk to the destination and back with a short pause at each end.
+ const points=route.map(({x,y})=>({x,y})),segments=[];
+ const pause=(p,dir,ms)=>segments.push({a:p,b:p,dir,ms,moving:false});
+ if(points.length===1){pause(points[0],'down',1000);return segments}
+ pause(points[0],direction(points[0],points[1]),850);
+ for(let i=1;i<points.length;i++)segments.push({a:points[i-1],b:points[i],dir:direction(points[i-1],points[i]),ms:distance(points[i-1],points[i])/speed*1000,moving:true});
+ pause(points[points.length-1],direction(points[points.length-1],points[points.length-2]),1200);
+ for(let i=points.length-2;i>=0;i--)segments.push({a:points[i+1],b:points[i],dir:direction(points[i+1],points[i]),ms:distance(points[i+1],points[i])/speed*1000,moving:true});
+ return segments;
+}
+function inPath(info,p){return info.paths.some(([x,y,w,h])=>p.tx>=x&&p.ty>=y&&p.tx<x+w&&p.ty<y+h)}
+function makeNpc(zone,info,id,anchor,other,nodes,r,role,stationary=false){
+ const race=pick(stationary?(byRole[info.building.kind]||byRole.home):(racePools[info.biome]||racePools.default),r),
+ name=names[(seedOf(zone)+id*11)%names.length],route=stationary?[anchor]:shortestPath(nodes,anchor,other),
+ segments=makeSegments(route,24+Math.floor(r()*12)),duration=segments.reduce((n,s)=>n+s.ms,0);
+ return {id:`npc:${zone}:${id}`,name,role,race,segments,duration,phase:Math.floor(r()*duration),resident:stationary,
+  greeting:pick(greetings[info.biome]||greetings.default,r)};
+}
+function chestReward(info,r){
+ const trail=Boolean(info.trail),kind=info.building?.kind;
+ // Small but genuinely useful. A few secluded finds reward XP as well.
+ const tables=trail?[
+  {gold:3,ration:2,xp:15},{gold:2,potion:1,xp:15},{gold:5,ration:1,xp:20},{gold:1,potion:1,ration:1,xp:10}
+ ]:kind==='home'?[
+  {gold:2,ration:1,xp:5},{gold:1,ration:2,xp:10},{gold:3,potion:1,xp:5}
+ ]:[
+  {gold:1,ration:1,xp:5},{gold:2,ration:1,xp:5},{gold:1,potion:1,xp:5}
+ ];
+ return {...pick(tables,r)};
+}
+export function populationFor(zone){
+ if(memo.has(zone))return memo.get(zone);
+ const info=zoneInfo(zone);if(!info)return {npcs:[],caches:[]};
+ const r=rng(seedOf(zone)),{nodes,gates}=navigation(zone),all=[...nodes.values()];
+ const npcs=[],caches=[];
+ if(!all.length){const value={npcs,caches};memo.set(zone,value);return value}
+ const indoor=info.biome==='interior';
+ if(indoor){
+  // Preserve established service centre (320,185). Keep the actual resident close to
+  // it with a clear aisle, rather than standing in or behind inaccessible furniture.
+  const target={x:320,y:173};
+  const at=all.filter(p=>distance(p,target)<45&&p.y<=185).sort((a,b)=>distance(a,target)-distance(b,target))[0]||all.sort((a,b)=>distance(a,target)-distance(b,target))[0];
+  npcs.push(makeNpc(zone,info,0,at,at,nodes,r,roles[info.building.kind]||'Resident',true));
+ }else{
+  const eligible=all.filter(p=>!nearGate(p,gates,45)&&p.links.length>=2&&inPath(info,p));
+  const spots=eligible.length>=8?eligible:all.filter(p=>!nearGate(p,gates,40)&&p.links.length>=2);
+  const count=info.trail?3:7;
+  for(let i=0;i<count&&spots.length;i++){
+   const options=spots.filter(p=>!npcs.some(n=>distance(n.segments[0].a,p)<45));
+   const start=pick(options.length?options:spots,r);
+   const destinations=spots.filter(p=>distance(start,p)>65&&distance(start,p)<170);
+   const end=pick(destinations.length?destinations:spots,r);
+   npcs.push(makeNpc(zone,info,i,start,end,nodes,r,info.trail?'Traveler':townJobs[i%townJobs.length]));
+  }
+ }
+ // Caches are small, low-key objects to discover. Avoid the centre of an indoor aisle,
+ // gate/entry triggers, deep water, walls and occupied stationary resident positions.
+ const eligible=all.filter(p=>!nearGate(p,gates,50)&&!npcs.some(n=>n.resident&&distance(n.segments[0].a,p)<70)&&
+  (indoor?(p.y>210&&Math.abs(p.x-320)>70):(!inPath(info,p)&&p.tx>2&&p.tx<COLS-3&&p.ty>2&&p.ty<ROWS-3)));
+ const preferred=eligible.length?eligible:all.filter(p=>!nearGate(p,gates,45)&&!npcs.some(n=>n.resident&&distance(n.segments[0].a,p)<70));
+ const count=indoor?1:info.trail?2:2;
+ for(let i=0;i<count&&preferred.length;i++){
+  const spaced=preferred.filter(p=>!caches.some(c=>distance(c,p)<85));
+  if(!spaced.length)break;
+  // Deterministic selection; no need to send caching coordinates over the network.
+  const p=pick(spaced,r);
+  caches.push({id:`cache:${zone}:${i}`,x:p.x,y:p.y,style:indoor?'chest':info.trail?'stash':'chest',reward:chestReward(info,r)});
+ }
+ const value={npcs,caches};memo.set(zone,value);return value;
+}
+export function npcPosition(npc,now=Date.now()){
+ if(!npc?.segments?.length)return null;
+ let t=((now+npc.phase)%npc.duration+npc.duration)%npc.duration;
+ for(const s of npc.segments){
+  if(t<s.ms){const a=s.moving?t/s.ms:0;return {x:s.a.x+(s.b.x-s.a.x)*a,y:s.a.y+(s.b.y-s.a.y)*a,facing:s.dir,moving:s.moving}}
+  t-=s.ms;
+ }
+ const s=npc.segments.at(-1);return {...s.b,facing:s.dir,moving:false};
+}
+const REACH=30, TALK_REACH=39;
+const claimed=(claims,id)=>Array.isArray(claims)?claims.includes(id):false;
+export function nearbyPopulation(zone,x,y,claims=[],now=Date.now()){
+ const {npcs,caches}=populationFor(zone),p={x,y};if(!Number.isFinite(x)||!Number.isFinite(y))return null;
+ const loot=caches.filter(c=>!claimed(claims,c.id)&&distance(p,c)<=REACH&&clearSegment(zone,p,c))
+   .map(c=>({id:c.id,x:c.x,y:c.y,kind:'loot',distance:distance(p,c),label:c.style==='stash'?'Search hidden cache':'Open chest'}));
+ const people=npcs.map(n=>({...npcPosition(n,now),npc:n})).filter(o=>distance(p,o)<=TALK_REACH&&clearSegment(zone,p,o))
+  .map(o=>({id:o.npc.id,x:o.x,y:o.y,kind:o.npc.resident?'resident':'npc',distance:distance(p,o),label:'Talk to '+o.npc.role}));
+ return [...loot,...people].sort((a,b)=>a.distance-b.distance)[0]||null;
+}
+function closeEnough(p,obj,r){return distance(p,obj)<=r&&canStand(p.x,p.y,p.zone)&&clearSegment(p.zone,p,obj)}
+// Claims are persisted in the character state (also in the owner's private profile).
+// No client amount, zone, coordinates or prior claim state is trusted.
+export function claimLoot(p,id){
+ if(!p||typeof id!=='string'||id.length>100)return {error:'Unknown cache'};
+ const item=populationFor(p.zone).caches.find(c=>c.id===id);
+ if(!item)return {error:'No cache here'};
+ if(!closeEnough(p,item,REACH))return {error:'Move closer to the cache'};
+ if(claimed(p.claimedLoot,id))return {error:'This cache has already been opened'};
+ if(!Array.isArray(p.claimedLoot))p.claimedLoot=[];
+ p.claimedLoot.push(id);
+ const {gold=0,ration=0,potion=0,xp=0}=item.reward;
+ p.gold+=gold;if(ration)addItem(p,'ration',ration);if(potion)addItem(p,'potion',potion);if(xp)awardXP(p,xp);
+ const parts=[];if(gold)parts.push(gold+' GP');if(ration)parts.push(ration+' ration'+(ration===1?'':'s'));if(potion)parts.push(potion+' potion'+(potion===1?'':'s'));if(xp)parts.push(xp+' XP');
+ return {message:'Found '+parts.join(' · '),lootId:id,rewards:{...item.reward}};
+}
+export function talkToNpc(p,id,now=Date.now()){
+ if(!p||typeof id!=='string'||id.length>100)return {error:'Unknown person'};
+ const npc=populationFor(p.zone).npcs.find(n=>n.id===id);
+ if(!npc)return {error:'No such person here'};
+ if(!closeEnough(p,npcPosition(npc,now),TALK_REACH+7))return {error:'Move closer to talk'};
+ return {message:npc.name+' · '+npc.role+': '+(npc.resident?'Welcome. How can I help you?':npc.greeting),resident:npc.resident,name:npc.name,role:npc.role};
+}

@@ -211,6 +211,70 @@ function paintInterior(c,z){
  }
  for(const x of [91,545])for(const y of [133,348]){rect(c,'#5e4a36',x-4,y-3,9,5);rect(c,'#eac378',x-2,y-7,5,6);rect(c,'#ffdf91',x,y-9,1,3)}
 }
+// A collision-matched river follows a tiled, natural meander. Different biomes use
+// different bank material and water colors; wooden bridges occupy only the accessible crossing.
+function paintRiver(c,z,r){
+ if(!z.water?.length)return;
+ const swamp=z.biome==='swamp',snow=z.biome==='snow',desert=z.biome==='desert';
+ const colors=swamp?['#35464a','#3e6966','#487e76','#85a592','#9d9a70']:snow?['#517986','#629da6','#71b4c3','#c4e4dd','#d7e7e4']:desert?['#355e64','#458b91','#65b9b6','#bfd9b4','#d6bd88']:['#244953','#397b7b','#499697','#8fc5b0','#978e66'];
+ const wet=(x,y)=>within(z.water,x,y),onBridge=(x,y)=>within(z.bridges,x,y);
+ for(const [tx,ty,w,h] of z.water)for(let cx=tx;cx<tx+w;cx++)for(let cy=ty;cy<ty+h;cy++){
+  const x=cx*TILE,y=cy*TILE;
+  rect(c,colors[1],x,y,16,16);
+  rect(c,colors[2],x+1,y+1,14,14);
+  // Darkened shallow edge and a 1px foam line instead of tiled grid lines.
+  if(!wet(cx-1,cy)){rect(c,colors[0],x,y,3,16);rect(c,colors[3],x+3,y+1,1,14)}
+  if(!wet(cx+1,cy)){rect(c,colors[0],x+13,y,3,16);rect(c,colors[3],x+12,y+1,1,14)}
+  if(!wet(cx,cy-1)){rect(c,colors[0],x,y,16,3);rect(c,colors[3],x+1,y+3,14,1)}
+  if(!wet(cx,cy+1)){rect(c,colors[0],x,y+13,16,3);rect(c,colors[3],x+1,y+12,14,1)}
+  for(let j=0;j<3;j++)rect(c,colors[j===1?3:1],x+3+Math.floor(r()*8),y+4+Math.floor(r()*8),2+Math.floor(r()*4),1);
+  // Pale stones and reeds on adjoining banks. Decorative low flora only, never on bridges.
+  if(!onBridge(cx,cy))for(const [dx,dy] of [[-1,0],[1,0],[0,-1],[0,1]]){
+   const bx=cx+dx,by=cy+dy;if(bx<=0||bx>=COLS-1||by<=0||by>=ROWS-1||wet(bx,by)||within(z.paths,bx,by)||onBridge(bx,by))continue;
+   const xx=bx*TILE+7,yy=by*TILE+7;
+   if(r()<.6){rect(c,'#445f50',xx-3,yy,7,3);rect(c,colors[4],xx-2,yy-1,5,2);rect(c,shade(colors[4],1.2),xx-1,yy-1,2,1)}
+   if(r()<.48&&!snow){rect(c,'#416746',xx-1,yy-4,1,7);rect(c,'#68935d',xx+2,yy-6,1,8);rect(c,'#a8a66c',xx+2,yy-7,1,2);rect(c,'#729d5d',xx-3,yy-3,1,6)}
+  }
+ }
+ for(const [tx,ty,w,h] of z.bridges){
+  const x=tx*TILE,y=ty*TILE,ww=w*TILE,hh=h*TILE,vertical=['north','south'].includes(z.ends?.[1]?.direction);
+  rect(c,'#263d34aa',x-2,y+2,ww+4,hh);
+  rect(c,'#564535',x,y,ww,hh);rect(c,'#9a744d',x+2,y+2,ww-4,hh-4);
+  if(vertical){
+   for(let a=3;a<hh-2;a+=5){rect(c,'#604d39',x+2,y+a,ww-4,1);rect(c,'#c09b65',x+3,y+a+1,ww-6,1)}
+   for(const xx of [x,x+ww-4]){rect(c,'#554235',xx,y,4,hh);rect(c,'#bd996b',xx+1,y+1,1,hh-2);for(let a=2;a<hh;a+=16){rect(c,'#49392d',xx-1,y+a,6,5);rect(c,'#d1af76',xx,y+a,4,2)}}
+  }else{
+   for(let a=3;a<ww-2;a+=5){rect(c,'#604d39',x+a,y+2,1,hh-4);rect(c,'#c09b65',x+a+1,y+3,1,hh-6)}
+   for(const yy of [y,y+hh-4]){rect(c,'#554235',x,yy,ww,4);rect(c,'#bd996b',x+1,yy+1,ww-2,1);for(let a=2;a<ww;a+=16){rect(c,'#49392d',x+a,yy-1,5,6);rect(c,'#d1af76',x+a,yy,2,4)}}
+  }
+ }
+}
+// Distinct, low-scale scenery creates places worth noticing on the route instead of repetitive
+// empty corridors. Standing objects match the small collision footprint in shared/map.js.
+function paintLandmark(c,l,r){
+ const x=l.x*TILE+8,y=l.y*TILE+10,p=(col,a,b,w,h)=>rect(c,col,x+a,y+b,w,h);
+ if(l.kind==='camp'){
+  p('#3d5040',-16,-3,32,9);p('#927650',-15,-3,30,6);
+  for(let i=0;i<9;i++){const a=i*Math.PI*2/9;p(i%2?'#6c6753':'#beb294',Math.round(Math.cos(a)*6)-2,Math.round(Math.sin(a)*4)-2,4,3)}
+  p('#583827',-3,-2,6,2);p('#b76937',-2,-4,4,5);p('#e29d48',-1,-5,3,4);p('#f3d88a',0,-4,1,2);
+  p('#775139',-13,0,7,3);p('#b48b58',-13,-1,7,1);p('#785843',8,-3,7,4);p('#a99f73',9,-3,5,2);
+ }else if(l.kind==='ruins'){
+  p('#37483e',-9,0,19,4);p('#726d59',-8,-9,4,11);p('#a6a184',-7,-8,2,9);p('#79715b',4,-9,4,11);p('#b1aa8c',5,-8,2,9);
+  p('#6a6551',-7,-13,14,4);p('#aba388',-7,-13,14,2);p('#bcafa0',-5,-12,3,1);p('#3d7652',-8,-7,4,3);p('#8ca36e',-6,-8,2,1);p('#527450',3,-10,4,3);
+ }else if(l.kind==='stones'){
+  p('#395044',-8,0,17,3);p('#5b665f',-7,-4,14,6);p('#a5ab8a',-6,-5,12,2);p('#7e8875',-4,-10,8,5);p('#bdc1a2',-3,-10,6,1);p('#9ca692',-2,-14,4,5);
+ }else if(l.kind==='crystal'){
+  p('#4c7472',-9,1,18,3);poly(c,'#66989e',[[x-7,y],[x-5,y-9],[x-2,y-15],[x+1,y-8],[x-1,y]]);poly(c,'#a3d6ce',[[x-5,y-1],[x-2,y-15],[x-2,y-1]]);
+  poly(c,'#76a9af',[[x+1,y],[x+3,y-16],[x+7,y-11],[x+6,y]]);p('#ebf4d8',3,-13,1,4);p('#c4e6ce',-3,-8,2,2);
+ }else if(l.kind==='fern'||l.kind==='reeds'){
+  for(let i=0;i<7;i++){const a=-Math.PI+(i+1)*Math.PI/8,xx=Math.cos(a)*10,yy=Math.sin(a)*10;poly(c,i%2?'#326e43':'#56954c',[[x,y],[x+xx,y+yy],[x+xx+3,y+yy+3]]);p('#8ab76a',Math.round(xx*.7),Math.round(yy*.7),2,1)}
+  p('#2b5e43',-2,0,5,3);
+ }else if(l.kind==='oasis'){
+  for(let i=0;i<4;i++){const a=(i-1.5)*7;p('#4f7850',a,-6-i%2*4,3,8);p('#8eac6d',a+1,-6-i%2*4,1,7);p('#d6bb7d',a-1,2,5,1)}
+ }else{
+  for(let i=0;i<12;i++){const a=Math.floor(r()*24)-12,b=Math.floor(r()*14)-9;p('#477849',a,b,1,3);p(['#e2c37b','#d68a8d','#d5dca4','#a6a2d7'][i%4],a-1,b-1,3,2);p('#f6edc2',a,b-1,1,1)}
+ }
+}
 export function paintZone(c,zone='emberhaven',includeTrees=true){
  if(zone==='emberhaven'){paintMap(c,includeTrees);return}
  const z=zoneInfo(zone);if(!z)return;if(z.biome==='interior'){paintInterior(c,z);return}
@@ -230,7 +294,18 @@ export function paintZone(c,zone='emberhaven',includeTrees=true){
   for(let x=298;x<344;x+=5)for(let y=196;y<232;y+=5)rect(c,(x+y)%10?P[3]:P[5],x,y,3,3);
   const water=z.biome==='snow'?'#c2e3e5':'#77af9d';rect(c,'#645b49',305,200,30,24);rect(c,water,307,202,26,20);rect(c,'#e3d1a2',315,208,10,8)
  }
- if(z.biome==='swamp'){for(const [x,y,w,h] of [[36,47,60,34],[520,316,70,42],[108,389,75,28]]){rect(c,'#263b42',x,y,w,h);rect(c,'#426c69',x+3,y+3,w-6,h-6);for(let k=0;k<12;k++)rect(c,'#65948a',x+4+(k*17)%Math.max(8,w-10),y+4+k*5%Math.max(5,h-8),5,1)}}
+ if(z.biome==='swamp'&&!z.trail){for(const [x,y,w,h] of [[36,47,60,34],[520,316,70,42],[108,389,75,28]]){rect(c,'#263b42',x,y,w,h);rect(c,'#426c69',x+3,y+3,w-6,h-6);for(let k=0;k<12;k++)rect(c,'#65948a',x+4+(k*17)%Math.max(8,w-10),y+4+k*5%Math.max(5,h-8),5,1)}}
+ if(z.trail){
+  // Path shoulders are naturally irregular and softened with grass, tiny rocks and mushrooms.
+  for(let i=0;i<330;i++){const tx=1+Math.floor(r()*(COLS-2)),ty=1+Math.floor(r()*(ROWS-2));if(within(z.paths,tx,ty)||within(z.water||[],tx,ty)||within(z.bridges||[],tx,ty))continue;
+   const x=tx*TILE+Math.floor(r()*14),y=ty*TILE+Math.floor(r()*13),color=shade(P[3],.85+Math.floor(r()*4)*.08);
+   if(i%7===0){rect(c,shade(P[2],.7),x-2,y,6,3);rect(c,P[4],x-1,y-1,5,2);rect(c,shade(P[4],1.14),x,y-1,2,1)}
+   else if(i%6===0&&z.biome!=='desert'){rect(c,'#756344',x,y,1,3);rect(c,z.biome==='snow'?'#e5dec0':'#c68b63',x-2,y-2,5,2);rect(c,'#f6e3ae',x,y-2,1,1)}
+   else{rect(c,color,x,y,3,1);rect(c,P[4],x+1,y-2,1,3)}
+  }
+  paintRiver(c,z,r);
+  for(const landmark of z.landmarks||[])paintLandmark(c,landmark,r);
+ }
  if(z.biome==='desert'){for(let i=0;i<65;i++){const x=Math.floor(r()*W),y=Math.floor(r()*H);rect(c,'#e5ca92',x,y,5+r()*8,1)}}
  if(z.biome==='snow'){for(let i=0;i<120;i++){const x=Math.floor(r()*W),y=Math.floor(r()*H);rect(c,'#f2f4e8',x,y,3+r()*4,2)}}
  for(const [tx,ty] of z.props){const x=tx*TILE,y=ty*TILE;rect(c,'#5e4836',x+2,y+1,12,14);rect(c,'#b08a50',x+3,y+2,9,10);rect(c,'#443e36',x+2,y+4,12,2);rect(c,'#443e36',x+2,y+11,12,2)}

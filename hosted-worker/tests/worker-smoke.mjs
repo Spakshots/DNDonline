@@ -33,12 +33,12 @@ async function event(cookie,event,data,rid='request-'+(++serial).toString().padS
 async function poll(cookie,since=0){const r=await req('/api/poll?since='+since,{cookie});assert.equal(r.status,200);return r.json()}
 function ck(r){assert.equal(r.status,303);const header=r.headers.get('set-cookie');assert.match(header,/HttpOnly; Secure; SameSite=Lax/);return header.split(';')[0]}
 try{
- const home=await req('/');assert.equal(home.status,200);assert.match(await home.text(),/Realm password/);
+ const home=await req('/');assert.equal(home.status,303);assert.equal(home.headers.get('location'),'/account');const account=await req('/account');const loginHTML=await account.text();assert.match(loginHTML,/Welcome back/);assert(!loginHTML.includes('Realm password'));assert.match(loginHTML,/favicon.svg/);assert.equal((await req('/favicon.svg')).headers.get('content-type').split(';')[0],'image/svg+xml');
  assert.equal((await req('/src/main.js')).status,401);
  assert.equal((await req('/api/poll')).status,401);
- assert.equal((await login('203.0.113.1','https://evil.example')).status,403);
- assert.equal((await login('203.0.113.1',origin,'no')).status,401);
- const gateA=ck(await login('203.0.113.1','https://sankrillion.com')),gateB=ck(await login('203.0.113.2'));
+ env.DND_CANONICAL_HOST='dnd.sankrillion.com';assert.equal((await req('/account?mode=register')).headers.get('location'),'https://dnd.sankrillion.com/account?mode=register');assert.equal((await req('/api/poll')).status,401);delete env.DND_CANONICAL_HOST;
+ assert.equal((await login('203.0.113.1','https://sankrillion.com')).headers.get('location'),'/account');
+ const gateA=null,gateB=null;
  assert.equal((await req('/api/poll',{cookie:gateA})).status,401);
  assert.equal((await form('/account/register',gateA,{username:'AsterAcct',password:'short'},'203.0.113.1')).status,400);
  assert.equal((await form('/account/register',gateA,{username:'AsterAcct',password:'Fixture-Pass-1234'},'203.0.113.1','https://evil.example')).status,403);
@@ -70,7 +70,7 @@ try{
  const closed=await poll(b);assert.equal(closed.board.objects.length,0);assert.equal(closed.board.notes,undefined);assert.equal(closed.map,null);
  assert.equal((await req(url,{cookie:b})).status,404);
  assert.equal((await req(url,{cookie:a})).headers.get('content-type'),'image/png');
- const gateC=ck(await login('203.0.113.3')),c=await register('CyrusAcct','203.0.113.3',gateC);
+ const gateC=null,c=await register('CyrusAcct','203.0.113.3',gateC);
  assert.equal((await form('/campaign/host',c,{name:'Other campaign'},'203.0.113.3')).status,303);
  const C=await event(c,'join',{name:'Cyrus',race:2});assert.notEqual(C.ack.id,aid);
  assert.equal((await poll(c)).players.length,0);assert.equal((await poll(c)).board.objects.length,0);
@@ -165,7 +165,7 @@ try{
  // Logout and relogin after 2 days (past gate TTL) keeps account character, campaign, role and inventory.
  const signout=await form('/logout',b,{},'203.0.113.2');assert.equal(signout.status,303);assert.match(signout.headers.get('set-cookie'),/Max-Age=0/);
  assert.equal((await req('/api/poll',{cookie:b})).status,401);
- now+=2*24*60*60*1000;const newGate=ck(await login('203.0.113.2'));
+ now+=2*24*60*60*1000;const newGate=null;
  const wrong=await form('/account/login',newGate,{username:'belaacct',password:'wrong-password'},'203.0.113.2');assert.equal(wrong.status,401);
  const newLogin=await form('/account/login',newGate,{username:'belaacct',password:'Fixture-Pass-1234'},'203.0.113.2');assert.equal(newLogin.headers.get('location'),'/play');const b2=ck(newLogin);
  const rejoined=await event(b2,'join',{name:'Changed'},'persistent-rejoin-0001');assert.equal(rejoined.ack.id,bid);assert.equal(rejoined.ack.players.find(p=>p.id===bid).name,'Bela');assert.equal(rejoined.ack.players.find(p=>p.id===bid).inventory.ration,4);
@@ -173,12 +173,17 @@ try{
  assert.equal(db.prepare('SELECT version FROM dnd_state WHERE id=1').get().version,7);assert.equal(db.prepare('SELECT payload FROM dnd_state WHERE id=1').get().payload,JSON.stringify({legacy:'untouched'}));
  // Host goes offline and returns later; the exact same invitation keeps working.
  const hostOut=await form('/logout',a,{},'203.0.113.1');assert.equal(hostOut.status,303);
- const gateD=ck(await login('203.0.113.4')),d=await register('LateJoiner','203.0.113.4',gateD);
+ const gateD=null,d=await register('LateJoiner','203.0.113.4',gateD);
  assert.equal((await form('/campaign/join',d,{code},'203.0.113.4')).headers.get('location'),'/play');
  const late=await event(d,'join',{name:'Late Scout',race:7,className:'Ranger'});assert(late.ack.id);assert.equal(late.snapshot.board.campaign.role,'player');assert.equal(late.snapshot.board.campaign.code,undefined);
- const hostGate=ck(await login('203.0.113.1')),hostAgain=ck(await form('/account/login',hostGate,{username:'asteracct',password:'Fixture-Pass-1234'},'203.0.113.1'));
+ const hostGate=null,hostAgain=ck(await form('/account/login',hostGate,{username:'asteracct',password:'Fixture-Pass-1234'},'203.0.113.1'));
  assert.equal((await poll(hostAgain)).board.campaign.code,code);assert.equal((await poll(hostAgain)).profile.zone,'trail:0');assert((await poll(hostAgain)).board.objects.some(o=>o.id==='marker_a'));
  const inviteAgain=await (await req('/campaign',{cookie:hostAgain})).text();assert(inviteAgain.includes(code));assert(inviteAgain.includes('Copy join code'));
+ // A personal sign-in on the new hostname creates a fresh cookie but retains membership.
+ const brand='https://dnd.sankrillion.com';
+ const brandSignIn=await worker.fetch(new Request(brand+'/account/login',{method:'POST',headers:{origin:brand,'cf-connecting-ip':'203.0.113.5','content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({username:'belaacct',password:'Fixture-Pass-1234'}).toString()}),env);
+ assert.equal(brandSignIn.headers.get('location'),'/play');const bBrand=ck(brandSignIn);
+ const brandState=await (await worker.fetch(new Request(brand+'/api/poll',{headers:{cookie:bBrand}}),env)).json();assert.equal(brandState.profile.id,bid);assert.equal(brandState.profile.inventory.ration,4);assert.equal(brandState.board.campaign.role,'player');
  now+=31*24*60*60*1000;assert.equal((await req('/api/poll',{cookie:hostAgain})).status,401);
 
  console.log('PASS: invite → personal accounts → host/join, salted peppered password hashes, campaign roles and isolated maps/events/membership, private profiles, CAS concurrent markers/chat, board walk/interior/shop, server collision/travel, logout/relogin persistence beyond gate expiry, account session expiry, legacy database untouched');

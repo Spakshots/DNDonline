@@ -11,7 +11,7 @@ const origin='https://realm.example',sleep=ms=>new Promise(r=>setTimeout(r,ms)),
 const sockets=[];
 async function form(ip,path,body,cookie){return worker.fetch(new Request(origin+path,{method:'POST',headers:{origin,'cf-connecting-ip':ip,'content-type':'application/x-www-form-urlencoded',...(cookie?{cookie}:{})},body:new URLSearchParams(body).toString()}),env)}
 const ck=r=>{assert.equal(r.status,303);return r.headers.get('set-cookie').split(';')[0]};
-async function createAccount(ip,username){const gate=ck(await form(ip,'/enter',{password:env.DND_INVITE_PASSWORD}));return ck(await form(ip,'/account/register',{username,password:'adapter-test-password'},gate))}
+async function createAccount(ip,username){return ck(await form(ip,'/account/register',{username,password:'adapter-test-password'}))}
 async function client(ip,ck){const requests=[];
  const scope={window:{},document:{hidden:false},console,performance,crypto,fetch:async(path,opts={})=>{if(opts.body){const v=JSON.parse(opts.body);requests.push(v.event)}const r=new Request(origin+path,{method:opts.method||'GET',headers:{origin,cookie:ck,'cf-connecting-ip':ip,...opts.headers},...(opts.body?{body:opts.body}:{} )});return worker.fetch(r,env)},setTimeout,clearTimeout,setInterval,clearInterval,AbortController};
  vm.runInNewContext(src,scope);const s=scope.window.io();sockets.push(s);await new Promise((res,rej)=>{const t=setTimeout(()=>rej(Error('Connect timeout')),3000);s.on('connect',()=>{clearTimeout(t);res()})});return {s,requests}

@@ -1,5 +1,6 @@
 // Shared virtual tabletop. All privileged actions require authenticated server-side role.
 import {createHash,randomBytes,randomInt,timingSafeEqual} from 'node:crypto';
+import {visibleAbilities} from '../shared/custom-abilities.js';
 import {syncTokenGear,tokenRoster,preserveTokenFields,assignToken,setTokenStats,moveToken,setTokenAttack,resolveAttack,tokenAction} from '../shared/tabletop-tokens.js';
 import {normalizeTurns,reconcileInitiative,changeTurn,visibleInitiative} from '../shared/initiative.js';
 import {encounterView,encounterTransition} from '../shared/encounter.js';
@@ -25,7 +26,7 @@ export function attachTabletop(io,{getPlayer=()=>null,getPlayers=()=>[]}={}){
  function spawn(){for(let i=0;i<30;i++){const x=.1+(i%6)*.14,y=.86-Math.floor(i/6)*.15;if(!occupied(x,y))return{x,y}}return{x:.5,y:.9}}
  const initiative=()=>({turns,objects:[...objects.values()],activeTurn,round});
  function syncInitiative(b=initiative()){reconcileInitiative(b);({turns,activeTurn,round}=b)}
- function snapshot(dm,id){const visible=[...objects.values()].filter(o=>dm||!o.hidden&&!getPlayer(o.ownerId)?.ghost);return {active,grid,revision,dm,encounter:encounterView({encounter,encounterDraft},dm,id),objects:visible,...visibleInitiative({...initiative(),objects:visible},dm),...(dm?{notes,roster:tokenRoster(getPlayers()),partyRoster:getPlayers().map(p=>({id:p.id,name:p.name,className:p.className,classes:p.classes,level:p.level,hp:p.hp,maxHp:p.maxHp,active:true}))}:{})}}
+ function snapshot(dm,id){const visible=[...objects.values()].filter(o=>dm||!o.hidden&&!getPlayer(o.ownerId)?.ghost);return {active,grid,revision,dm,characterActions:visibleAbilities(getPlayers(),dm,id),encounter:encounterView({encounter,encounterDraft},dm,id),objects:visible,...visibleInitiative({...initiative(),objects:visible},dm),...(dm?{notes,roster:tokenRoster(getPlayers()),partyRoster:getPlayers().map(p=>({id:p.id,name:p.name,className:p.className,classes:p.classes,level:p.level,hp:p.hp,maxHp:p.maxHp,active:true,diceLocked:!!p.diceLocked}))}:{})}}
  function sync(){revision++;for(const s of io.sockets.sockets.values())s.emit('board-state',snapshot(!!s.data.dm,s.id))}
  function mapSync(){io.emit('board-map',image)}
  function requireDM(s,ack){if(!s.data.dm){ack?.({error:'Dungeon Master permission required'});return false}return true}
@@ -103,7 +104,7 @@ export function attachTabletop(io,{getPlayer=()=>null,getPlayers=()=>[]}={}){
    const p=getPlayer(s.id);if(!p)return ack({error:'Join the realm first'});
    if(encounter&&(encounter.phase!=='active'||!encounter.tokenIds.includes(d?.attackerId)||!encounter.tokenIds.includes(d?.targetId)))return ack({error:'Choose a participant in the active encounter.'});
    const a=objects.get(d?.attackerId),t=objects.get(d?.targetId);if(getPlayer(a?.ownerId)?.ghost||getPlayer(t?.ownerId)?.ghost)return ack({error:'Choose a visible combat token.'});
-   const result=resolveAttack({active,grid,round,activeTurn,turns},a,t,p.id,!!s.data.dm,a?.ownerId?getPlayer(a.ownerId):null,n=>randomInt(1,n+1));
+   const result=resolveAttack({active,grid,round,activeTurn,turns},a,t,p.id,!!s.data.dm,a?.ownerId?getPlayer(a.ownerId):null,n=>randomInt(1,n+1),d?.abilityId||null);
    if(result.error)return ack(result);sync();
    if(a.hidden||t.hidden){for(const socket of io.sockets.sockets.values())if(socket.data.dm)socket.emit('board-attack-result',result)}else io.emit('board-attack-result',result);
    ack({ok:true});

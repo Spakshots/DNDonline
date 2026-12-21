@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {newCharacter} from '../shared/rules.js';
+import {changeAbility,abilityProfile,listAbilities,visibleAbilities,rollAbility} from '../shared/custom-abilities.js';
+import {resolveAttack} from '../shared/tabletop-tokens.js';
+const p={...newCharacter('Ranger'),id:'p'},q={...newCharacter('Fighter'),id:'q'};
+assert.equal(listAbilities(p)[0].name,"Hunter's shot");assert.equal(listAbilities(q)[0].name,'Power strike');
+const a={name:'Storm shot',description:'Lightning arrow',type:'attack',ability:'DEX',sides:8,count:3,flat:2,range:60,damageType:'Lightning',trained:true,addModifier:true};
+assert(changeAbility(p,'save',{...a,count:99},null,()=> 'invalid').error);assert(changeAbility(p,'save',a,null,()=> 'storm').ability);
+assert.equal(abilityProfile(p,'storm').count,3);assert.equal(rollAbility(p,'storm',()=>4).total,16);
+assert(!visibleAbilities([p,q],false,'q').p);
+const token={type:'token',id:'a',ownerId:'p',x:.1,y:.1,hp:10,maxHp:10},target={type:'token',id:'b',x:.2,y:.1,hp:50,maxHp:50,ac:10},board={active:true,round:1,activeTurn:'a',grid:24,turns:[]};
+assert(resolveAttack(board,token,target,'q',false,p,()=>20,'storm').error);assert(resolveAttack(board,token,target,'p',false,p,()=>20,'unknown').error);
+const dice=[20,1,2,3,4,5,6];const hit=resolveAttack(board,token,target,'p',false,p,()=>dice.shift(),'storm');assert.equal(hit.damageDice.length,6);assert.equal(hit.damage,25);assert.equal(target.hp,25);assert.equal(hit.damageType,'Lightning');assert(resolveAttack(board,token,target,'p',false,p,()=>20,'storm').error);
+const heal={...a,name:'Mend',type:'heal',damageType:'Healing',count:2,sides:6,range:0,addModifier:false,flat:1};assert(changeAbility(p,'save',heal,null,()=> 'mend').ability);
+board.round=2;token.hp=3;const healed=resolveAttack(board,token,token,'p',false,p,()=>3,'mend');assert.equal(healed.healing,7);assert.equal(token.hp,10);assert(resolveAttack(board,token,token,'p',false,p,()=>3,'mend').error);
+assert(changeAbility(p,'remove',null,'storm',()=>null).message);assert.equal(abilityProfile(p,'storm'),null);
+console.log('PASS: default and DM-created ability definitions, bounded dice, exact multi-die criticals, range/turn/owner checks, healing, privacy and removal.');

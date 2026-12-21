@@ -1,3 +1,4 @@
+import {abilityProfile} from './custom-abilities.js';
 import {equipmentFor,armorClass,equipmentSpeed,gearInfo,weaponTrained} from './equipment.js';
 // Board token controls, separate from exploration avatars. Server passes authoritative roster/board.
 export const tokenRoster=players=>players.map(p=>({id:p.id,name:p.name,race:p.race,level:p.level,className:p.className}));
@@ -77,28 +78,34 @@ function dodging(b,t){
  const order=b.turns||[],i=order.findIndex(q=>q.id===b.activeTurn),j=order.findIndex(q=>q.id===t.id);
  return i>=0&&j>i;
 }
-export function resolveAttack(b,a,t,actor,dm,owner,roll){
+export function resolveAttack(b,a,t,actor,dm,owner,roll,abilityId=null){
  if(!b.active||!b.round||!a||a.type!=='token'||a.id!==b.activeTurn)return {error:'Wait for the attacking token’s turn.'};
  if(!dm&&(a.hidden||a.ownerId!==actor))return {error:'You can only attack with your own visible token.'};
- if(!t||t.type!=='token'||t.id===a.id||(!dm&&t.hidden))return {error:'Choose a valid target.'};
+ const custom=abilityId?abilityProfile(owner,abilityId):null;if(abilityId&&!custom)return {error:'This character does not have that ability.'};
+ if(!t||t.type!=='token'||t.id===a.id&&custom?.type!=='heal'||(!dm&&t.hidden))return {error:'Choose a valid target.'};
  if(a.hp===0||unable.includes(a.condition))return {error:'This token cannot act.'};
- if(t.hp===0)return {error:'That target is already at zero HP.'};
+ if(t.hp===0&&custom?.type!=='heal')return {error:'That target is already at zero HP.'};
  if((a.attackRound||0)>=b.round)return {error:'This token already used its action.'};
- const profile=attackProfile(a,owner),n=b.grid||24;
+ const profile=custom||attackProfile(a,owner),n=b.grid||24;
  const distance=Math.max(Math.abs(Math.round(a.x*n)-Math.round(t.x*n)),Math.abs(Math.round(a.y*n)-Math.round(t.y*n)))*5;
  if(distance>profile.range)return {error:'Target is out of range ('+distance+' ft).'};
+ if(custom?.type==='heal'){
+  const dice=Array.from({length:custom.count},()=>roll(custom.die)),healing=Math.max(0,dice.reduce((sum,x)=>sum+x,custom.damage)),previous=t.hp??10;
+  t.hp=Math.min(t.maxHp??10,previous+healing);a.attackRound=b.round;a.lastAction='heal';
+  return {attackerId:a.id,targetId:t.id,attack:a.label||'Token',target:t.label||'Token',weapon:custom.name,healing:t.hp-previous,damageDice:dice,remaining:t.hp,kind:'heal',damageType:'Healing'}
+ }
  const advantage=(['Blinded','Paralyzed','Petrified','Stunned','Unconscious','Restrained'].includes(t.condition)||a.condition==='Invisible'||(t.condition==='Prone'&&distance<=5));
  const disadvantage=(['Blinded','Poisoned','Prone','Restrained','Frightened'].includes(a.condition)||t.condition==='Invisible'||(t.condition==='Prone'&&distance>5)||dodging(b,t));
  const mode=advantage===disadvantage?'normal':advantage?'advantage':'disadvantage';
  const rolls=mode==='normal'?[roll(20)]:[roll(20),roll(20)],natural=mode==='advantage'?Math.max(...rolls):mode==='disadvantage'?Math.min(...rolls):rolls[0];
  const ac=t.ac??10,total=natural+profile.bonus,hit=natural!==1&&(natural===20||total>=ac);
  const critical=hit&&(natural===20||(['Paralyzed','Unconscious'].includes(t.condition)&&distance<=5));
- const damageDice=hit&&profile.die>0?Array.from({length:critical?2:1},()=>roll(profile.die)):[];
+ const damageDice=hit&&profile.die>0?Array.from({length:(profile.count||1)*(critical?2:1)},()=>roll(profile.die)):[];
  const damage=hit?Math.max(0,damageDice.reduce((s,x)=>s+x,profile.damage)):0;
  const previous=t.hp??10;
  a.attackRound=b.round;a.lastAction='attack';
  if(hit){t.maxHp=t.maxHp??10;t.ac=ac;t.hp=Math.max(0,previous-damage)}
- return {attackerId:a.id,targetId:t.id,attack:a.label||'Token',target:t.label||'Token',weapon:profile.name,rolls,natural,mode,bonus:profile.bonus,total,ac,hit,critical,damage,damageDice,remaining:t.hp??previous};
+ return {attackerId:a.id,targetId:t.id,attack:a.label||'Token',target:t.label||'Token',weapon:profile.name,rolls,natural,mode,bonus:profile.bonus,total,ac,hit,critical,damage,damageDice,remaining:t.hp??previous,damageType:custom?.damageType||null};
 }
 
 export function syncTokenGear(o,p){if(o?.type==='token'&&o.ownerId===p.id){o.equipment=equipmentFor(p);if(o.autoGear===true){o.ac=armorClass(p);o.speed=equipmentSpeed(p)}}}

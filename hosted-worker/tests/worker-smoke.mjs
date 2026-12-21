@@ -245,6 +245,32 @@ assert(late.ack.id);assert.equal(late.snapshot.board.campaign.role,'player');ass
  assert((await event(d,'roll-check',{kind:'save',ability:'DEX'})).ack.roll);
  const check=(await event(d,'roll-check',{kind:'skill',skill:'Perception'})).ack.roll;assert.equal(check.modifier,5);
  assert((await event(d,'roll-check',{kind:'skill',skill:'fake'})).ack.error);
+
+ // DM-defined abilities are persisted, only their owner and host see definitions.
+ const ability={name:'Thunderstep',description:'A thunderous strike',type:'attack',ability:'WIS',count:2,sides:8,flat:1,range:60,damageType:'Thunder',trained:true,addModifier:true};
+ assert((await event(d,'dm-ability',{id:late.ack.id,action:'save',ability})).ack.error);
+ assert((await event(c,'dm-ability',{id:late.ack.id,action:'save',ability})).ack.error);
+ assert((await event(hostAgain,'dm-ability',{id:late.ack.id,action:'save',ability:{...ability,count:50}})).ack.error);
+ const granted=(await event(hostAgain,'dm-ability',{id:late.ack.id,action:'save',ability})).ack.ability;assert(granted.id);
+ assert((await poll(d)).profile.customAbilities.some(x=>x.id===granted.id));
+ assert(!(await poll(b2)).board.characterActions[late.ack.id]);
+ assert((await poll(hostAgain)).board.characterActions[late.ack.id].some(x=>x.id===granted.id));
+ assert((await event(b2,'ability-dice',{abilityId:granted.id})).ack.error);
+ assert((await event(d,'ability-dice',{abilityId:granted.id})).ack.ok);
+ const dice=(await poll(hostAgain)).events.filter(e=>e.event==='ability-dice-result').at(-1).data;assert.equal(dice.dice.length,2);assert(dice.total>=8&&dice.total<=22);
+ assert(!(await poll(c)).events.some(x=>x.event==='ability-dice-result'));
+ assert((await event(b2,'dm-character',{id:late.ack.id,action:'dice-lock',enabled:true})).ack.error);
+ assert((await event(hostAgain,'dm-character',{id:late.ack.id,action:'dice-lock',enabled:true})).ack.message);
+ assert((await poll(d)).profile.diceLocked);assert((await event(d,'world-dice',{sides:20})).ack.error);assert((await event(d,'ability-dice',{abilityId:granted.id})).ack.error);assert((await event(d,'roll-check',{ability:'WIS'})).ack.error);
+ assert((await event(d,'dm-roll-for',{id:late.ack.id,sides:20})).ack.error);
+ assert((await event(c,'dm-roll-for',{id:late.ack.id,sides:20})).ack.error);
+ assert((await event(hostAgain,'dm-roll-for',{id:late.ack.id,sides:12})).ack.ok);
+ const delegateRoll=(await poll(d)).events.filter(e=>e.event==='world-dice-result').at(-1).data;assert.equal(delegateRoll.name,'DM for Late Scout');assert.equal(delegateRoll.sides,12);
+ now+=1100;assert((await event(hostAgain,'dm-roll-for',{id:late.ack.id,abilityId:granted.id})).ack.ok);
+ assert.equal((await poll(d)).events.filter(e=>e.event==='ability-dice-result').at(-1).data.character,'DM for Late Scout');
+ assert((await event(hostAgain,'dm-character',{id:late.ack.id,action:'dice-lock',enabled:false})).ack.message);assert.equal((await poll(d)).profile.diceLocked,false);
+ assert((await event(hostAgain,'dm-ability',{id:late.ack.id,action:'remove',abilityId:granted.id})).ack.message);
+ assert(!(await poll(d)).profile.customAbilities.some(x=>x.id===granted.id));
  assert.equal((await poll(hostAgain)).board.campaign.code,code);assert.equal((await poll(hostAgain)).profile.zone,'trail:0');assert((await poll(hostAgain)).board.objects.some(o=>o.id==='marker_a'));
  const inviteAgain=await (await req('/campaign',{cookie:hostAgain})).text();assert(inviteAgain.includes(code));assert(inviteAgain.includes('Copy join code'));
  // A personal sign-in on the new hostname creates a fresh cookie but retains membership.

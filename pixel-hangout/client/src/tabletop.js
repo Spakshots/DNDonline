@@ -33,17 +33,21 @@ export function setupTabletop(socket,getSelf){
  function show(){if(open)return;open=true;$('board-shell').hidden=false;$('board-tools').hidden=!dm;$('board-explore').hidden=!state.active||!getSelf();$('board-title').textContent=dm?'Dungeon Master table':'The campaign table';$('board-explore').textContent='Explore map';document.body.dataset.board='true';socket.timeout(4000).emit('board-open',{},(e,r)=>{if(!e&&r)receive(r)});resize();frame=requestAnimationFrame(render)}
  function hide(){open=false;exploring=false;effects=[];keys.clear();socket.emit('board-leave');$('board-shell').hidden=true;document.body.dataset.board='false';cancelAnimationFrame(frame)}
  $('board-explore').onclick=()=>{if(exploring){exploring=false;socket.emit('board-leave');$('board-explore').textContent='Explore map';tell('Map view');combatControls();return}request('board-enter',{},r=>{if(r){exploring=true;tool='select';$('board-explore').textContent='Exit exploration';tell('WASD or arrow keys move. Click near a door or resident to interact.');canvas.focus();combatControls()}})};
- let attackPending=false,attackKey='',effects=[];const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
+ let attackPending=false,attackKey='',abilityKey='',effects=[];const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
  function combatControls(){
   const a=state.objects.find(o=>o.type==='token'&&o.id===state.activeTurn&&(dm||o.ownerId===getSelf()));
-  const targets=state.objects.filter(o=>(state.encounter?.phase!=='active'||state.encounter.participants.includes(o.id))&&o.type==='token'&&o.id!==a?.id&&(dm||!o.hidden)&&o.hp!==0);
+  const all=state.characterActions?.[a?.ownerId]||[],action=$('combat-ability');const abilityListKey=JSON.stringify([a?.id,all]);
+  if(abilityListKey!==abilityKey){const previous=action.value;action.replaceChildren(new Option('Equipped weapon',''));for(const q of all)action.add(new Option(q.name+' · '+q.count+'d'+q.sides,q.id));if(all.some(q=>q.id===previous))action.value=previous;abilityKey=abilityListKey}
+  const chosen=all.find(q=>q.id===action.value),healing=chosen?.type==='heal';
+  const targets=state.objects.filter(o=>(state.encounter?.phase!=='active'||state.encounter.participants.includes(o.id))&&o.type==='token'&&(healing||o.id!==a?.id)&&(dm||!o.hidden)&&(healing||o.hp!==0));
   const section=$('combat-action'),hidden=!open||exploring||!state.active||!state.round||!a;
   if(section.hidden!==hidden){section.hidden=hidden;if(open)requestAnimationFrame(resize)}
   if(hidden)return;
   const spent=(a.attackRound||0)>=state.round,unavailable=a.hp===0||['Incapacitated','Paralyzed','Petrified','Stunned','Unconscious'].includes(a.condition);
-  $('combat-actor').textContent=(a.label||'Token')+(spent?' · '+(a.lastAction==='dash'?'Dashed':a.lastAction==='dodge'?'Dodging':'Action used'):unavailable?' · Cannot act':' · Action ready');
+  $('combat-actor').textContent=(a.label||'Token')+(spent?' · '+(a.lastAction==='dash'?'Dashed':a.lastAction==='dodge'?'Dodging':a.lastAction==='heal'?'Healed':'Action used'):unavailable?' · Cannot act':' · Action ready');
   const key=JSON.stringify(targets.map(o=>[o.id,o.label,o.ac]));
   if(key!==attackKey){const select=$('combat-target'),previous=select.value;select.replaceChildren(new Option('Choose a target',''));for(const o of targets)select.append(new Option((o.label||'Token')+' · AC '+(o.ac??10),o.id));if(targets.some(o=>o.id===previous))select.value=previous;attackKey=key}
+  action.disabled=spent||unavailable||attackPending;action.title=chosen?chosen.description+' · '+chosen.count+'d'+chosen.sides+' '+chosen.damageType+' · '+chosen.range+' ft':'Attack using equipped weapon';$('combat-attack').textContent=healing?'Roll healing':'Roll attack';
   $('combat-target').disabled=spent||unavailable||attackPending;
   $('combat-attack').disabled=spent||unavailable||attackPending||!$('combat-target').value;
   $('combat-dash').disabled=$('combat-dodge').disabled=spent||unavailable||attackPending;
@@ -52,10 +56,11 @@ export function setupTabletop(socket,getSelf){
  function addEffect(id,kind,amount){if(!open||exploring)return;effects.push({id,kind,amount,at:performance.now()});if(effects.length>24)effects.shift()}
  function logCombat(text,cls){const line=document.createElement('div');line.className='combat-result '+cls;line.textContent=text;$('board-roll-log').prepend(line);while($('board-roll-log').children.length>12)$('board-roll-log').lastChild.remove()}
  socket.on('board-action-result',r=>{logCombat(r.name+' · '+(r.action==='dash'?'Dash: extra movement':'Dodge: incoming attacks have disadvantage'),'action');addEffect(r.id,r.action);sound(r.action==='dash'?'dash':'dodge')});
- $('combat-target').onchange=combatControls;
- $('combat-attack').onclick=()=>{if(attackPending||!$('combat-target').value)return;attackPending=true;combatControls();request('board-attack',{attackerId:state.activeTurn,targetId:$('combat-target').value},()=>{attackPending=false;combatControls()})};
+ $('combat-target').onchange=$('combat-ability').onchange=combatControls;
+ $('combat-attack').onclick=()=>{if(attackPending||!$('combat-target').value)return;attackPending=true;combatControls();request('board-attack',{attackerId:state.activeTurn,targetId:$('combat-target').value,abilityId:$('combat-ability').value||null},()=>{attackPending=false;combatControls()})};
  socket.on('board-attack-result',r=>{
-  logCombat(r.attack+' → '+r.target+' · '+(r.critical?'CRITICAL':r.hit?'Hit':'Miss')+' · d20 ['+r.rolls.join(', ')+'] '+(r.bonus>=0?'+':'')+r.bonus+' = '+r.total+' vs AC '+r.ac+(r.hit?' · '+r.damage+' damage · '+r.remaining+' HP':''),r.critical?'critical':r.hit?'hit':'miss');
+  if(r.kind==='heal'){logCombat(r.attack+' → '+r.target+' · '+r.weapon+' · ['+r.damageDice.join(', ')+'] · +'+r.healing+' HP · '+r.remaining+' HP','action');addEffect(r.targetId,'heal',r.healing);sound('join');return}
+  logCombat(r.attack+' → '+r.target+' · '+r.weapon+' · '+(r.critical?'CRITICAL':r.hit?'Hit':'Miss')+' · d20 ['+r.rolls.join(', ')+'] '+(r.bonus>=0?'+':'')+r.bonus+' = '+r.total+' vs AC '+r.ac+(r.hit?' · '+r.damage+' '+(r.damageType||'damage')+' · '+r.remaining+' HP':''),r.critical?'critical':r.hit?'hit':'miss');
   addEffect(r.targetId,r.critical?'critical':r.hit?'hit':'miss',r.damage);sound(r.critical?'critical':r.hit?'impact':'miss')
  });
  function receive(s){const was=state.active;state=s;if(!state.objects)state.objects=[];$('board-open').hidden=!(dm||s.active);$('board-explore').hidden=!s.active||!getSelf();$('board-share').textContent=s.active?'Close map to players':'Open map to players';$('board-grid').value=s.grid||24;if(dm&&typeof s.notes==='string'&&document.activeElement!==$('map-notes'))$('map-notes').value=s.notes;
@@ -151,8 +156,8 @@ export function setupTabletop(socket,getSelf){
  function drawCombatEffects(t){
   effects=effects.filter(e=>t-e.at<1200);
   for(const e of effects){const o=state.objects.find(x=>x.id===e.id);if(!o)continue;const w=canvas.width,h=canvas.height,x=o.x*w,y=o.y*h-Math.min(w,h)*.055,age=Math.max(0,t-e.at),p=age/1200,kind=e.kind;
-   const color={critical:'#ffe18e',hit:'#ff937c',miss:'#c5d8cb',dash:'#8ddfc6',dodge:'#a6e8ff'}[kind]||'#fff0c8';
-   const label=kind==='critical'?'CRIT −'+e.amount:kind==='hit'?'−'+e.amount:kind==='miss'?'MISS':kind.toUpperCase();
+   const color={critical:'#ffe18e',hit:'#ff937c',miss:'#c5d8cb',dash:'#8ddfc6',dodge:'#a6e8ff',heal:'#b4f3ad'}[kind]||'#fff0c8';
+   const label=kind==='critical'?'CRIT −'+e.amount:kind==='hit'?'−'+e.amount:kind==='miss'?'MISS':kind==='heal'?'+'+e.amount+' HP':kind.toUpperCase();
    ctx.save();ctx.globalAlpha=1-p;ctx.fillStyle=color;ctx.strokeStyle='#10221f';ctx.lineWidth=3;ctx.font='bold '+Math.max(16,w*.019)+'px monospace';ctx.textAlign='center';const yy=y-(reduceMotion?18:18+p*42);ctx.strokeText(label,x,yy);ctx.fillText(label,x,yy);
    if(!reduceMotion&&age<650){const q=age/650,n=kind==='critical'?14:8;ctx.globalAlpha=(1-q)*.9;for(let i=0;i<n;i++){const angle=i*Math.PI*2/n+0.2;const radius=12+q*(kind==='critical'?55:36);ctx.fillRect(x+Math.cos(angle)*radius,y+Math.sin(angle)*radius,kind==='critical'?5:3,kind==='critical'?5:3)}}
    ctx.restore()

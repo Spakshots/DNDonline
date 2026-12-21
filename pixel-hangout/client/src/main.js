@@ -8,6 +8,7 @@ import { drawCharacter,drawEquipment,paintMysticForest,paintZone,FRAME_W,FRAME_H
 import {gearInfo,equipmentFor,armorClass,armorEligible,RARITIES,weaponTrained} from '/shared/equipment.js';
 import {CLASSES,ABILITIES,ITEMS,XP_THRESHOLDS,defaultScores,canMulticlass,levelForXP,SERVICES,modifier,sellPrice} from '/shared/rules.js';
 import { applyLightPeriod } from './light-cycle.js';
+import {abilityProfile,listAbilities} from '/shared/custom-abilities.js';
 import {renderCharacterSheet} from './character-sheet.js';
 import {setupTabletop} from './tabletop.js';
 import {itemLabel,itemDisclosure,serviceDetails,serviceIcon} from './item-icons.js';
@@ -45,8 +46,8 @@ function refreshPlayer(p){
  $('health-fill').style.width=(hp/max*100)+'%';$('health-num').textContent=hp+' / '+max;$('health-fill').parentElement.setAttribute('aria-valuemax',String(max));$('health-fill').parentElement.setAttribute('aria-valuenow',String(hp));$('player-level').textContent='Lv. '+(p.level||1);
  document.querySelector('.hunger-wrap').hidden=p.rules?.hunger===false;
  $('hunger-num').textContent=food+' / 100';$('hunger-fill').style.width=food+'%';$('hunger-fill').parentElement.setAttribute('aria-valuenow',String(food));
- const gear=equipmentFor(p);const w=scene();if(w?.me&&p.id===selfId){w.me.equipment=gear;w.me.ghost=!!p.ghost}
- $('dm-ghost-toggle').setAttribute('aria-pressed',String(!!p.ghost));$('dm-ghost-toggle').textContent=p.ghost?'Disable ghost mode':'Enable ghost mode';const coin=(p.gold||0)+' GP';$('hud-wallet').replaceChildren(itemLabel('gold',coin));$('merchant-gold').replaceChildren(itemLabel('gold','Your gold: '+coin));const boardGold=$('board-service-gold');if(boardGold)boardGold.replaceChildren(itemLabel('gold','Your gold: '+coin));
+ const gear=equipmentFor(p);renderCustomMini(p);const w=scene();if(w?.me&&p.id===selfId){w.me.equipment=gear;w.me.ghost=!!p.ghost}
+ for(const id of ['dm-ghost-toggle','dm-ghost-quick']){$(id).setAttribute('aria-pressed',String(!!p.ghost));$(id).textContent=p.ghost?'Disable ghost mode':'Enable ghost mode'}const coin=(p.gold||0)+' GP';$('hud-wallet').replaceChildren(itemLabel('gold',coin));$('merchant-gold').replaceChildren(itemLabel('gold','Your gold: '+coin));const boardGold=$('board-service-gold');if(boardGold)boardGold.replaceChildren(itemLabel('gold','Your gold: '+coin));
  if(p.race!==undefined){const ctx=$('portrait').getContext('2d');ctx.clearRect(0,0,FRAME_W,FRAME_H);drawCharacter(ctx,RACES[p.race],'down',0);drawEquipment(ctx,gear,'down',0)}
  if(!$('inventory-panel').hidden)inventory();if(!$('sheet-panel').hidden&&!dmSheet)sheet();if(!$('service-panel').hidden)drawBuildingService();
 }
@@ -74,11 +75,13 @@ function inventory(){
   if(eq[slot]){row.append(itemDisclosure(eq[slot],gearInfo(eq[slot]).name,'equipped:'+slot),createButton('Unequip',()=>request('equip-gear',{slot,remove:true})))}
   else{const empty=document.createElement('small');empty.textContent='Empty';row.append(empty)}slots.append(row)}
 }
-window.realmGold=()=>profile?.gold||0;window.realmInventory=()=>({...profile?.inventory});
+window.realmDiceLocked=()=>!!profile?.diceLocked;window.realmGold=()=>profile?.gold||0;window.realmInventory=()=>({...profile?.inventory});
+const revealedCustom=new Set();let miniKey='';
+function renderCustomMini(p){const list=listAbilities(p),key=JSON.stringify([list,p.abilities,p.proficiency]);if(key===miniKey)return;miniKey=key;const actions=$('actions');actions.querySelectorAll('.mini-custom-ability').forEach(x=>x.remove());for(const a of list){const row=document.createElement('div');row.className='mini-custom-ability';const title=createButton(a.name,()=>{detail.hidden=!detail.hidden;if(!detail.hidden){revealedCustom.add(a.id);request('ability-dice',{abilityId:a.id})}else revealedCustom.delete(a.id)});title.className='mini-ability-title';const detail=document.createElement('div');detail.className='mini-ability-detail';detail.hidden=!revealedCustom.has(a.id);const prof=abilityProfile(p,a.id);detail.textContent=a.description+' · Roll only outside combat. '+a.count+'d'+a.sides+(prof.damage>=0?'+':'')+prof.damage+' '+a.damageType+' · '+a.range+' ft';const again=createButton('Roll again',()=>request('ability-dice',{abilityId:a.id}));detail.append(again);row.append(title,detail);actions.append(row)}}
 let dmSheet=null;
 function sheet(){
  const p=dmSheet||profile;if(!p)return;
- renderCharacterSheet($('sheet-content'),p,{dm:!!dmSheet,request,cast,inventory:()=>{dmSheet=null;modal('inventory-panel');inventory()},save:scores=>{socket.timeout(6000).emit('dm-character',{id:p.id,action:'abilities',scores},(error,r)=>{if(error||r?.error){const line=$('sheet-dm-result');if(line)line.textContent=r?.error||'Could not save. Try again.';sound('error');return}dmSheet=r.character||p;sheet();const line=$('sheet-dm-result');if(line)line.textContent='Saved. Character scores and derived stats updated.';sound('join')})}});
+ renderCharacterSheet($('sheet-content'),p,{dm:!!dmSheet,request,cast,abilityChange:(action,ability,abilityId)=>{socket.timeout(6000).emit('dm-ability',{id:p.id,action,ability,abilityId},(error,r)=>{if(error||r?.error){const line=$('ability-edit-result');if(line)line.textContent=r?.error||'Unable to save.';sound('error');return}dmSheet=r.character||p;sheet();const line=$('ability-edit-result');if(line)line.textContent=r.message;sound('join')})},inventory:()=>{dmSheet=null;modal('inventory-panel');inventory()},save:scores=>{socket.timeout(6000).emit('dm-character',{id:p.id,action:'abilities',scores},(error,r)=>{if(error||r?.error){const line=$('sheet-dm-result');if(line)line.textContent=r?.error||'Could not save. Try again.';sound('error');return}dmSheet=r.character||p;sheet();const line=$('sheet-dm-result');if(line)line.textContent='Saved. Character scores and derived stats updated.';sound('join')})}});
 }
 function openDMCharacter(player){
  $('dm-party-status').textContent='Loading character…';socket.timeout(5000).emit('dm-character-sheet',{id:player.id},(error,r)=>{if(error||!r?.character){$('dm-party-status').textContent=r?.error||'Could not load character.';return}dmSheet=r.character;modal('sheet-panel');sheet();$('dm-party-toggle').setAttribute('aria-expanded','false')});
@@ -97,7 +100,7 @@ function drawDMParty(){
   function adjust(sign){const n=Number(count.value);if(!Number.isInteger(n)||n<1||n>999){$('dm-party-status').textContent='Enter 1–999 HP.';return}dmAdjust({id:player.id,action:'health',delta:sign*n})}
   const damage=createButton('Damage',()=>adjust(-1));damage.className='damage';const heal=createButton('Heal',()=>adjust(1));heal.className='heal';const level=createButton('Level +1',()=>dmAdjust({id:player.id,action:'level'}));controls.append(damage,count,heal,level);row.append(controls);
   const levelRow=document.createElement('div');levelRow.className='dm-level-down';const choice=document.createElement('select');choice.setAttribute('aria-label','Class to lower for '+player.name);for(const [cls,lv] of Object.entries(player.classes||{[player.className]:player.level}))if(cls!==player.className||lv>1)choice.add(new Option(cls+' '+lv,cls));
-  const lower=createButton('Level −1',()=>{if(lower.dataset.confirm==='yes'){lower.dataset.confirm='';dmAdjust({id:player.id,action:'level-down',className:choice.value});return}lower.dataset.confirm='yes';lower.textContent='Confirm −1';setTimeout(()=>{lower.dataset.confirm='';lower.textContent='Level −1'},3500)});lower.disabled=!choice.options.length||player.level<=1;choice.disabled=lower.disabled;levelRow.append(choice,lower);row.append(levelRow);list.append(row);
+  const lower=createButton('Level −1',()=>{if(lower.dataset.confirm==='yes'){lower.dataset.confirm='';dmAdjust({id:player.id,action:'level-down',className:choice.value});return}lower.dataset.confirm='yes';lower.textContent='Confirm −1';setTimeout(()=>{lower.dataset.confirm='';lower.textContent='Level −1'},3500)});lower.disabled=!choice.options.length||player.level<=1;choice.disabled=lower.disabled;levelRow.append(choice,lower);row.append(levelRow);const lock=createButton(player.diceLocked?'Unlock free dice':'Lock free dice',()=>dmAdjust({id:player.id,action:'dice-lock',enabled:!player.diceLocked}));lock.setAttribute('aria-pressed',String(!!player.diceLocked));lock.title='Controls free dice, ability previews and checks. Combat actions remain available.';row.append(lock);list.append(row);
  }
 }
 function dmAdjust(data){if(dmBusy)return;dmBusy=true;$('dm-party-status').textContent='Updating…';socket.timeout(5000).emit('dm-character',data,(err,r)=>{dmBusy=false;$('dm-party-status').textContent=err?'Adjustment timed out':r?.error||r?.message||'Updated';sound(err||r?.error?'error':'join')})}
@@ -122,7 +125,7 @@ socket.on('world-teleport',data=>{if(!data?.zone||!zoneInfo(data.zone))return;if
 populateLocationSelectors();
 $('dm-advanced-open').onclick=()=>{populateLocationSelectors();resetTeleport();$('dm-dropdown').hidden=true;$('dm-menu').setAttribute('aria-expanded','false');$('dm-advanced-panel').hidden=false;$('dm-advanced-status').textContent=''};
 $('dm-advanced-close').onclick=()=>{$('dm-advanced-panel').hidden=true};
-$('dm-ghost-toggle').onclick=()=>socket.timeout(5000).emit('dm-ghost',{enabled:!profile?.ghost},(err,r)=>{if(err||r?.error){$('dm-advanced-status').textContent=r?.error||'Connection timed out';sound('error');return}if(r.profile)refreshPlayer(r.profile);$('dm-advanced-status').textContent=r.message;sound('join')});
+const toggleGhost=()=>socket.timeout(5000).emit('dm-ghost',{enabled:!profile?.ghost},(err,r)=>{if(err||r?.error){$('dm-advanced-status').textContent=$('dm-party-status').textContent=r?.error||'Connection timed out';sound('error');return}if(r.profile)refreshPlayer(r.profile);$('dm-advanced-status').textContent=$('dm-party-status').textContent=r.message;sound('join')});$('dm-ghost-toggle').onclick=$('dm-ghost-quick').onclick=toggleGhost;
 socket.on('board-state',state=>{const host=state.dm===true&&(!state.campaign||state.campaign.role==='host');$('dm-party-toggle').hidden=!host;$('dm-advanced-open').hidden=!host;if(!host){$('dm-advanced-panel').hidden=true;if(dmSheet){dmSheet=null;$('sheet-panel').hidden=true}}if(!host){$('dm-party-panel').hidden=true;dmRoster=[];dmRosterKey='';return}const players=Array.isArray(state.partyRoster)?state.partyRoster:[];const key=JSON.stringify(players);if(key!==dmRosterKey){dmRoster=players;dmRosterKey=key;if(!$('dm-party-panel').hidden)drawDMParty()}});
 socket.on('dm-character-notice',d=>{if(d?.message)log(d.message,true)});
 function drawBuildingService(){

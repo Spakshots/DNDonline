@@ -114,3 +114,5 @@ body[data-light="night"] #game::after{display:none}
 @media(max-width:760px){#board-shell{padding:6px}#board-header h2{font-size:18px}#board-header button{font-size:10px;padding:5px}#board-layout{flex-direction:column}#board-tools{width:100%;max-height:34vh;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}#board-tools .board-tools-grid{grid-column:span 2}#board-stage{min-height:38vh}}
 
 #board-services[hidden]{display:none}
+
+#turn-tracker{display:flex;align-items:center;gap:12px;min-height:38px;padding:5px 9px;border:1px solid #75998366;border-radius:9px;background:#18382f;color:#e9c88e}#turn-tracker[hidden]{display:none}#turn-round{white-space:nowrap;font-size:12px}#turn-list{display:flex;gap:6px;overflow-x:auto;align-items:center}.initiative-chip{white-space:nowrap;padding:5px 9px;border-radius:6px;border:1px solid #75998345;color:#dce9c8}.initiative-chip.current{background:#e0b96f;color:#172f26;border-color:#f9df9d;box-shadow:0 0 10px #e0b96f50;animation:turn-pop .25s ease-out}@keyframes turn-pop{from{transform:scale(.94);opacity:.6}to{transform:scale(1);opacity:1}}@media(prefers-reduced-motion:reduce){.initiative-chip.current{animation:none}}

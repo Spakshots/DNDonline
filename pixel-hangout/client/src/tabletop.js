@@ -26,7 +26,15 @@ export function setupTabletop(socket,getSelf){
  $('board-explore').onclick=()=>{if(exploring){exploring=false;socket.emit('board-leave');$('board-explore').textContent='Explore map';tell('Map view');return}request('board-enter',{},r=>{if(r){exploring=true;tool='select';$('board-explore').textContent='Exit exploration';tell('WASD or arrow keys move. Click near a door or resident to interact.');canvas.focus()}})};
  function receive(s){const was=state.active;state=s;if(!state.objects)state.objects=[];$('board-open').hidden=!(dm||s.active);$('board-explore').hidden=!s.active||!getSelf();$('board-share').textContent=s.active?'Close map to players':'Open map to players';$('board-grid').value=s.grid||24;if(dm&&typeof s.notes==='string'&&document.activeElement!==$('map-notes'))$('map-notes').value=s.notes;
  if(!s.active&&!dm&&open)hide();if(s.active&&!was&&!dm&&getSelf())tell('The DM opened a battle map. Use Menu → Open battle map.');if(selected&&!s.objects.some(o=>o.id===selected))selected=null;
- $('turn-list').replaceChildren();for(const t of s.turns||[]){const row=document.createElement('div');row.textContent=(state.objects.find(o=>o.id===t.id)?.label||'Token')+' · '+t.initiative;$('turn-list').append(row)}
+ const active=s.activeTurn,round=s.round||0,order=s.turns||[];
+ const tracker=$('turn-tracker'),nextHidden=!order.length&&!round;
+ if(tracker.hidden!==nextHidden){tracker.hidden=nextHidden;if(open)requestAnimationFrame(resize)}
+ $('turn-round').textContent=round?'Round '+round:'Initiative';
+ $('turn-next').textContent=round?'Next turn':'Start combat';
+ $('turn-next').disabled=!order.length;$('turn-reset').disabled=!round;
+ $('turn-prev').disabled=!round||(round===1&&order[0]?.id===active);
+ $('turn-list').replaceChildren();for(const t of order){const row=document.createElement('div');row.className='initiative-chip';row.classList.toggle('current',t.id===active);if(t.id===active)row.setAttribute('aria-current','step');row.textContent=(state.objects.find(o=>o.id===t.id)?.label||'Token')+' · '+t.initiative;$('turn-list').append(row)}
+ if(round&&!active){const row=document.createElement('div');row.className='initiative-chip';row.textContent='Waiting for the DM';$('turn-list').append(row)}
  }
  socket.on('board-state',receive);socket.on('board-explorers',p=>{people=p;local=people.find(v=>v.id===getSelf())||null});socket.on('board-map',url=>{if(!url){map=null;resize();return}const i=new Image();i.onload=()=>{map=i;resize()};i.src=url});socket.on('board-roll',r=>{const p=document.createElement('div');p.textContent=(r.private?'Private · ':'')+r.dice.length+'d'+r.sides+' ['+r.dice.join(', ')+'] '+(r.modifier>=0?'+':'')+r.modifier+' = '+r.total;$('board-roll-log').prepend(p);while($('board-roll-log').children.length>12)$('board-roll-log').lastChild.remove();sound('join')});
  socket.on('disconnect',()=>{dm=false;hide();$('dm-login').textContent='Dungeon Master';$('board-open').hidden=true});
@@ -40,7 +48,8 @@ export function setupTabletop(socket,getSelf){
  $('board-clear').onclick=()=>{if(!state.objects.length)return;const b=$('board-clear');if(b.dataset.confirm==='yes'){update({action:'clear'});b.textContent='Clear objects';b.dataset.confirm='';return}b.dataset.confirm='yes';b.textContent='Click again to clear';setTimeout(()=>{b.dataset.confirm='';b.textContent='Clear objects'},3000)};
  $('board-delete').onclick=()=>{if(selected){update({action:'delete',id:selected});selected=null}};
  $('board-save-object').onclick=()=>{const o=state.objects.find(o=>o.id===selected);if(o)update({action:'upsert',object:{...o,label:$('board-label').value,color:$('board-color').value,hidden:$('board-private').checked}})};
- $('board-init').onclick=()=>{if(selected)update({action:'turns',turns:[...(state.turns||[]).filter(t=>t.id!==selected),{id:selected,initiative:Number($('initiative').value)}]})};
+ for(const [id,step] of [['turn-prev','previous'],['turn-next','next'],['turn-reset','reset']])$(id).onclick=()=>update({action:'turn-step',step},r=>{if(r)sound('choose')});
+ $('board-init').onclick=()=>{if(selected&&state.objects.some(o=>o.id===selected&&['npc','token'].includes(o.type)))update({action:'turns',turns:[...(state.turns||[]).filter(t=>t.id!==selected),{id:selected,initiative:Number($('initiative').value)}]})};
  $('dice-roll').onclick=()=>request('board-roll',{sides:Number($('dice-sides').value),count:Number($('dice-count').value),modifier:Number($('dice-mod').value),private:$('dice-private').checked});
  document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>{tool=b.dataset.tool;document.querySelectorAll('[data-tool]').forEach(x=>x.classList.toggle('active',x===b));measurement=null;canvas.focus();tell(tool==='building'?'Drag a rectangle around a building; an entrance appears on its lower edge.':tool==='wall'?'Drag a rectangle over impassable terrain.':tool==='select'?'Click and drag an object to reposition it.': 'Click or drag on the map.')});
  const resize=()=>{const w=map?.naturalWidth||1000,h=map?.naturalHeight||700;canvas.width=w;canvas.height=h;const scale=Math.min((vp.clientWidth||800)/w,(vp.clientHeight||500)/h)*zoom;canvas.style.width=Math.max(200,w*scale)+'px';canvas.style.height=Math.max(140,h*scale)+'px'};

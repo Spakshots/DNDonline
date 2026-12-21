@@ -3,9 +3,10 @@ import {SPAWN,canStand,findInteraction,zoneInfo} from '../shared/map.js';
 import {RACES} from '../shared/races.js';
 import {newCharacter,travel,explore,useItem,service,levelUp,selectSubclass,d20,SERVICES} from '../shared/rules.js';
 import {claimLoot,talkToNpc} from '../shared/population.js';
+import {normalizeTurns,reconcileInitiative,changeTurn,visibleInitiative} from '../shared/initiative.js';
 import {boardNpcPosition} from '../shared/board-npc.js';
 
-export const freshRealm=()=>({players:{},board:{active:false,grid:24,revision:0,objects:[],turns:[],notes:'',mapId:null,explorers:{}},events:[],seq:0,receipts:{}});
+export const freshRealm=()=>({players:{},board:{active:false,grid:24,revision:0,objects:[],turns:[],activeTurn:null,round:0,notes:'',mapId:null,explorers:{}},events:[],seq:0,receipts:{}});
 const bound=(x,a,b)=>Number.isFinite(x)&&x>=a&&x<=b;
 const point=v=>v&&bound(v.x,0,1)&&bound(v.y,0,1);
 const text=(v,n)=>typeof v==='string'?v.replace(/[\u0000-\u001F\u007F]/g,' ').trim().slice(0,n):'';
@@ -23,7 +24,7 @@ export function roster(s,id,live){return Object.values(s.players).filter(p=>p.id
 const rollInt=n=>{const range=0x100000000,ceil=range-range%n,r=new Uint32Array(1);do{crypto.getRandomValues(r)}while(r[0]>=ceil);return r[0]%n+1};
 function appendEvent(s,event,data,target=null){s.events.push({seq:++s.seq,event,data,target});if(s.events.length>160)s.events.splice(0,s.events.length-160)}
 function spawn(b,unique=false){return Array.from({length:30},(_,i)=>({x:.1+(i%6)*.14,y:.86-Math.floor(i/6)*.15})).find(p=>!obstacle(b,p.x,p.y)&&(!unique||!b.objects.some(o=>o.type==='npc'&&Math.hypot(o.x-p.x,o.y-p.y)<.1)))||{x:.5,y:.95}}
-function visibleBoard(b,dm){const allowed=dm||b.active;return {active:b.active,grid:b.grid,revision:b.revision,objects:allowed?b.objects.filter(o=>dm||!o.hidden):[],turns:allowed?b.turns.filter(t=>dm||(!t.hidden&&!b.objects.find(o=>o.id===t.id)?.hidden)):[],...(dm?{notes:b.notes}:{})}}
+function visibleBoard(b,dm){const allowed=dm||b.active;return {active:b.active,grid:b.grid,revision:b.revision,objects:allowed?b.objects.filter(o=>dm||!o.hidden):[],...visibleInitiative(b,dm,allowed),...(dm?{notes:b.notes}:{})}}
 const boardFor=(b,session)=>({...visibleBoard(b,!!session.dm),dm:!!session.dm,campaign:{name:session.campaign_name,role:session.dm?'host':'player',...(session.dm?{code:session.campaign_code}:{})}});
 export function snapshot(s,session,live,since,version){const id=session.client_id,dm=!!session.dm,b=s.board,allowed=dm||b.active;
  return {id,dm,version,seq:s.seq,players:Object.values(s.players).filter(p=>live.has(p.id)&&p.id!==id).map(publicPlayer),profile:privateProfile(s.players[id]),board:boardFor(b,session),map:allowed&&b.mapId?'/api/map/'+b.mapId:null,explorers:allowed?Object.values(b.explorers).filter(e=>live.has(e.id)&&(!e.inside||dm||!b.objects.find(o=>o.id===e.inside)?.hidden)).map(publicExplorer):[],events:s.events.filter(e=>e.seq>since&&(!e.target||e.target===id)).map(({target,...e})=>e)}
@@ -83,9 +84,10 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
   else if(a==='clear'){b.objects=[];b.turns=[]}
   else if(a==='delete'){b.objects=b.objects.filter(o=>o.id!==d.id);b.turns=b.turns.filter(o=>o.id!==d.id)}
   else if(a==='upsert'){const o=boardObject(d.object);if(!o)return no('Invalid object');const at=b.objects.findIndex(x=>x.id===o.id);if(at<0){if(b.objects.length>=300)return no('Map is full');b.objects.push(o)}else b.objects[at]=o;b.turns=b.turns.map(t=>t.id===o.id?{...t,hidden:o.hidden}:t)}
-  else if(a==='turns'&&Array.isArray(d.turns)&&d.turns.length<=100){b.turns=d.turns.flatMap(t=>{const o=b.objects.find(x=>x.id===t?.id);return o?[{id:o.id,initiative:bound(t.initiative,-99,99)?t.initiative:0,hidden:o.hidden}]:[]}).sort((x,y)=>y.initiative-x.initiative)}
+  else if(a==='turns'&&Array.isArray(d.turns)&&d.turns.length<=100){b.turns=normalizeTurns(d.turns,b.objects)}
+  else if(a==='turn-step'&&['next','previous','reset'].includes(d.step)){if(!changeTurn(b,d.step))return no('No turn in that direction')}
   else return no('Invalid board action');
-  b.revision++;purgeBoardDoors(b);return yes();
+  reconcileInitiative(b);b.revision++;purgeBoardDoors(b);return yes();
  }
  if(event==='board-roll'){
   if(!dm)return no('Dungeon Master permission required');

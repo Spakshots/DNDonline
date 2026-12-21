@@ -91,6 +91,14 @@ try{
   event(a,'board-update',{action:'upsert',object:{id:'marker_b',type:'marker',x:.7,y:.6,label:'Two'}})
  ]);assert(concurrent.every(x=>x.ack.ok));
  await event(a,'board-update',{action:'active',value:true});
+ for(const [id,hidden] of [['turn_a',false],['turn_secret',true],['turn_b',false]])assert((await event(a,'board-update',{action:'upsert',object:{id,type:'token',x:.5,y:.5,label:id,hidden}})).ack.ok);
+ assert((await event(a,'board-update',{action:'turns',turns:[{id:'turn_a',initiative:20},{id:'turn_secret',initiative:15},{id:'turn_b',initiative:10},{id:'turn_b',initiative:2}]})).ack.ok);
+ assert.equal((await poll(b)).board.turns.length,2);
+ assert((await event(b,'board-update',{action:'turn-step',step:'next'})).ack.error);
+ for(const [active,round] of [['turn_a',1],[null,1],['turn_b',1],['turn_a',2]]){assert((await event(a,'board-update',{action:'turn-step',step:'next'})).ack.ok);const board=(await poll(b)).board;assert.equal(board.activeTurn,active);assert.equal(board.round,round);assert(!JSON.stringify(board).includes('turn_secret'))}
+ assert((await event(a,'board-update',{action:'turn-step',step:'previous'})).ack.ok);assert.equal((await poll(b)).board.round,1);
+ assert((await event(a,'board-update',{action:'turn-step',step:'reset'})).ack.ok);assert.equal((await poll(b)).board.round,0);
+
  const opened=await poll(b);assert(opened.board.objects.some(o=>o.id==='marker_a'));assert(opened.board.objects.some(o=>o.id==='marker_b'));assert(!opened.board.objects.some(o=>o.id===privateId));assert.equal(opened.board.notes,undefined);assert.equal(opened.map,url);assert.equal((await req(url,{cookie:b})).status,200);
  const rollid='same-roll-request-0001';const roll=await event(a,'board-roll',{sides:20,count:3,modifier:1,private:true},rollid);
  const reroll=await event(a,'board-roll',{sides:20,count:3,modifier:1,private:true},rollid);assert.equal(roll.ack.ok,true);assert.equal(reroll.snapshot.events.filter(e=>e.event==='board-roll').length,1);

@@ -18,6 +18,18 @@ try{
  const privateState=once(dm,'board-state',s=>s.objects.some(o=>o.id==='dm_secret'));const publicState=once(player,'board-state');
  assert((await req(dm,'board-update',{action:'upsert',object:{id:'dm_secret',type:'text',x:.4,y:.5,label:'DM secret',hidden:true}})).ok);assert((await privateState).objects.some(o=>o.id==='dm_secret'));assert(!(await publicState).objects.some(o=>o.id==='dm_secret'));
  assert((await req(dm,'board-update',{action:'active',value:true})).ok);
+ const turn=(action)=>req(dm,'board-update',action);
+ for(const [id,hidden] of [['visible_one',false],['secret_turn',true],['visible_two',false]])assert((await turn({action:'upsert',object:{id,type:'token',x:.5,y:.5,label:id,hidden}})).ok);
+ assert((await turn({action:'turns',turns:[{id:'visible_one',initiative:20},{id:'secret_turn',initiative:15},{id:'visible_two',initiative:10},{id:'visible_two',initiative:2}]})).ok);
+ assert.equal((await req(player,'board-open',{})).turns.length,2);
+ assert((await req(player,'board-update',{action:'turn-step',step:'next'})).error);
+ assert((await turn({action:'turn-step',step:'next'})).ok);assert.equal((await req(player,'board-open',{})).activeTurn,'visible_one');
+ assert((await turn({action:'turn-step',step:'next'})).ok);const hiddenTurn=await req(player,'board-open',{});assert.equal(hiddenTurn.activeTurn,null);assert(!JSON.stringify(hiddenTurn).includes('secret_turn'));
+ assert((await turn({action:'turn-step',step:'next'})).ok);assert.equal((await req(player,'board-open',{})).activeTurn,'visible_two');
+ assert((await turn({action:'turn-step',step:'next'})).ok);assert.equal((await req(player,'board-open',{})).round,2);
+ assert((await turn({action:'turn-step',step:'previous'})).ok);assert.equal((await req(player,'board-open',{})).round,1);
+ assert((await turn({action:'turn-step',step:'reset'})).ok);assert.equal((await req(player,'board-open',{})).round,0);
+
  assert((await req(player,'board-enter',{})).ok);
  assert((await req(player,'board-door',{id:publicBoard.objects.find(o=>o.type==='building').id})).error);
  assert((await req(dm,'board-update',{action:'upsert',object:{id:'near_house',type:'building',label:'Market',x:.06,y:.64,x2:.14,y2:.81}})).ok);

@@ -1,5 +1,6 @@
 // Shared virtual tabletop. All privileged actions require authenticated server-side role.
 import {createHash,randomBytes,randomInt,timingSafeEqual} from 'node:crypto';
+import {normalizeTurns,reconcileInitiative,changeTurn,visibleInitiative} from '../shared/initiative.js';
 import {boardNpcPosition} from '../shared/board-npc.js';
 import {SERVICES,service} from '../shared/rules.js';
 const hash=x=>createHash('sha256').update(x).digest();
@@ -12,7 +13,7 @@ export function attachTabletop(io,{getPlayer=()=>null}={}){
  const secret=process.env.DM_PASSWORD||randomBytes(12).toString('hex');
  if(!process.env.DM_PASSWORD)console.log('Dungeon Master password (server terminal only): '+secret);
  const expected=hash(secret),attempts=new Map(),objects=new Map();let globalAttempts=[];
- let image=null,grid=24,active=false,revision=0,turns=[],notes='',explorers=new Map();
+ let image=null,grid=24,active=false,revision=0,turns=[],activeTurn=null,round=0,notes='',explorers=new Map();
  const publicExplorer=e=>({id:e.id,name:e.name,race:e.race,x:e.x,y:e.y,inside:e.inside,moving:e.moving,facing:e.facing,at:e.at});
  const explorerSync=()=>io.emit('board-explorers',[...explorers.values()].map(publicExplorer));
  const box=(o,x,y)=>x>=Math.min(o.x,o.x2)&&x<=Math.max(o.x,o.x2)&&y>=Math.min(o.y,o.y2)&&y<=Math.max(o.y,o.y2);
@@ -20,7 +21,9 @@ export function attachTabletop(io,{getPlayer=()=>null}={}){
  const kind=b=>/inn|tavern|lodge|hotel/i.test(b?.label)?'inn':/market|shop|trader|smith|merchant/i.test(b?.label)?'shop':/temple|church|shrine|chapel/i.test(b?.label)?'temple':/hall|guild|palace/i.test(b?.label)?'hall':/library|study|school/i.test(b?.label)?'study':'home';
  const occupied=(x,y)=>[...objects.values()].some(o=>['building','wall'].includes(o.type)&&!o.hidden&&box(o,x,y));
  function spawn(){for(let i=0;i<30;i++){const x=.1+(i%6)*.14,y=.86-Math.floor(i/6)*.15;if(!occupied(x,y))return{x,y}}return{x:.5,y:.9}}
- function snapshot(dm){return {active,grid,revision,objects:[...objects.values()].filter(o=>dm||!o.hidden),turns:turns.filter(t=>dm||!t.hidden),...(dm?{notes}:{})}}
+ const initiative=()=>({turns,objects:[...objects.values()],activeTurn,round});
+ function syncInitiative(b=initiative()){reconcileInitiative(b);({turns,activeTurn,round}=b)}
+ function snapshot(dm){return {active,grid,revision,objects:[...objects.values()].filter(o=>dm||!o.hidden),...visibleInitiative(initiative(),dm),...(dm?{notes}:{})}}
  function sync(){revision++;for(const s of io.sockets.sockets.values())s.emit('board-state',snapshot(!!s.data.dm))}
  function mapSync(){io.emit('board-map',image)}
  function requireDM(s,ack){if(!s.data.dm){ack?.({error:'Dungeon Master permission required'});return false}return true}
@@ -64,9 +67,10 @@ export function attachTabletop(io,{getPlayer=()=>null}={}){
     const item={id,type:o.type,x:o.x,y:o.y,label:short(o.label,120),color:colors.has(o.color)?o.color:'gold',hidden:!!o.hidden,size:bounded(o.size,.015,.2)?o.size:.05};
     if(['rect','line','fog','building','wall'].includes(o.type)){if(!bounded(o.x2,0,1)||!bounded(o.y2,0,1))return ack({error:'Invalid endpoints'});item.x2=o.x2;item.y2=o.y2}
     objects.set(id,item);
-   }else if(d?.action==='turns'&&Array.isArray(d.turns)&&d.turns.length<=100){turns=d.turns.filter(x=>x&&objects.has(x.id)).map(x=>({id:x.id,initiative:bounded(x.initiative,-99,99)?x.initiative:0,hidden:objects.get(x.id).hidden})).sort((a,b)=>b.initiative-a.initiative)}
+   }else if(d?.action==='turns'&&Array.isArray(d.turns)&&d.turns.length<=100){turns=normalizeTurns(d.turns,[...objects.values()])}
+   else if(d?.action==='turn-step'&&['next','previous','reset'].includes(d.step)){const b=initiative();if(!changeTurn(b,d.step))return ack({error:'No turn in that direction'});syncInitiative(b)}
    else return ack({error:'Invalid board action'});
-   sync();ack({ok:true});
+   syncInitiative();sync();ack({ok:true});
   });
   s.on('board-enter',(_,ack)=>{
    if(typeof ack!=='function')return;const p=getPlayer(s.id);

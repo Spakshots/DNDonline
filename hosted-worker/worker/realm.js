@@ -1,4 +1,4 @@
-import {giftItems,transferGift} from '../shared/item-transfer.js';
+import {giftItems,transferGift,transferGifts} from '../shared/item-transfer.js';
 // Worker-side pure realm/event logic. Used with an optimistic D1 transaction; no Node APIs.
 import {snapshotTransition} from '../shared/session-snapshots.js';
 import {controlNpc,controlEnemy} from '../shared/possession.js';
@@ -295,17 +295,17 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
  if(event==='jump'){if(now-(p._lastJump||0)<500)return no('Wait a moment.');p._lastJump=now;appendEvent(s,event,{id},p.ghost?id:null);return yes()}
  if(event==='talk-npc'){const custom=(s.customNpcs||[]).find(n=>n.id===d?.id);if(custom){const r=customNpcInfo(p,custom);return {changed:false,ack:r}}const r=talkToNpc(p,d?.id,now);if(r.lesson){p._updatedAt=now;for(const o of b.objects)syncTokenGear(o,p);b.revision++;return yes({...r,profile:privateProfile(p)})}return {changed:false,ack:r}}
  if(event==='custom-npc-action'){const n=(s.customNpcs||[]).find(n=>n.id===d?.id);if(!n)return no('NPC not found.');const r=customNpcAction(p,n,d?.action,d?.key);if(r.error)return no(r.error);p._updatedAt=now;return yes({...r,profile:privateProfile(p)})}
- if(event==='gift-options')return {changed:false,ack:{items:giftItems(p),recipients:Object.values(s.players).filter(q=>q.id!==id&&!q.ghost&&live.has(q.id)).map(q=>({id:q.id,name:q.name}))}};
+ if(event==='gift-options')return {changed:false,ack:{items:giftItems(p,{includeUnavailable:true}),recipients:Object.values(s.players).filter(q=>q.id!==id&&!q.ghost&&live.has(q.id)).map(q=>({id:q.id,name:q.name}))}};
  if(event==='give-item'){
   if(typeof d?.giftId!=='string'||!/^[-a-zA-Z0-9]{12,80}$/.test(d.giftId))return no('Invalid gift identifier.');
-  const fingerprint=JSON.stringify([d.recipientId,d.key,d.quantity]),previous=(p._giftReceipts||[]).find(r=>r.id===d.giftId);
+  const fingerprint=JSON.stringify(d.items===undefined?[d.recipientId,d.key,d.quantity]:[d.recipientId,d.items]),previous=(p._giftReceipts||[]).find(r=>r.id===d.giftId);
   if(previous)return previous.fingerprint===fingerprint?{changed:false,ack:{message:previous.message,profile:privateProfile(p)}}:no('Gift identifier already used.');
   const q=typeof d?.recipientId==='string'&&has(s.players,d.recipientId)?s.players[d.recipientId]:null;
   if(!q||q.id===id||q.ghost||!live.has(q.id))return no('Choose another online adventurer.');
   if(now-(p._lastGift||0)<500)return no('Wait a moment.');
-  const gift=transferGift(p,q,d.key,d.quantity);if(gift.error)return no(gift.error);
+  const gift=d.items===undefined?transferGift(p,q,d.key,d.quantity):transferGifts(p,q,d.items);if(gift.error)return no(gift.error);
   p._lastGift=now;p._updatedAt=q._updatedAt=now;
-  appendEvent(s,'gift-received',{message:(p.ghost?'Dungeon Master':p.name)+' gave you '+gift.label+'.',key:gift.key},q.id);
+  appendEvent(s,'gift-received',{message:(p.ghost?'Dungeon Master':p.name)+' gave you '+gift.label+'.',key:gift.key||gift.items?.[0]?.key},q.id);
   const message='Gave '+gift.label+' to '+q.name+'.';p._giftReceipts=[...(p._giftReceipts||[]),{id:d.giftId,fingerprint,message}].slice(-50);return yes({message,profile:privateProfile(p)})
  }
  if(event==='ability-dice'){

@@ -77,14 +77,14 @@ let atlasKey="";
 
 function openMap(){atlasKey="";modal('exploration-panel');if(!$('exploration-panel').hidden)renderMap()}
 function renderMap(){const current=scene()?.me?.zone||profile?.zone,renamed=window.realmLocations||{},key=JSON.stringify([profile?.id,profile?.visited,profile?.seenLocations,current,renamed]);if(key===atlasKey)return;atlasKey=key;renderExploration($('exploration-map'),$('exploration-ledger'),$('exploration-detail'),profile,current,renamed)}
-function modal(id){for(const m of ['inventory-panel','sheet-panel','service-panel','dm-party-panel','exploration-panel'])$(m).hidden=m!==id?true:!$(m).hidden}
-document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>{ $(b.dataset.close).hidden=true;if(b.dataset.close==='dm-party-panel')$('dm-party-toggle').setAttribute('aria-expanded','false') });
+function modal(id){for(const m of ['inventory-panel','sheet-panel','service-panel','dm-party-panel','exploration-panel'])$(m).hidden=m!==id?true:!$(m).hidden;if($('inventory-panel').hidden&&gift.isOpen())gift.close()}
+document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>{ $(b.dataset.close).hidden=true;if(b.dataset.close==='inventory-panel'&&gift.isOpen())gift.close();if(b.dataset.close==='dm-party-panel')$('dm-party-toggle').setAttribute('aria-expanded','false') });
 $('inventory-toggle').onclick=()=>{modal('inventory-panel');inventory()};
 $('sheet-toggle').onclick=()=>{dmSheet=null;modal('sheet-panel');sheet()};$('character-portrait-toggle').onclick=()=>{dmSheet=null;modal('sheet-panel');sheet()};
-setupGift({socket,onProfile:refreshPlayer,onNotice:message=>window.worldNotice?.(message)});
+const gift=setupGift({socket,onProfile:refreshPlayer,onNotice:message=>window.worldNotice?.(message),onClose:()=>{inventoryKey='';inventory()}});
 let inventoryKey='';
 function inventory(){
- const p=profile;if(!p)return;const nextKey=JSON.stringify([p.id,p.inventory,p.gold,p.equipment,p.abilities,p.className,p.race,p.level]);if(nextKey===inventoryKey)return;inventoryKey=nextKey;const list=$('inventory-list');const savedScroll=list.scrollTop;list.replaceChildren();$('gold').replaceChildren(itemDisclosure('gold',(p.gold||0)+' GP','currency'));
+ const p=profile;if(!p||gift.isOpen())return;const nextKey=JSON.stringify([p.id,p.inventory,p.gold,p.equipment,p.abilities,p.className,p.race,p.level]);if(nextKey===inventoryKey)return;inventoryKey=nextKey;const list=$('inventory-list');const savedScroll=list.scrollTop;list.replaceChildren();$('gold').replaceChildren(itemDisclosure('gold',(p.gold||0)+' GP','currency'));
  for(const [key,n] of Object.entries(p.inventory||{})){const row=document.createElement('div');row.className='item-row';const info=itemDisclosure(key,(ITEMS[key]?.name||gearInfo(key)?.name||key)+' × '+n);row.append(info);
  if(ITEMS[key])row.append(createButton('Use',()=>request('use-item',{id:key})));const gear=gearInfo(key);if(gear){const eq=equipmentFor(p),equipped=eq[gear.slot]===key;const control=createButton(equipped?'Equipped':'Equip',()=>request('equip-gear',{key}));control.disabled=equipped||!armorEligible(p,gear);if(!armorEligible(p,gear))control.title='Your class lacks this armor training';row.append(control)}list.append(row)}
  if(!list.children.length)list.textContent='Your pack is empty.';list.scrollTop=savedScroll;

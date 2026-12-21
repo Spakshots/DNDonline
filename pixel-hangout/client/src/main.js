@@ -13,7 +13,7 @@ import { RACES } from '/shared/races.js';
 import { TILE,COLS,ROWS,interactions,zoneInfo,worldLocations } from '/shared/map.js';
 import { drawCharacter,drawEquipment,paintMysticForest,paintZone,FRAME_W,FRAME_H } from './art.js';
 import {gearInfo,equipmentFor,armorClass,armorEligible,RARITIES,weaponTrained} from '/shared/equipment.js';
-import {CLASSES,ABILITIES,ITEMS,XP_THRESHOLDS,defaultScores,canMulticlass,levelForXP,SERVICES,servicesFor,merchantProfile,modifier,sellPrice,marketPrice,validPriceMultiplier,xpProgress} from '/shared/rules.js';
+import {CLASSES,ABILITIES,ITEMS,XP_THRESHOLDS,defaultScores,canMulticlass,levelForXP,SERVICES,servicesFor,merchantProfile,modifier,sellPrice,marketPrice,validPriceMultiplier,xpProgress,itemRestriction} from '/shared/rules.js';
 import {DEFAULT_ENVIRONMENT,environmentFor} from '/shared/environment.js';
 import { applyLightPeriod,setEnvironment,getEnvironment } from './light-cycle.js';
 import {abilityProfile,listAbilities} from '/shared/custom-abilities.js';
@@ -68,7 +68,7 @@ setupCustomNpcs({socket,scene:()=>scene(),onProfile:refreshPlayer,getPosition:()
 function request(event,data){
  if(event==='building-service'){data={...data,priceMultiplier};const me=scene()?.me;if(me)socket.emit('move',{x:me.x,y:me.y,zone:me.zone,facing:me.facing,moving:false})}
  if(event==='roll-check'||event==='dm-roll-check'){$('sheet-panel').hidden=true;$('action-dropdown').hidden=true;$('character-toggle').setAttribute('aria-expanded','false');document.activeElement?.blur?.()}
- socket.timeout(4000).emit(event,data,(err,r)=>{if(err||r?.error){show(r?.error||'Action timed out');sound('error');return}if(r?.profile)refreshPlayer(r.profile);if(r?.message){log(r.message,true);sound('join');show(r.message);setTimeout(()=>{if(status.textContent===r.message)status.hidden=true},2400)}});
+ socket.timeout(4000).emit(event,data,(err,r)=>{if(err||r?.error){show(r?.error||'Action timed out');sound('error');return}if(event==='ability-dice'){$('action-dropdown').hidden=true;$('character-toggle').setAttribute('aria-expanded','false');document.activeElement?.blur?.()}if(r?.profile)refreshPlayer(r.profile);if(r?.message){log(r.message,true);sound('join');show(r.message);setTimeout(()=>{if(status.textContent===r.message)status.hidden=true},2400)}});
 }
 function updateKeyLabels(){const bindings=getBindings();document.querySelectorAll('[data-binding]').forEach(e=>e.textContent=labelKey(bindings[e.dataset.binding]));document.querySelectorAll('.action-key').forEach((e,i)=>e.textContent=labelKey(bindings['ability'+(i+1)])+'.')}
 function drawKeybinds(){const el=$('keybind-list');el.replaceChildren();const current=getBindings();for(const [key,label] of Object.entries(KEY_LABELS)){const row=document.createElement('label');row.className='keybind-row';row.textContent=label;const select=document.createElement('select');select.name=key;for(const item of ALLOWED_KEYS)select.add(new Option(labelKey(item),item));select.value=current[key];row.append(select);el.append(row)}}
@@ -87,9 +87,9 @@ $('sheet-toggle').onclick=()=>{dmSheet=null;modal('sheet-panel');sheet()};$('cha
 const gift=setupGift({socket,onProfile:refreshPlayer,onNotice:message=>window.worldNotice?.(message),onClose:()=>{inventoryKey='';inventory()}});
 let inventoryKey='';
 function inventory(){
- const p=profile;if(!p||gift.isOpen())return;const nextKey=JSON.stringify([p.id,p.inventory,p.gold,p.equipment,p.abilities,p.className,p.race,p.level]);if(nextKey===inventoryKey)return;inventoryKey=nextKey;const list=$('inventory-list');const savedScroll=list.scrollTop;list.replaceChildren();$('gold').replaceChildren(itemDisclosure('gold',(p.gold||0)+' GP','currency'));
- for(const [key,n] of Object.entries(p.inventory||{})){const row=document.createElement('div');row.className='item-row';const info=itemDisclosure(key,(ITEMS[key]?.name||gearInfo(key)?.name||key)+' × '+n);row.append(info);
- if(ITEMS[key])row.append(createButton('Use',()=>request('use-item',{id:key})));const gear=gearInfo(key);if(gear){const eq=equipmentFor(p),equipped=eq[gear.slot]===key;const control=createButton(equipped?'Equipped':'Equip',()=>request('equip-gear',{key}));control.disabled=equipped||!armorEligible(p,gear);if(!armorEligible(p,gear))control.title='Your class lacks this armor training';row.append(control)}list.append(row)}
+ const p=profile;if(!p||gift.isOpen())return;const nextKey=JSON.stringify([p.id,p.inventory,p.gold,p.equipment,p.abilities,p.className,p.race,p.level,p.hp,p.maxHp,p.hunger,p.maxHunger]);if(nextKey===inventoryKey)return;inventoryKey=nextKey;const list=$('inventory-list');const savedScroll=list.scrollTop;list.replaceChildren();$('gold').replaceChildren(itemDisclosure('gold',(p.gold||0)+' GP','currency'));
+ for(const [key,n] of Object.entries(p.inventory||{})){const row=document.createElement('div');row.className='item-row';const restriction=itemRestriction(p,key),info=itemDisclosure(key,(ITEMS[key]?.name||gearInfo(key)?.name||key)+' × '+n,'inventory',undefined,restriction);row.append(info);
+ if(ITEMS[key]){const use=createButton('Use',()=>request('use-item',{id:key}));use.disabled=!!restriction;if(restriction)use.title=restriction;row.append(use)}const gear=gearInfo(key);if(gear){const eq=equipmentFor(p),equipped=eq[gear.slot]===key;const control=createButton(equipped?'Equipped':'Equip',()=>request('equip-gear',{key}));control.disabled=equipped||!!restriction;if(restriction)control.title=restriction;row.append(control)}list.append(row)}
  if(!list.children.length)list.textContent='Your pack is empty.';list.scrollTop=savedScroll;
  const eq=equipmentFor(p),slots=$('equipment-slots');slots.replaceChildren();$('equipment-ac').textContent='AC '+armorClass(p);
  const ctx=$('equipment-preview').getContext('2d');ctx.clearRect(0,0,FRAME_W,FRAME_H);drawCharacter(ctx,RACES[p.race||0],'down',0);drawEquipment(ctx,eq,'down',0);

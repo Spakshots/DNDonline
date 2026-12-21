@@ -69,11 +69,12 @@ export function itemDetails(key){const gear=gearInfo(key);
  }
  return ITEM_DETAILS[key]||['A campaign item stored in your inventory.','Check with the Dungeon Master about its role in your campaign.']}
 const openDetails=new Set();let detailSerial=0;
-export function itemDisclosure(key,label,scope='inventory',details=itemDetails(key)){
+export function itemDisclosure(key,label,scope='inventory',details=itemDetails(key),restriction=''){
  const wrap=document.createElement('div');wrap.className='item-disclosure';
  const title=document.createElement('button');title.type='button';title.className='item-title';title.append(itemLabel(key,label));
  const body=document.createElement('div');body.className='item-detail';body.id='item-detail-'+(++detailSerial);title.setAttribute('aria-controls',body.id);
  for(const [i,heading] of ['Description','When to use'].entries()){const p=document.createElement('p'),strong=document.createElement('strong');strong.textContent=heading+': ';p.append(strong,document.createTextNode(details[i]));body.append(p)}
+ if(restriction){const p=document.createElement('p');p.className='item-restriction';p.textContent=restriction;body.append(p);title.setAttribute('aria-label',label+'. '+restriction)}
  const id=scope+':'+key;
  function sync(){const expanded=openDetails.has(id);title.setAttribute('aria-expanded',String(expanded));body.hidden=!expanded}
  title.onclick=()=>{if(openDetails.has(id))openDetails.delete(id);else openDetails.add(id);sync()};sync();wrap.append(title,body);return wrap

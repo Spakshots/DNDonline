@@ -1,5 +1,5 @@
 import {validateAssignment} from './ability-rolls.js';
-import {startingEquipment,shopGear,gearInfo,equipmentFor,gearKey} from './equipment.js';
+import {startingEquipment,shopGear,gearInfo,equipmentFor,gearKey,armorEligible} from './equipment.js';
 import {zoneInfo} from './map.js';
 // DNDonline progression foundation. SRD values; exploration/survival economy is homebrew.
 // This work includes material from the System Reference Document 5.2.1 (“SRD 5.2.1”) by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.
@@ -93,6 +93,19 @@ export function selectSubclass(p,cls){
 export const ITEMS={ration:{name:'Travel ration',description:'Restore 25 hunger',price:2,food:25},potion:{name:'Healing potion',description:'Restore 2d4 + 2 HP',price:5,dice:2,healBonus:2},
  'trail-bread':{name:'Trail bread',description:'Restore 15 hunger',price:1,food:15},'hearty-meal':{name:'Packed feast',description:'Restore 50 hunger',price:4,food:50},'greater-potion':{name:'Greater healing potion',description:'Restore 4d4 + 4 HP',price:12,dice:4,healBonus:4}};
 
+// Human-readable reason for a disabled inventory action. Same restrictions
+// as server use/equip functions; no inference that rarity overrides training.
+export function itemRestriction(p,key){
+ if(!p)return '';
+ const gear=gearInfo(key),item=Object.hasOwn(ITEMS,key)?ITEMS[key]:null,eq=equipmentFor(p);
+ if(!gear&&!item)return '';
+ if(!(p.inventory?.[key]>0))return 'You do not own this item.';
+ if(item){if(item.food&&p.hunger>=p.maxHunger)return 'You are already full.';if(item.dice&&p.hp>=p.maxHp)return 'You are already at full health.';return ''}
+ if(!armorEligible(p,gear))return gear.slot==='shield'?'Your class has no shield training.':'Your class is not trained in '+gear.category+' armor.';
+ if(gear.slot==='shield'&&gearInfo(eq.weapon)?.twoHanded)return 'Unequip your two-handed weapon first.';
+ if(gear.slot==='weapon'&&gear.twoHanded&&eq.shield)return 'Unequip your shield first.';
+ return ''
+}
 export function addItem(p,key,count=1){p.inventory[key]=(p.inventory[key]||0)+count}
 export function useItem(p,key,random=Math.random){
  if(!Object.hasOwn(ITEMS,key)||!(p.inventory[key]>0))return {error:'Item not available'};

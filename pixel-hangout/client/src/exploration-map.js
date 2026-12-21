@@ -1,0 +1,22 @@
+import {REGIONS,ROUTES,TRAIL_SEGMENTS,trailId,zoneInfo,worldLocations} from '/shared/map.js';
+const NS='http://www.w3.org/2000/svg';
+const points={emberhaven:[280,310],verdant:[275,83],frostfall:[480,83],sunstone:[480,310],moonfen:[80,215]};
+const biome={coast:'#8dc6b5',jungle:'#7ca56b',desert:'#dca765',snow:'#d9e8eb',swamp:'#a09bca',pine:'#8aaf84',mediterranean:'#c7c487',interior:'#d5bc86'};
+function svg(tag,attrs={},text=''){const node=document.createElementNS(NS,tag);for(const [k,v] of Object.entries(attrs))node.setAttribute(k,String(v));if(text)node.textContent=text;return node}
+export function renderExploration(container,ledger,detail,profile,current,renamed={}){
+ const discovered=new Set([...(profile?.visited||[]),...(profile?.seenLocations||[]),profile?.zone,current].filter(id=>typeof id==='string'&&zoneInfo(id)));
+ const map=svg('svg',{viewBox:'0 0 560 385',role:'img','aria-label':'Map of discovered locations'});
+ map.append(svg('rect',{x:8,y:8,width:544,height:369,rx:14,fill:'#1a352a',stroke:'#738867','stroke-width':1}));
+ for(let y=32;y<372;y+=28)for(let x=29;x<540;x+=28)map.append(svg('path',{d:'M'+x+' '+y+'h1v1h-1z',fill:'#81956b',opacity:'.25'}));
+ const compass=svg('g',{opacity:'.72','aria-hidden':'true'});compass.append(svg('circle',{cx:42,cy:43,r:22,fill:'none',stroke:'#a49b6c','stroke-width':1}),svg('path',{d:'M42 24L47 43 42 62 37 43Z M23 43L42 38 61 43 42 48Z',fill:'#c9b678',stroke:'#172e23','stroke-width':1}),svg('text',{x:42,y:20,'text-anchor':'middle',fill:'#d5c59a','font-size':8},'N'));map.append(compass);map.append(svg('text',{x:530,y:355,'text-anchor':'end',fill:'#a7b399','font-size':9,opacity:'.65'},'Unexplored · hidden'));
+ const label=id=>renamed[id]||zoneInfo(id)?.name||id;
+ const pos={...points},edges=[];
+ ROUTES.forEach(([from,,to],route)=>{const start=points[from],end=points[to],chain=[from];for(let i=0;i<TRAIL_SEGMENTS;i++){const id=trailId(route,i),t=(i+1)/(TRAIL_SEGMENTS+1);pos[id]=[start[0]+(end[0]-start[0])*t,start[1]+(end[1]-start[1])*t];chain.push(id)}chain.push(to);for(let i=1;i<chain.length;i++)edges.push([chain[i-1],chain[i]])});
+ for(const [a,b] of edges)if(discovered.has(a)&&discovered.has(b))map.append(svg('line',{x1:pos[a][0],y1:pos[a][1],x2:pos[b][0],y2:pos[b][1],stroke:'#aa996b','stroke-width':3,'stroke-dasharray':'5 5','stroke-linecap':'round'}));
+ for(const id of discovered){if(!pos[id])continue;const [x,y]=pos[id],town=!!REGIONS[id],color=biome[zoneInfo(id).biome]||'#d5bc86',marker=svg('g',{tabindex:0,role:'button','aria-label':label(id),class:'atlas-marker'});const name=label(id);marker.append(svg('title',{},name));if(id===current)marker.append(svg('circle',{cx:x,cy:y,r:town?23:15,fill:'none',stroke:'#ffe3a0','stroke-width':2,'stroke-dasharray':'3 3'}));
+ if(town){marker.append(svg('path',{d:'M'+(x-14)+' '+(y+9)+'v-15l14-12 14 12v15Z',fill:color,stroke:'#102219','stroke-width':2}),svg('rect',{x:x-4,y:y-3,width:8,height:12,fill:'#294537'}),svg('text',{x,y:y+26,'text-anchor':'middle',fill:'#f5e5bb','font-size':11,'font-weight':700},name.length>23?name.slice(0,20)+'…':name))}
+ else marker.append(svg('circle',{cx:x,cy:y,r:6,fill:color,stroke:'#14271d','stroke-width':2}));
+ const select=()=>{detail.textContent=name+' · '+(zoneInfo(id)?.subtitle||zoneInfo(id)?.biome)+(id===current?' · You are here':'')};marker.addEventListener('click',select);marker.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();select()}});map.append(marker)}
+ container.replaceChildren(map);detail.textContent=current&&zoneInfo(current)?'You are here: '+label(current):'Select a discovered marker';
+ const entries=worldLocations().filter(z=>discovered.has(z.id));ledger.replaceChildren();const h=document.createElement('h3');h.textContent=entries.length+(entries.length===1?' place discovered':' places discovered');ledger.append(h);const groups=new Map();for(const z of entries){const type=z.kind==='Town'?'Towns':z.kind==='Trail'?'Travel routes':'Buildings';if(!groups.has(type))groups.set(type,[]);groups.get(type).push(z)}for(const [type,zones] of groups){const box=document.createElement('section'),title=document.createElement('strong');title.textContent=type;box.append(title);for(const z of zones){const line=document.createElement('button');line.type='button';line.className='atlas-entry';line.textContent=label(z.id)+(z.id===current?' · Here':'');line.onclick=()=>{detail.textContent=label(z.id)+(z.kind==='Town'||z.kind==='Trail'?' · '+zoneInfo(z.id).subtitle:' · '+z.kind)};box.append(line)}ledger.append(box)}
+}

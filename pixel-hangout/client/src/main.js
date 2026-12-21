@@ -1,6 +1,7 @@
 import * as Phaser from '/vendor/phaser.esm.js';
 import { setupAbilityCreation } from './ability-creation.js';
 import { setupCustomNpcs } from './custom-npc-ui.js';
+import {renderExploration} from './exploration-map.js';
 import { setupWorldDice } from './world-dice.js';
 import { World } from './world.js';
 import { RACES } from '/shared/races.js';
@@ -51,7 +52,7 @@ function refreshPlayer(p){
  const gear=equipmentFor(p);renderCustomMini(p);const w=scene();if(w?.me&&p.id===selfId){w.me.equipment=gear;w.me.ghost=!!p.ghost}
  for(const id of ['dm-ghost-toggle','dm-ghost-quick']){$(id).setAttribute('aria-pressed',String(!!p.ghost));$(id).textContent=p.ghost?'Disable ghost mode':'Enable ghost mode'}const coin=(p.gold||0)+' GP';$('hud-wallet').replaceChildren(itemLabel('gold',coin));$('merchant-gold').replaceChildren(itemLabel('gold','Your gold: '+coin));const boardGold=$('board-service-gold');if(boardGold)boardGold.replaceChildren(itemLabel('gold','Your gold: '+coin));
  if(p.race!==undefined){const ctx=$('portrait').getContext('2d');ctx.clearRect(0,0,FRAME_W,FRAME_H);drawCharacter(ctx,RACES[p.race],'down',0);drawEquipment(ctx,gear,'down',0)}
- if(!$('inventory-panel').hidden)inventory();if(!$('sheet-panel').hidden&&!dmSheet)sheet();if(!$('service-panel').hidden)drawBuildingService();
+ if(!$('exploration-panel').hidden)renderMap();if(!$('inventory-panel').hidden)inventory();if(!$('sheet-panel').hidden&&!dmSheet)sheet();if(!$('service-panel').hidden)drawBuildingService();
 }
 setupCustomNpcs({socket,scene:()=>scene(),onProfile:refreshPlayer,getPosition:()=>scene()?.me,onClose:()=>{$('dm-advanced-panel').hidden=false}});
 function request(event,data){
@@ -64,10 +65,14 @@ $('settings-open').onclick=()=>{$('dm-dropdown').hidden=true;$('dm-menu').setAtt
 $('settings-close').onclick=()=>{$('settings-panel').hidden=true};
 $('keybind-form').onsubmit=e=>{e.preventDefault();if(!setBindings(Object.fromEntries(new FormData(e.target)))){$('settings-message').textContent='Each action needs a different key.';sound('error');return}updateKeyLabels();$('settings-message').textContent='Keybinds saved on this device.';sound('join')};
 $('keybind-reset').onclick=()=>{setBindings(DEFAULT_KEYS);drawKeybinds();updateKeyLabels();$('settings-message').textContent='Default controls restored.';sound('join')};updateKeyLabels();
-function modal(id){for(const m of ['inventory-panel','sheet-panel','service-panel','dm-party-panel'])$(m).hidden=m!==id?true:!$(m).hidden}
+let atlasKey="";
+$("map-toggle").onclick=()=>openMap();
+function openMap(){atlasKey="";modal('exploration-panel');if(!$('exploration-panel').hidden)renderMap()}
+function renderMap(){const current=scene()?.me?.zone||profile?.zone,renamed=window.realmLocations||{},key=JSON.stringify([profile?.id,profile?.visited,profile?.seenLocations,current,renamed]);if(key===atlasKey)return;atlasKey=key;renderExploration($('exploration-map'),$('exploration-ledger'),$('exploration-detail'),profile,current,renamed)}
+function modal(id){for(const m of ['inventory-panel','sheet-panel','service-panel','dm-party-panel','exploration-panel'])$(m).hidden=m!==id?true:!$(m).hidden}
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>{ $(b.dataset.close).hidden=true;if(b.dataset.close==='dm-party-panel')$('dm-party-toggle').setAttribute('aria-expanded','false') });
 $('inventory-toggle').onclick=()=>{modal('inventory-panel');inventory()};
-$('sheet-toggle').onclick=()=>{dmSheet=null;modal('sheet-panel');sheet()};
+$('sheet-toggle').onclick=()=>{dmSheet=null;modal('sheet-panel');sheet()};$('character-portrait-toggle').onclick=()=>{dmSheet=null;modal('sheet-panel');sheet()};
 let inventoryKey='';
 function inventory(){
  const p=profile;if(!p)return;const nextKey=JSON.stringify([p.id,p.inventory,p.gold,p.equipment,p.abilities,p.className,p.race,p.level]);if(nextKey===inventoryKey)return;inventoryKey=nextKey;const list=$('inventory-list');const savedScroll=list.scrollTop;list.replaceChildren();$('gold').replaceChildren(itemDisclosure('gold',(p.gold||0)+' GP','currency'));
@@ -119,7 +124,7 @@ function populateLocationSelectors(){
  }
  $('dm-rename-name').value=renamedLocations[$('dm-rename-location').value]||'';
 }
-socket.on('world-locations',names=>{renamedLocations=names||{};window.realmLocations=renamedLocations;populateLocationSelectors();scene()?.updateLocationNames?.(renamedLocations)});
+socket.on('world-locations',names=>{renamedLocations=names||{};window.realmLocations=renamedLocations;populateLocationSelectors();scene()?.updateLocationNames?.(renamedLocations);if(!$('exploration-panel').hidden)renderMap()});
 $('dm-rename-location').onchange=()=>{$('dm-rename-name').value=renamedLocations[$('dm-rename-location').value]||''};
 function advancedRequest(event,data){socket.timeout(5000).emit(event,data,(err,r)=>{if(err||r?.error){$('dm-advanced-status').textContent=r?.error||'Connection timed out';sound('error');return}$('dm-advanced-status').textContent=r.message||'Updated';sound('join')})}
 $('dm-rename-save').onclick=()=>advancedRequest('dm-location-name',{zone:$('dm-rename-location').value,name:$('dm-rename-name').value});
@@ -127,7 +132,7 @@ let teleportConfirm=null,teleportTimer=null;
 function resetTeleport(){teleportConfirm=null;$('dm-teleport').textContent='Teleport party';clearTimeout(teleportTimer)}
 $('dm-teleport-location').onchange=resetTeleport;$('dm-teleport-scope').onchange=resetTeleport;
 $('dm-teleport').onclick=()=>{const zone=$('dm-teleport-location').value,scope=$('dm-teleport-scope').value,key=zone+':'+scope;if(teleportConfirm!==key){teleportConfirm=key;$('dm-teleport').textContent='Confirm teleport';$('dm-advanced-status').textContent='This moves the selected party to '+$('dm-teleport-location').selectedOptions[0].textContent+'. Click again to confirm.';teleportTimer=setTimeout(resetTeleport,4500);return}resetTeleport();advancedRequest('dm-teleport',{zone,scope})};
-socket.on('world-teleport',data=>{if(!data?.zone||!zoneInfo(data.zone))return;if(tabletop.isOpen())tabletop.close();scene()?.remoteTeleport?.(data);window.worldNotice?.('Party teleported to '+(renamedLocations[data.zone]||zoneInfo(data.zone).name));$('dm-advanced-panel').hidden=true});
+socket.on('world-teleport',data=>{if(!data?.zone||!zoneInfo(data.zone))return;if(tabletop.isOpen())tabletop.close();scene()?.remoteTeleport?.(data);if(!$('exploration-panel').hidden)renderMap();window.worldNotice?.('Party teleported to '+(renamedLocations[data.zone]||zoneInfo(data.zone).name));$('dm-advanced-panel').hidden=true});
 populateLocationSelectors();
 $('dm-simple-advanced').onclick=()=>{$('dm-party-panel').hidden=true;$('dm-party-toggle').setAttribute('aria-expanded','false');$('dm-advanced-open').click()};
 $('dm-advanced-open').onclick=()=>{populateLocationSelectors();resetTeleport();fillEnvironment(getEnvironment());$('dm-dropdown').hidden=true;$('dm-menu').setAttribute('aria-expanded','false');$('dm-advanced-panel').hidden=false;$('dm-advanced-status').textContent=''};
@@ -175,9 +180,9 @@ function cast(n){if(!selfId||Date.now()-lastAction<600)return;lastAction=Date.no
 $('chat').addEventListener('submit',e=>{e.preventDefault();const s=$('message').value.trim();if(!s)return;if(Date.now()-lastChat<600){sound('error');return}lastChat=Date.now();socket.emit('chat',s);$('message').value='';$('message').blur()});
 $('chat-toggle').onclick=()=>{const v=$('chat-body').hidden=!$('chat-body').hidden;$('chat-toggle').setAttribute('aria-expanded',String(!v))};
 document.addEventListener('keydown',e=>{
- if(!$('npc-editor-panel').hidden||!$('custom-npc-panel').hidden){if(e.key==='Escape'){$('npc-editor-panel').hidden=true;$('custom-npc-panel').hidden=true}return}if(!$('dm-advanced-panel').hidden){if(e.key==='Escape')$('dm-advanced-panel').hidden=true;return}if(!$('encounter-editor').hidden){if(e.key==='Escape')$('encounter-editor').hidden=true;return}if(!$('settings-panel').hidden){if(e.key==='Escape')$('settings-panel').hidden=true;return}if(!selfId||e.repeat||tabletop.isOpen()||e.ctrlKey||e.metaKey||e.altKey||e.isComposing)return;if(['inventory-panel','sheet-panel','service-panel','dm-party-panel'].some(id=>!$(id).hidden)){if(e.key==='Escape'||(!$('inventory-panel').hidden&&isBinding(e,'inventory')))for(const id of ['inventory-panel','sheet-panel','service-panel','dm-party-panel'])$(id).hidden=true;return;}if(document.activeElement?.matches('input,select,textarea')){if(e.key==='Escape')document.activeElement.blur();return}
+ if(!$('npc-editor-panel').hidden||!$('custom-npc-panel').hidden){if(e.key==='Escape'){$('npc-editor-panel').hidden=true;$('custom-npc-panel').hidden=true}return}if(!$('dm-advanced-panel').hidden){if(e.key==='Escape')$('dm-advanced-panel').hidden=true;return}if(!$('encounter-editor').hidden){if(e.key==='Escape')$('encounter-editor').hidden=true;return}if(!$('settings-panel').hidden){if(e.key==='Escape')$('settings-panel').hidden=true;return}if(!selfId||e.repeat||tabletop.isOpen()||e.ctrlKey||e.metaKey||e.altKey||e.isComposing)return;if(['inventory-panel','sheet-panel','service-panel','dm-party-panel','exploration-panel'].some(id=>!$(id).hidden)){if(e.key==='Escape'||(!$('inventory-panel').hidden&&isBinding(e,'inventory'))||(!$('exploration-panel').hidden&&isBinding(e,'map')))for(const id of ['inventory-panel','sheet-panel','service-panel','dm-party-panel','exploration-panel'])$(id).hidden=true;return;}if(document.activeElement?.matches('input,select,textarea')){if(e.key==='Escape')document.activeElement.blur();return}
  if(e.key==='Enter'||isBinding(e,'chat')){e.preventDefault();$('chat-body').hidden=false;$('chat-toggle').setAttribute('aria-expanded','true');$('message').focus()}
- if(isBinding(e,'inventory')){e.preventDefault();modal('inventory-panel');inventory();return}if(isBinding(e,'ability1')||isBinding(e,'ability2')){e.preventDefault();cast(isBinding(e,'ability1')?0:1)}if(isBinding(e,'interact')){e.preventDefault();scene()?.interact()}if(isBinding(e,'jump')){e.preventDefault();jump()}
+ if(isBinding(e,'map')){e.preventDefault();openMap();return}if(isBinding(e,'inventory')){e.preventDefault();modal('inventory-panel');inventory();return}if(isBinding(e,'ability1')||isBinding(e,'ability2')){e.preventDefault();cast(isBinding(e,'ability1')?0:1)}if(isBinding(e,'interact')){e.preventDefault();scene()?.interact()}if(isBinding(e,'jump')){e.preventDefault();jump()}
 });
 socket.on('player',p=>{if(!players.has(p.id)&&selfId&&p.id!==selfId)log(p.name+' arrived in town.',true);players.set(p.id,p);if(p.id===selfId)refreshPlayer(p);online()});
 socket.on('left',id=>{if(players.has(id))log('An adventurer left town.',true);players.delete(id);online()});

@@ -102,8 +102,9 @@ export function travel(p,distance){
  if(p.rules?.hunger===false||!Number.isFinite(distance)||distance<0)return;
  p.travelDistance=(Number.isFinite(p.travelDistance)?Math.max(0,p.travelDistance):0)+Math.min(distance,30);while(p.travelDistance>=HUNGER_DISTANCE_PER_POINT){p.travelDistance-=HUNGER_DISTANCE_PER_POINT;p.hunger=Math.max(0,p.hunger-1)}
 }
+export function recordVisit(p,zone){if(!Array.isArray(p.seenLocations))p.seenLocations=[];if(p.seenLocations.includes(zone))return false;p.seenLocations.push(zone);return true}
 export function explore(p,zone){
- if(zone.startsWith('interior:')||p.visited.includes(zone))return null;
+ recordVisit(p,zone);if(zone.startsWith('interior:')||p.visited.includes(zone))return null;
  p.visited.push(zone);awardXP(p,zone.startsWith('trail:')?50:100);
  return 'Exploration XP earned';
 }

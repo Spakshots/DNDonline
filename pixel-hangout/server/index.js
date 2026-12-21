@@ -13,7 +13,7 @@ import {editNpc,publicNpc,customNpcInfo,customNpcAction} from '../shared/custom-
 import {claimLoot,talkToNpc} from '../shared/population.js';
 import { SPAWN, canStand, findInteraction, zoneInfo, worldLocations, teleportSpots } from '../shared/map.js';
 import { RACES } from '../shared/races.js';
-import {newCharacter,travel,explore,useItem,service,levelUp,levelDown,selectSubclass,characterCheck,setAbilities} from '../shared/rules.js';
+import {newCharacter,travel,explore,recordVisit,useItem,service,levelUp,levelDown,selectSubclass,characterCheck,setAbilities} from '../shared/rules.js';
 
 const dir = (p) => fileURLToPath(new URL(p, import.meta.url));
 const app = express();
@@ -29,7 +29,7 @@ const FACING = ['up', 'down', 'left', 'right'];
 const customNpcs=[];
 function broadcastNpcs(){for(const socket of io.of('/').sockets.values())socket.emit('custom-npcs',{public:customNpcs.map(publicNpc),...(socket.data.dm?{editor:customNpcs}:{})})}
 const publicPlayer=p=>({id:p.id,name:p.name,race:p.race,x:p.x,y:p.y,zone:p.zone,facing:p.facing,moving:p.moving,level:p.level,equipment:equipmentFor(p)});
-const profilePlayer=p=>{const {visited,studied,quests,travelDistance,lastRest,lastDice,...pub}=p;return pub};
+const profilePlayer=p=>{const {studied,quests,travelDistance,lastRest,lastDice,...pub}=p;return pub};
 const roster=p=>[...players.values()].filter(q=>q.id===p.id||!q.ghost).map(q=>q.id===p.id?profilePlayer(q):publicPlayer(q));
 
 
@@ -83,7 +83,7 @@ io.on('connection', (socket) => {
   });
   socket.on('dm-ghost',(d,reply)=>{const p=players.get(socket.id);if(typeof reply!=='function')return;if(!socket.data.dm||!p)return reply({error:'Dungeon Master permission required'});if(typeof d?.enabled!=='boolean'||!tabletop.canGhost(p.id))return reply({error:'Finish combat first.'});p.ghost=d.enabled;if(p.ghost)socket.to('world').emit('left',p.id);else socket.to('world').emit('player',publicPlayer(p));tabletop.refreshPresence();socket.emit('profile',profilePlayer(p));reply({profile:profilePlayer(p),message:p.ghost?'Ghost mode enabled.':'Ghost mode disabled.'})});
   socket.on('dm-location-name',(d,reply)=>{if(typeof reply!=='function')return;if(!socket.data.dm)return reply({error:'Dungeon Master permission required'});const z=worldLocations().find(z=>z.id===d?.zone);if(!z||typeof d.name!=='string'||d.name.length>60)return reply({error:'Invalid name or location.'});const name=d.name.trim().replace(/[\u0000-\u001f\u007f]/g,'');if(!name||name===z.name)delete locationNames[z.id];else locationNames[z.id]=name;io.to('world').emit('world-locations',locationNames);reply({message:'Location name updated.'})});
-  socket.on('dm-teleport',(d,reply)=>{if(typeof reply!=='function')return;if(!socket.data.dm||!tabletop.canTeleport())return reply({error:'Dungeon Master permission required; finish current combat first.'});const z=worldLocations().find(z=>z.id===d?.zone),party=[...players.values()],spots=z&&teleportSpots(z.id,party.length);if(!spots)return reply({error:'Choose a safe destination.'});party.forEach((p,i)=>{Object.assign(p,{...spots[i],zone:z.id,facing:'down',moving:false});io.to(p.id).emit('world-teleport',{...spots[i],zone:z.id,location:locationNames[z.id]||z.name});if(!p.ghost)io.to('world').emit('player',publicPlayer(p))});tabletop.clearExplorers(party.map(p=>p.id));reply({message:'Party teleported.'})});
+  socket.on('dm-teleport',(d,reply)=>{if(typeof reply!=='function')return;if(!socket.data.dm||!tabletop.canTeleport())return reply({error:'Dungeon Master permission required; finish current combat first.'});const z=worldLocations().find(z=>z.id===d?.zone),party=[...players.values()],spots=z&&teleportSpots(z.id,party.length);if(!spots)return reply({error:'Choose a safe destination.'});party.forEach((p,i)=>{Object.assign(p,{...spots[i],zone:z.id,facing:'down',moving:false});recordVisit(p,z.id);io.to(p.id).emit('profile',profilePlayer(p));io.to(p.id).emit('world-teleport',{...spots[i],zone:z.id,location:locationNames[z.id]||z.name});if(!p.ghost)io.to('world').emit('player',publicPlayer(p))});tabletop.clearExplorers(party.map(p=>p.id));reply({message:'Party teleported.'})});
   socket.on('claim-loot',(d,reply)=>{const p=players.get(socket.id);if(p&&typeof reply==='function')actionResult(p,reply,claimLoot(p,d?.id))});
   socket.on('talk-npc',(d,reply)=>{const p=players.get(socket.id);if(p&&typeof reply==='function'){const custom=customNpcs.find(n=>n.id===d?.id);if(custom)return reply(customNpcInfo(p,custom));const r=talkToNpc(p,d?.id);if(r.lesson){tabletop.refreshGear(p);actionResult(p,reply,r)}else reply(r)}});
   socket.on('equip-gear',(d,reply)=>{const p=players.get(socket.id);if(!p||typeof reply!=='function')return;if(!tabletop.canEquip(p.id))return reply({error:'Change equipment outside combat.'});const r=equipGear(p,d?.key,d?.slot,d?.remove===true);if(!r.error)tabletop.refreshGear(p);actionResult(p,reply,r)});

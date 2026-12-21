@@ -4,7 +4,7 @@ import {changeAbility,rollAbility,visibleAbilities} from '../shared/custom-abili
 import {createAbilityRoll,validateAssignment} from '../shared/ability-rolls.js';
 import {SPAWN,canStand,findInteraction,zoneInfo,worldLocations,teleportSpots} from '../shared/map.js';
 import {RACES} from '../shared/races.js';
-import {newCharacter,travel,explore,useItem,service,levelUp,levelDown,selectSubclass,characterCheck,setAbilities,SERVICES,campaignRules} from '../shared/rules.js';
+import {newCharacter,travel,explore,recordVisit,useItem,service,levelUp,levelDown,selectSubclass,characterCheck,setAbilities,SERVICES,campaignRules} from '../shared/rules.js';
 import {editNpc,publicNpc,customNpcInfo,customNpcAction} from '../shared/custom-npcs.js';
 import {claimLoot,talkToNpc} from '../shared/population.js';
 import {equipmentFor,equipGear} from '../shared/equipment.js';
@@ -25,7 +25,7 @@ const obstacle=(b,x,y)=>b.objects.some(o=>['building','wall'].includes(o.type)&&
 const roomBlocked=(x,y)=>x<.085||x>.915||y<.20||y>.94||[.17,.72].some(a=>[.33,.63].some(b=>x>a&&x<a+.11&&y>b&&y<b+.13));
 const buildingKind=b=>/inn|tavern|lodge|hotel/i.test(b?.label)?'inn':/market|shop|trader|smith|merchant/i.test(b?.label)?'shop':/temple|church|shrine|chapel/i.test(b?.label)?'temple':/hall|guild|palace/i.test(b?.label)?'hall':/library|study|school/i.test(b?.label)?'study':'home';
 export const publicPlayer=p=>({id:p.id,name:p.name,race:p.race,x:p.x,y:p.y,zone:p.zone,facing:p.facing,moving:p.moving,level:p.level,equipment:equipmentFor(p)});
-export function privateProfile(p){if(!p)return null;const {visited,studied,quests,travelDistance,lastRest,_moveAt,_updatedAt,_lastAct,_lastJump,_lastDice,...safe}=p;return {...safe,equipment:equipmentFor(p)}}
+export function privateProfile(p){if(!p)return null;const {studied,quests,travelDistance,lastRest,_moveAt,_updatedAt,_lastAct,_lastJump,_lastDice,...safe}=p;return {...safe,equipment:equipmentFor(p)}}
 const publicExplorer=e=>({id:e.id,name:e.name,race:e.race,x:e.x,y:e.y,inside:e.inside,moving:e.moving,facing:e.facing,at:e.at});
 export function roster(s,id,live){return Object.values(s.players).filter(p=>p.id===id||live.has(p.id)&&!p.ghost).map(p=>p.id===id?privateProfile(p):publicPlayer(p))}
 const rollInt=n=>{const range=0x100000000,ceil=range-range%n,r=new Uint32Array(1);do{crypto.getRandomValues(r)}while(r[0]>=ceil);return r[0]%n+1};
@@ -140,7 +140,7 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
   const party=Object.values(s.players).filter(p=>d.scope==='all'||live.has(p.id)).sort((a,b)=>a.id.localeCompare(b.id));
   if(!party.length)return no('No characters to move.');
   const spots=teleportSpots(z.id,party.length);if(!spots)return no('Unable to find enough safe arrival spots.');
-  party.forEach((p,i)=>{Object.assign(p,{...spots[i],zone:z.id,facing:'down',moving:false,_moveAt:now,_updatedAt:now});delete b.explorers[p.id];appendEvent(s,'world-teleport',{...spots[i],zone:z.id,location:s.locationNames?.[z.id]||z.name},p.id)});
+  party.forEach((p,i)=>{Object.assign(p,{...spots[i],zone:z.id,facing:'down',moving:false,_moveAt:now,_updatedAt:now});recordVisit(p,z.id);delete b.explorers[p.id];appendEvent(s,'world-teleport',{...spots[i],zone:z.id,location:s.locationNames?.[z.id]||z.name},p.id)});
   return yes({message:'Teleported '+party.length+' character'+(party.length===1?'':'s')+' to '+(s.locationNames?.[z.id]||z.name)+'.'});
  }
  if(event==='encounter'){

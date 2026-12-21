@@ -77,7 +77,7 @@ try{
  const js=await req('/socket.io/socket.io.js',{cookie:a});assert.equal(js.status,200);const script=await js.text();assert.match(script,/RealmConnection/);assert(!script.includes(env.DND_INVITE_PASSWORD));assert(!script.includes(env.DM_PASSWORD));
  const A=await event(a,'join',{name:'Aster',race:6}),B=await event(b,'join',{name:'Bela',race:0,className:'Wizard'});
  const aid=A.ack.id,bid=B.ack.id;assert.notEqual(aid,bid);
- assert.equal(B.ack.players.find(p=>p.id===aid).inventory,undefined);assert.equal(B.ack.players.find(p=>p.id===bid).inventory.ration,3);
+ assert.equal(B.ack.players.find(p=>p.id===aid).inventory,undefined);assert.equal(B.ack.players.find(p=>p.id===aid).visited,undefined);assert(B.snapshot.profile.visited.includes('emberhaven'));assert.equal(B.ack.players.find(p=>p.id===bid).inventory.ration,3);
  assert.equal((await poll(a)).players[0].id,bid);
  const duplicateJoin=await event(a,'join',{name:'Changed'});assert.equal(duplicateJoin.ack.players.find(p=>p.id===aid).name,'Aster');
  assert((await event(b,'board-update',{action:'active',value:true})).ack.error);
@@ -125,7 +125,7 @@ try{
  assert.equal((await realmReq('/api/poll',cc)).status,409);
  const second=await (await realmReq('/api/poll',ca)).json();assert.equal(second.profile,null);assert.equal(second.board.dm,false);assert.equal(second.realmId,ca);
  assert.equal((await form('/campaign/select',c,{realm:cc},'203.0.113.3')).headers.get('location'),'/play');
- assert.equal((await poll(c)).profile.level,6);
+ assert.equal((await poll(c)).profile.level,6);assert((await poll(c)).profile.visited.includes('emberhaven'));
  assert.equal((await form('/campaign/host',c,{name:'No duplicate host'},'203.0.113.3')).status,409);
  const privateId='private_test';
  await event(a,'board-update',{action:'upsert',object:{id:privateId,type:'text',x:.5,y:.4,label:'Secret',hidden:true,color:'gold'}});
@@ -378,7 +378,7 @@ assert(late.ack.id);assert.equal(late.snapshot.board.campaign.role,'player');ass
  assert((await event(hostAgain,'dm-teleport',{zone:'invalid',scope:'all'})).ack.error);
  const otherZone=(await poll(c)).profile.zone;
  const relocated=await event(hostAgain,'dm-teleport',{zone:'verdant',scope:'all'});assert(relocated.ack.message);
- for(const cookie of [hostAgain,b2,d]){const state=await poll(cookie);assert.equal(state.profile.zone,'verdant');assert(canStand(state.profile.x,state.profile.y,'verdant'));assert(state.events.some(e=>e.event==='world-teleport'&&e.data.zone==='verdant'));assert.equal(state.events.filter(e=>e.event==='world-teleport').length,1)}
+ for(const cookie of [hostAgain,b2,d]){const state=await poll(cookie);assert.equal(state.profile.zone,'verdant');assert(state.profile.seenLocations.includes('verdant'));assert(canStand(state.profile.x,state.profile.y,'verdant'));assert(state.events.some(e=>e.event==='world-teleport'&&e.data.zone==='verdant'));assert.equal(state.events.filter(e=>e.event==='world-teleport').length,1)}
  assert.equal((await poll(c)).profile.zone,otherZone);
  assert((await event(hostAgain,'dm-location-name',{zone:'verdant',name:''})).ack.message);assert.equal((await poll(b2)).locations.verdant,undefined);
  now+=31*24*60*60*1000;assert.equal((await req('/api/poll',{cookie:hostAgain})).status,401);

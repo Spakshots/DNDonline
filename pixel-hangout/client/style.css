@@ -197,3 +197,17 @@ body[data-light="night"] #game::after{display:none}
 #world-dice-menu .dice-private input#world-dice-private{margin:0;padding:0;flex:0 0 39px}
 #world-dice-menu .dice-private input#world-dice-private{height:22px;min-height:22px;max-height:22px;min-width:39px;max-width:39px;box-shadow:none}
 #world-dice-menu .dice-private{min-height:38px;cursor:pointer}
+.character-card-head{display:flex;align-items:center;gap:8px}
+#character-portrait-toggle{border:0;padding:0;background:transparent;min-height:0;min-width:0;flex:0 0 auto;border-radius:8px}
+#character-portrait-toggle canvas{display:block;width:41px;height:46px;image-rendering:pixelated;background:#142c25;border:1px solid #6b886e55;border-radius:8px}
+#character-portrait-toggle:hover{box-shadow:0 0 0 1px #e0c281}
+#character-toggle{flex:1;min-width:0;width:auto}
+#exploration-panel{width:min(680px,92vw);max-height:84svh;overflow:auto;scrollbar-width:none}
+#exploration-map svg{width:100%;display:block;font-family:var(--body);background:#162e24;border-radius:10px}
+.atlas-marker{cursor:pointer}.atlas-marker:hover,.atlas-marker:focus-visible{filter:brightness(1.25);outline:none}
+#exploration-detail{min-height:24px;text-align:center;color:#ead5a0;font-size:13px}
+#exploration-ledger h3{margin:5px 0 10px;font:700 17px var(--title)}
+#exploration-ledger section{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+#exploration-ledger section>strong{width:100%;color:#b5c8ab;font-size:13px}
+.atlas-entry{padding:6px 10px;font-size:12px;border:1px solid #6a896b;background:#243f31;color:#f3e4b8}
+@media(max-width:760px){#character-portrait-toggle canvas{width:28px;height:32px}.character-card-head{gap:4px}}

@@ -1,0 +1,4 @@
+import assert from 'node:assert/strict';
+import {newCharacter,recordVisit,explore} from '../shared/rules.js';
+const p=newCharacter('Ranger');
+const before=p.xp;assert(recordVisit(p,'interior:emberhaven:0'));assert(!recordVisit(p,'interior:emberhaven:0'));assert.equal(p.xp,before);assert(explore(p,'trail:0'));assert.equal(p.xp,before+50);assert.equal(explore(p,'trail:0'),null);assert.equal(explore(p,'interior:emberhaven:1'),null);assert.equal(p.xp,before+50);assert(p.seenLocations.includes('interior:emberhaven:1'));assert(!p.visited.includes('interior:emberhaven:1'));assert(recordVisit(p,'verdant'));assert(!p.visited.includes('verdant'));assert(explore(p,'verdant'));assert.equal(p.xp,before+150);console.log('PASS: discovered zones remain unique, interior and teleport tracking cannot grant XP');

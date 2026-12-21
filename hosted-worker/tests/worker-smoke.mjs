@@ -10,7 +10,7 @@ import worker from '../dist/server/index.js';
 const db=new DatabaseSync(':memory:');
 db.exec(await readFile(new URL('../drizzle/0000_hosted_dnd.sql',import.meta.url),'utf8'));
 db.prepare('INSERT INTO dnd_state(id,version,payload) VALUES(1,7,?)').run(JSON.stringify({legacy:'untouched'}));
-db.exec(await readFile(new URL('../drizzle/0001_accounts_campaigns.sql',import.meta.url),'utf8'));db.exec(await readFile(new URL('../drizzle/0002_dm_development_requests.sql',import.meta.url),'utf8'));
+db.exec(await readFile(new URL('../drizzle/0001_accounts_campaigns.sql',import.meta.url),'utf8'));db.exec(await readFile(new URL('../drizzle/0002_dm_development_requests.sql',import.meta.url),'utf8'));db.exec(await readFile(new URL('../drizzle/0003_dm_request_text.sql',import.meta.url),'utf8'));
 class LocalStatement {
  constructor(sql,params=[]){this.sql=sql;this.params=params}
  bind(...params){return new LocalStatement(this.sql,params)}
@@ -58,14 +58,14 @@ try{
  // or other campaign content is collected. Only host/download and reviewer access.
  assert.equal((await req('/dm-requests',{cookie:b})).status,403);
  const feedbackPage=await req('/dm-requests',{cookie:a});assert.equal(feedbackPage.status,200);assert.match(await feedbackPage.text(),/project owner and development assistant/);
- const fixturePdf='%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n';
+ const fixturePdf='%PDF-1.4\n1 0 obj << /Length 56 >>\nstream\nBT /F1 12 Tf (Add a lighthouse to the coast.) Tj ET\nendstream\nendobj\n%%EOF\n';
  const submitFeedback=(cookie,consent='yes',file=fixturePdf,source=origin)=>{const form=new FormData();form.set('title','Fixture feature');form.set('message','Fixture feedback only');form.set('consent',consent);form.set('pdf',new Blob([file],{type:'application/pdf'}),'fixture.pdf');return worker.fetch(new Request(origin+'/dm-requests',{method:'POST',headers:{origin:source,cookie,'cf-connecting-ip':'203.0.113.6'},body:form}),env)};
  assert.equal((await submitFeedback(b)).status,403);
  assert.equal((await submitFeedback(a,'yes',fixturePdf,'https://evil.example')).status,403);
  assert.equal((await submitFeedback(a,'no')).status,400);
  assert.equal((await submitFeedback(a,'yes','not a pdf')).status,400);
  const submitted=await submitFeedback(a);assert.equal(submitted.status,303);assert.equal(submitted.headers.get('location'),'/dm-requests?sent=1');
- const requests=db.prepare('SELECT id,pdf_name,title,status FROM dnd_development_requests').all();assert.equal(requests.length,1);const requestId=requests[0].id;assert.equal(requests[0].status,'new');
+ const requests=db.prepare('SELECT id,pdf_name,title,status FROM dnd_development_requests').all();assert.equal(requests.length,1);const requestId=requests[0].id;assert.equal(requests[0].status,'new');assert(db.prepare('SELECT text FROM dnd_development_request_text WHERE request_id=?').get(requestId).text.includes('Add a lighthouse'));assert.equal(Buffer.from(db.prepare('SELECT base64 FROM dnd_development_request_pdf_parts WHERE request_id=? ORDER BY part').all(requestId).map(r=>r.base64).join(''),'base64').toString(),fixturePdf);
  assert.equal((await req('/api/dm-requests/'+requestId+'/pdf',{cookie:b})).status,403);
  const ownPdf=await req('/api/dm-requests/'+requestId+'/pdf',{cookie:a});assert.equal(ownPdf.status,200);assert.equal(await ownPdf.text(),fixturePdf);assert.match(ownPdf.headers.get('content-disposition'),/attachment/);
  const review=(path,method='GET',token=env.DND_REVIEW_TOKEN)=>worker.fetch(new Request(origin+path,{method,headers:{Authorization:'Bearer '+token,'cf-connecting-ip':'203.0.113.9'}}),env);

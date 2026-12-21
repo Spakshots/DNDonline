@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import {DatabaseSync} from 'node:sqlite';
 import {readFile} from 'node:fs/promises';
 import worker from '../dist/server/index.js';
-const db=new DatabaseSync(':memory:');db.exec(await readFile(new URL('../drizzle/0000_hosted_dnd.sql',import.meta.url),'utf8'));db.exec(await readFile(new URL('../drizzle/0001_accounts_campaigns.sql',import.meta.url),'utf8'));db.exec(await readFile(new URL('../drizzle/0002_dm_development_requests.sql',import.meta.url),'utf8'));
+const db=new DatabaseSync(':memory:');db.exec(await readFile(new URL('../drizzle/0000_hosted_dnd.sql',import.meta.url),'utf8'));db.exec(await readFile(new URL('../drizzle/0001_accounts_campaigns.sql',import.meta.url),'utf8'));db.exec(await readFile(new URL('../drizzle/0002_dm_development_requests.sql',import.meta.url),'utf8'));db.exec(await readFile(new URL('../drizzle/0003_dm_request_text.sql',import.meta.url),'utf8'));
 const env={DND_INVITE_PASSWORD:'fixture-invite',DND_AUTH_PEPPER:'local-fixture-long-server-auth-pepper-not-production',DB:{prepare(sql){const make=params=>({sql,params,bind:(...a)=>make(a),first:async()=>db.prepare(sql).get(...params)||null,all:async()=>({results:db.prepare(sql).all(...params)}),run:async()=>({meta:{changes:Number(db.prepare(sql).run(...params).changes)}})});return make([])},async batch(stmts){db.exec('BEGIN');try{const results=stmts.map(t=>{const r=db.prepare(t.sql).run(...t.params);return {meta:{changes:Number(r.changes)}}});db.exec('COMMIT');return results}catch(e){db.exec('ROLLBACK');throw e}}}};
 const origin='https://realm.example',sleep=ms=>new Promise(r=>setTimeout(r,ms)),src=await readFile(new URL('../client/socket.io/socket.io.js',import.meta.url),'utf8');
 const sockets=[];

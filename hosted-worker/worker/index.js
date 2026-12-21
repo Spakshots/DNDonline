@@ -1,5 +1,6 @@
 // Cloudflare Worker ESM campaign entry point. Public assets remain gated; no third-party
 // login, remote DB, tunnel, or runtime Node process required. All secrets are bindings.
+import {extractPDFText} from './pdf-text.js';
 import {ASSETS} from './assets.js';
 import {freshRealm,realmEvent,snapshot,privateProfile,roster} from './realm.js';
 import {campaignRules} from '../shared/rules.js';
@@ -289,12 +290,16 @@ async function dmRequests(req,env,session,url){
  if(form.get('consent')!=='yes'||!title||(!message&&!hasFile))return feedbackPage(env,session,'Add a title, details or PDF, and confirm sharing.',400);
  const now=Date.now(),recent=await env.DB.prepare('SELECT count(*) AS n FROM dnd_development_requests WHERE campaign_id=? AND created_at>?').bind(session.campaign_id,now-86400000).first();
  if(recent?.n>=12)return feedbackPage(env,session,'Daily limit reached; use the existing requests or try tomorrow.',429);
- const id=rand(16);let name=null,size=null,hash=null;
+ const id=rand(16);let name=null,size=null,hash=null,extracted=null,rawFallback=null;
  if(hasFile){if(file.size>MAX_REQUEST_PDF||!env.BUCKET)return feedbackPage(env,session,'PDF storage is unavailable or the file exceeds 5 MB.',400);const bytes=new Uint8Array(await file.arrayBuffer());const header=new TextDecoder().decode(bytes.slice(0,8)),eof=new TextDecoder().decode(bytes.slice(-2048));if(!header.startsWith('%PDF-')||!eof.includes('%%EOF'))return feedbackPage(env,session,'Upload a valid PDF document.',400);
+  if(bytes.length<=256*1024){let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.slice(i,i+8192));rawFallback=btoa(binary)}
   name=shortText(file.name,120).replace(/[^a-zA-Z0-9._ -]/g,'_')||'instructions.pdf';if(!name.toLowerCase().endsWith('.pdf'))name+='.pdf';size=bytes.length;hash=await digest(bytes);
+  extracted=await extractPDFText(bytes);if(!message&&extracted.method!=='literal-text-best-effort')return feedbackPage(env,session,'This PDF has no reliably readable text. Include a brief written summary so the development team can review it.',400);
   await env.BUCKET.put(requestPath(session.campaign_id,id),bytes,{httpMetadata:{contentType:'application/pdf'}});
  }
  await env.DB.prepare('INSERT INTO dnd_development_requests(id,campaign_id,submitted_by,title,message,pdf_name,pdf_size,pdf_hash,created_at) VALUES(?,?,?,?,?,?,?,?,?)').bind(id,session.campaign_id,session.client_id,title,message,name,size,hash,now).run();
+ if(extracted){const parts=[];for(let i=0;i<extracted.text.length;i+=650)parts.push(extracted.text.slice(i,i+650));if(parts.length)await env.DB.batch(parts.map((text,i)=>env.DB.prepare('INSERT INTO dnd_development_request_text(request_id,part,text) VALUES(?,?,?)').bind(id,i,text)))}
+ if(rawFallback){const rows=[];for(let i=0;i<rawFallback.length;i+=800)rows.push(env.DB.prepare('INSERT INTO dnd_development_request_pdf_parts(request_id,part,base64) VALUES(?,?,?)').bind(id,i/800,rawFallback.slice(i,i+800)));for(let i=0;i<rows.length;i+=75)await env.DB.batch(rows.slice(i,i+75))}
  return redirect('/dm-requests?sent=1')
 }
 async function requestPDF(env,row){

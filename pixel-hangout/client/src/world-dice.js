@@ -1,4 +1,5 @@
 import {sound} from './audio.js';
+import {diceEquation,equationText} from '/shared/dice-presentation.js';
 import {ABILITIES} from '/shared/rules.js';
 const $=id=>document.getElementById(id);
 export function setupWorldDice(socket,getSelf,log){
@@ -18,13 +19,13 @@ export function setupWorldDice(socket,getSelf,log){
   socket.timeout(5000).emit('world-dice',{sides:n,private:dm&&$('world-dice-private').checked},(err,r)=>{busy=false;update();if(err||r?.error){$('world-dice-error').textContent=r?.error||'Roll timed out';sound('error')}else hide()})
  };
  socket.on('board-state',state=>{dm=state.dm===true&&(!state.campaign||state.campaign.role==='host');$('world-dice-private-label').hidden=!dm;if(!dm){privacy.checked=false;visibility.textContent='Everyone in your campaign sees the result.'}update()});
- function rollToast({titleText,result,description,rollingText='Rolling…',min=1,max=20,suspenseful=false,equation=null,report=()=>{}}){
+ function rollToast({titleText,result,description,rollingText='Rolling…',min=1,max=20,suspenseful=false,equation=null,instant=false,report=()=>{},onReveal=()=>{}}){
   const card=document.createElement('div');card.className='dice-toast panel'+(suspenseful?' suspenseful':'')+(equation?' check-toast':'');
   const title=document.createElement('strong');title.textContent=titleText;const die=document.createElement('div');die.className='dice-visual';const face=document.createElement('span');face.textContent=reduce?result:'?';die.append(face);
-  const caption=document.createElement('small');caption.textContent=rollingText;const sparks=document.createElement('span');sparks.className='dice-sparks';sparks.textContent='✦  ✧  ✦';if(equation){const line=document.createElement('div');line.className='check-die-line';const calc=document.createElement('span');calc.className='check-equation';calc.textContent=(equation.modifier>=0?'+ ':'− ')+Math.abs(equation.modifier)+' = '+equation.total;line.append(die,calc);card.append(title,line,caption)}else card.append(title,die,caption);if(suspenseful&&!equation)card.append(sparks);toasts.prepend(card);while(toasts.children.length>4)toasts.lastChild.remove();
+  const caption=document.createElement('small');caption.textContent=rollingText;const sparks=document.createElement('span');sparks.className='dice-sparks';sparks.textContent='✦  ✧  ✦';if(equation){const line=document.createElement('div');line.className='check-die-line';const calc=document.createElement('span');calc.className='check-equation';calc.textContent=(equation.modifier>=0?'+ ':'− ')+Math.abs(equation.modifier)+' = '+equation.total;if(calc.textContent.length>12)calc.classList.add('wide-equation');line.append(die,calc);card.append(title,line,caption)}else card.append(title,die,caption);if(suspenseful&&!equation)card.append(sparks);toasts.prepend(card);while(toasts.children.length>4)toasts.lastChild.remove();
   const duration=suspenseful?2500:720,start=performance.now();let ended=false;
-  function reveal(){if(ended)return;ended=true;face.textContent=result;die.classList.remove('rolling','slow');caption.textContent=description;if(equation){card.classList.add('check-revealed');card.setAttribute('aria-label',titleText+': '+result+(equation.modifier<0?' minus ':' plus ')+Math.abs(equation.modifier)+' equals '+equation.total)}if(suspenseful){card.classList.add('revealed');die.classList.add('landing')}report();sound(suspenseful?'dice-grand-land':'dice-land');setTimeout(()=>{card.classList.add('dice-out');setTimeout(()=>card.remove(),220)},suspenseful?3500:3200)}
-  if(reduce){reveal();return}
+  function reveal(){if(ended)return;ended=true;face.textContent=result;die.classList.remove('rolling','slow');caption.textContent=description;if(equation){card.classList.add('check-revealed');card.setAttribute('aria-label',titleText+': '+result+(equation.modifier<0?' minus ':' plus ')+Math.abs(equation.modifier)+' equals '+equation.total)}if(suspenseful){card.classList.add('revealed');die.classList.add('landing')}report();sound(suspenseful?'dice-grand-land':'dice-land');onReveal();setTimeout(()=>{card.classList.add('dice-out');setTimeout(()=>card.remove(),220)},suspenseful?3500:3200)}
+  if(reduce||instant){reveal();return}
   die.classList.add('rolling');sound(suspenseful?'dice-suspense':'dice-roll');
   function flicker(){if(ended)return;const progress=Math.min(1,(performance.now()-start)/duration);if(progress>=1){reveal();return}face.textContent=String(min+Math.floor(Math.random()*(max-min+1)));if(suspenseful&&progress>.66)die.classList.add('slow');setTimeout(flicker,suspenseful?Math.min(duration*(1-progress),55+330*progress*progress*progress):75)}
   flicker();setTimeout(reveal,duration);
@@ -39,9 +40,28 @@ export function setupWorldDice(socket,getSelf,log){
   const name=String(r.name||'Adventurer').slice(0,80);rollToast({titleText:(r.private?'Private · ':'')+name+' · d'+r.sides,result:r.result,description:'Rolled '+r.result,min:1,max:r.sides,suspenseful:r.suspenseful===true,report:()=>log((r.private?'Private · ':'')+name+' rolled '+r.result+' on d'+r.sides,true)});
  });
  socket.on('ability-dice-result',r=>{
-  if(!r||!Array.isArray(r.dice)||!r.dice.length||r.dice.length>12||!Number.isInteger(r.sides)||!Number.isFinite(r.total))return;
-  rollToast({titleText:String(r.character)+' · '+String(r.name),result:r.total,description:'['+r.dice.join(', ')+'] '+(r.bonus>=0?'+':'')+r.bonus+' · '+r.damageType+' · roll only',rollingText:'Rolling '+r.dice.length+'d'+r.sides+'…',min:r.dice.length,max:r.dice.length*r.sides,suspenseful:r.suspenseful===true,report:()=>log(r.character+' · '+r.name+' rolled '+r.total+' '+r.damageType+' (no target)',true)});
+  if(!r)return;const calc=diceEquation(r.dice,r.sides,r.bonus,r.total,{minClamp:true});if(!calc)return;
+  const title=String(r.character)+' · '+String(r.name),desc=calc.breakdown+(calc.raw!==calc.actual?'Minimum 0 · ':'')+String(r.damageType)+' · roll only';
+  rollToast({...calc,titleText:title,description:desc,rollingText:'Rolling '+r.dice.length+'d'+r.sides+'…',suspenseful:r.suspenseful===true,report:()=>log(title+': '+equationText(calc.result,r.bonus,calc.raw)+(calc.raw!==r.total?' (minimum 0)':'')+' · '+r.damageType,true)});
  });
- socket.on('board-roll',r=>{if(r?.suspenseful&&Array.isArray(r.dice)&&r.dice.length&&Number.isFinite(r.total))rollToast({titleText:(r.private?'Private DM':'Dungeon Master')+' · '+r.dice.length+'d'+r.sides,result:r.total,description:'['+r.dice.join(', ')+'] '+(r.modifier>=0?'+':'')+r.modifier,min:r.dice.length,max:r.dice.length*r.sides,suspenseful:true})});
+ socket.on('board-roll',r=>{
+  if(!r)return;const calc=diceEquation(r.dice,r.sides,r.modifier,r.total);if(!calc)return;
+  rollToast({...calc,titleText:(r.private?'Private DM':'Dungeon Master')+' · '+r.dice.length+'d'+r.sides,description:calc.breakdown+'Roll result',rollingText:'Rolling '+r.dice.length+'d'+r.sides+'…',suspenseful:r.suspenseful===true});
+ });
+ socket.on('board-attack-result',r=>{
+  if(!r)return;const suspenseful=r.suspenseful===true,title=String(r.attack)+' · '+String(r.weapon||'Attack');
+  function damageRoll(){
+   const raw=r.kind==='heal'?r.rawHealing:r.damage,calc=diceEquation(r.damageDice,r.damageSides,r.damageBonus,raw,{minClamp:true});
+   if(!calc){
+    if(r.kind!=='heal'&&r.hit&&Array.isArray(r.damageDice)&&r.damageDice.length===0&&Number.isInteger(r.damageBonus)&&Number.isInteger(r.damage))rollToast({titleText:title+' · Damage',description:'Fixed '+r.damage+' damage',result:0,min:0,max:0,equation:{modifier:r.damageBonus,total:r.damageBonus},instant:true,suspenseful:false});
+    return
+   }
+   const applied=r.kind==='heal'?' · '+r.healing+' HP restored':' · '+r.remaining+' HP remaining';
+   rollToast({...calc,titleText:title+(r.kind==='heal'?' · Healing':' · Damage'),description:calc.breakdown+(calc.raw!==calc.actual?'Minimum 0 · ':'')+(r.damageType||'damage')+applied,rollingText:'Rolling '+r.damageDice.length+'d'+r.damageSides+'…',suspenseful});
+  }
+  if(r.kind==='heal'){damageRoll();return}
+  if(!Number.isInteger(r.natural)||r.natural<1||r.natural>20||!Number.isInteger(r.bonus)||r.total!==r.natural+r.bonus)return;
+  rollToast({titleText:title+' · To hit',result:r.natural,min:1,max:20,equation:{modifier:r.bonus,total:r.total},description:(r.mode==='normal'?'':r.mode+' ['+r.rolls.join(', ')+'] · ')+(r.critical?'Critical hit':r.hit?'Hit':'Miss')+' · AC '+r.ac,suspenseful,onReveal:()=>{if(r.hit)setTimeout(damageRoll,200)}});
+ });
  update();
 }

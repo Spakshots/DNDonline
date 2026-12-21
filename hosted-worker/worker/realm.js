@@ -114,7 +114,7 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
  if(event==='dm-enemy-control'){
   const r=controlEnemy(b,s.players,id,dm,d,rollInt);if(r.error)return no(r.error);
   if(r.actionResult)appendEvent(s,'board-action-result',r.actionResult);
-  if(r.attackResult)appendEvent(s,'board-attack-result',r.attackResult);
+  if(r.attackResult)appendEvent(s,'board-attack-result',{...r.attackResult,suspenseful:!!b.suspensefulDice});
   b.revision++;return yes({enemy:r.enemy,message:r.message});
  }
  if(event==='dm-spectate'){
@@ -248,7 +248,7 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
   if(b.objects.some(o=>(o.id===d?.attackerId||o.id===d?.targetId)&&s.players[o.ownerId]?.ghost))return no('Choose a visible combat token.');
   const a=b.objects.find(o=>o.id===d?.attackerId),t=b.objects.find(o=>o.id===d?.targetId);
   const result=resolveAttack(b,a,t,id,dm,a?.ownerId?s.players[a.ownerId]:null,rollInt,d?.abilityId||null);if(result.error)return no(result.error);
-  b.revision++;appendEvent(s,'board-attack-result',result,a.hidden||t.hidden?id:null);return yes();
+  b.revision++;appendEvent(s,'board-attack-result',{...result,suspenseful:!!b.suspensefulDice},a.hidden||t.hidden?id:null);return yes();
  }
  if(event==='board-token-move'){const error=moveToken(b,b.objects.find(o=>o.id===d?.id),id,d);if(error)return no(error);b.revision++;return yes()}
  if(event.startsWith('board-')){

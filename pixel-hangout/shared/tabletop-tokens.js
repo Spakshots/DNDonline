@@ -92,7 +92,7 @@ export function resolveAttack(b,a,t,actor,dm,owner,roll,abilityId=null){
  if(custom?.type==='heal'){
   const dice=Array.from({length:custom.count},()=>roll(custom.die)),healing=Math.max(0,dice.reduce((sum,x)=>sum+x,custom.damage)),previous=t.hp??10;
   t.hp=Math.min(t.maxHp??10,previous+healing);a.attackRound=b.round;a.lastAction='heal';
-  return {attackerId:a.id,targetId:t.id,attack:a.label||'Token',target:t.label||'Token',weapon:custom.name,healing:t.hp-previous,damageDice:dice,remaining:t.hp,kind:'heal',damageType:'Healing'}
+  return {attackerId:a.id,targetId:t.id,attack:a.label||'Token',target:t.label||'Token',weapon:custom.name,healing:t.hp-previous,rawHealing:healing,damageDice:dice,damageSides:custom.die,damageBonus:custom.damage,remaining:t.hp,kind:'heal',damageType:'Healing'}
  }
  const advantage=(['Blinded','Paralyzed','Petrified','Stunned','Unconscious','Restrained'].includes(t.condition)||a.condition==='Invisible'||(t.condition==='Prone'&&distance<=5));
  const disadvantage=(['Blinded','Poisoned','Prone','Restrained','Frightened'].includes(a.condition)||t.condition==='Invisible'||(t.condition==='Prone'&&distance>5)||dodging(b,t));
@@ -105,7 +105,7 @@ export function resolveAttack(b,a,t,actor,dm,owner,roll,abilityId=null){
  const previous=t.hp??10;
  a.attackRound=b.round;a.lastAction='attack';
  if(hit){t.maxHp=t.maxHp??10;t.ac=ac;t.hp=Math.max(0,previous-damage)}
- return {attackerId:a.id,targetId:t.id,attack:a.label||'Token',target:t.label||'Token',weapon:profile.name,rolls,natural,mode,bonus:profile.bonus,total,ac,hit,critical,damage,damageDice,remaining:t.hp??previous,damageType:custom?.damageType||null};
+ return {attackerId:a.id,targetId:t.id,attack:a.label||'Token',target:t.label||'Token',weapon:profile.name,rolls,natural,mode,bonus:profile.bonus,total,ac,hit,critical,damage,damageDice,damageSides:profile.die,damageBonus:profile.damage,remaining:t.hp??previous,damageType:custom?.damageType||null};
 }
 
 export function syncTokenGear(o,p){if(o?.type==='token'&&o.ownerId===p.id){o.equipment=equipmentFor(p);if(o.autoGear===true){o.ac=armorClass(p);o.speed=equipmentSpeed(p)}}}

@@ -62,7 +62,7 @@ export function attachTabletop(io,{getPlayer=()=>null,getPlayers=()=>[],getWorld
    const keep=new Set([image?hash(image).toString('hex'):null,...(saveStore.sessionSaves||[]).map(x=>x.payload.board?.mapId),saveStore.rollback?.payload.board?.mapId]);for(const k of snapshotAssets.keys())if(!keep.has(k))snapshotAssets.delete(k);
    ack(r)
   });
-  s.on('dm-enemy-control',(d,ack)=>{if(typeof ack!=='function'||!requireDM(s,ack))return;const b={active,grid,round,activeTurn,turns,objects:[...objects.values()],encounter};const r=controlEnemy(b,Object.fromEntries(getPlayers().map(p=>[p.id,p])),s.id,true,d,n=>randomInt(1,n+1));if(r.error)return ack(r);if(r.actionResult)io.emit('board-action-result',r.actionResult);if(r.attackResult)io.emit('board-attack-result',r.attackResult);sync();ack({enemy:r.enemy,message:r.message})});
+  s.on('dm-enemy-control',(d,ack)=>{if(typeof ack!=='function'||!requireDM(s,ack))return;const b={active,grid,round,activeTurn,turns,objects:[...objects.values()],encounter};const r=controlEnemy(b,Object.fromEntries(getPlayers().map(p=>[p.id,p])),s.id,true,d,n=>randomInt(1,n+1));if(r.error)return ack(r);if(r.actionResult)io.emit('board-action-result',r.actionResult);if(r.attackResult)io.emit('board-attack-result',{...r.attackResult,suspenseful:suspensefulDice});sync();ack({enemy:r.enemy,message:r.message})});
   s.on('dm-trigger',(d,ack)=>{
    if(typeof ack!=='function'||!requireDM(s,ack))return;
    const board={active,grid,round,activeTurn,turns,objects:[...objects.values()],encounter,encounterDraft,environment};
@@ -129,7 +129,7 @@ export function attachTabletop(io,{getPlayer=()=>null,getPlayers=()=>[],getWorld
    const a=objects.get(d?.attackerId),t=objects.get(d?.targetId);if(getPlayer(a?.ownerId)?.ghost||getPlayer(t?.ownerId)?.ghost)return ack({error:'Choose a visible combat token.'});
    const result=resolveAttack({active,grid,round,activeTurn,turns},a,t,p.id,!!s.data.dm,a?.ownerId?getPlayer(a.ownerId):null,n=>randomInt(1,n+1),d?.abilityId||null);
    if(result.error)return ack(result);sync();
-   if(a.hidden||t.hidden){for(const socket of io.sockets.sockets.values())if(socket.data.dm)socket.emit('board-attack-result',result)}else io.emit('board-attack-result',result);
+   if(a.hidden||t.hidden){for(const socket of io.sockets.sockets.values())if(socket.data.dm)socket.emit('board-attack-result',{...result,suspenseful:suspensefulDice})}else io.emit('board-attack-result',{...result,suspenseful:suspensefulDice});
    ack({ok:true});
   });
   s.on('board-token-move',(d,ack)=>{if(typeof ack!=='function')return;const p=getPlayer(s.id);if(!p)return ack({error:'Join the realm first'});const error=moveToken({active,grid,round,activeTurn},objects.get(d?.id),p.id,d);if(error)return ack({error});sync();ack({ok:true})});

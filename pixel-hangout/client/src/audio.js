@@ -1,12 +1,24 @@
 let context,ambientNode=null,ambientGain=null,ambientKind='off',ambientVol=0, muted = localStorage.getItem('pixel-sound') === 'off';
 export function isMuted(){return muted}
 export function toggleMuted(){muted=!muted;if(ambientGain&&context)ambientGain.gain.setTargetAtTime(muted?0:ambientVol,context.currentTime,.12);localStorage.setItem('pixel-sound',muted?'off':'on');return muted}
+// Short filtered noise and resonant taps imitate dice tumbling on a wooden table.
+function diceClacks(c,t,kind){
+ const offsets=kind==='dice-suspense'?[0,.09,.19,.30,.43,.58,.76,.97,1.22,1.52,1.86,2.17]:kind==='dice-roll'?[0,.064,.13,.205,.29,.39,.52]:kind==='dice-grand-land'?[0,.055]:[0];
+ const final=kind.includes('land');
+ for(const [i,off] of offsets.entries()){
+  const dur=final?.075:.038,n=Math.floor(c.sampleRate*dur),buffer=c.createBuffer(1,n,c.sampleRate),samples=buffer.getChannelData(0);
+  for(let j=0;j<n;j++){const position=j/n;samples[j]=(Math.random()*2-1)*Math.min(1,position*55)*Math.pow(1-position,3)}
+  const source=c.createBufferSource(),filter=c.createBiquadFilter(),gain=c.createGain(),at=t+off,vol=final?.065:Math.max(.018,.046-i*.0018);source.buffer=buffer;filter.type='bandpass';filter.frequency.value=final?800:1400+(i%3)*300;filter.Q.value=.8;gain.gain.value=vol;source.connect(filter);filter.connect(gain);gain.connect(c.destination);source.start(at);
+  const o=c.createOscillator(),wood=c.createGain();o.type='triangle';o.frequency.setValueAtTime(final?150:230+(i%4)*55,at);o.frequency.exponentialRampToValueAtTime(final?90:160,at+dur);wood.gain.setValueAtTime(.0001,at);wood.gain.exponentialRampToValueAtTime(final?.03:.012,at+.004);wood.gain.exponentialRampToValueAtTime(.0001,at+dur);o.connect(wood);wood.connect(c.destination);o.start(at);o.stop(at+dur+.01);
+ }
+}
 export function sound(kind='click'){
   if(muted)return;
   try {
     context ||= new (window.AudioContext || window.webkitAudioContext)();
     if(context.state==='suspended')context.resume().catch(()=>{});
     const t=context.currentTime;
+    if(kind.startsWith('dice-')){diceClacks(context,t,kind);if(kind==='dice-roll')return;}
     if(kind.startsWith('step-')){
       const surface=kind.slice(5),spec=({grass:[1100,.025,.055],stone:[300,.032,.038],sand:[650,.022,.075],wood:[360,.025,.07],snow:[1300,.012,.13],bridge:[260,.028,.10],dirt:[500,.023,.065],mud:[240,.02,.08]})[surface]||[900,.02,.05];
       const [hz,vol,dur]=spec,n=Math.floor(context.sampleRate*dur),buf=context.createBuffer(1,n,context.sampleRate),v=buf.getChannelData(0);

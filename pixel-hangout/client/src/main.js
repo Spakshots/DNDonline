@@ -18,15 +18,6 @@ $('race').addEventListener('change',()=>{preview();sound('choose')});
 for(const [id,delta] of [['prev-race',-1],['next-race',1]])$(id).onclick=()=>{$('race').value=String((Number($('race').value)+delta+RACES.length)%RACES.length);preview()};
 preview();if(!reduced)setInterval(()=>{if(!selfId)preview(Math.floor(performance.now()/500)%4)},500);
 const ground=$('lobby-map');ground.width=640;ground.height=360;paintMysticForest(ground.getContext('2d'));
-const mini=$('minimap'),mc=mini.getContext('2d');mc.imageSmoothingEnabled=false;const mapCanvas=document.createElement('canvas');mapCanvas.width=COLS*TILE;mapCanvas.height=ROWS*TILE;let lastMap=null;
-function mapRefresh(){
- const zone=players.get(selfId)?.zone||'emberhaven';if(zone!==lastMap){paintZone(mapCanvas.getContext('2d'),zone);lastMap=zone;}mc.clearRect(0,0,mini.width,mini.height);mc.drawImage(mapCanvas,0,0,mini.width,mini.height);
- for(const gate of interactions(zone)){const x=gate.x/(COLS*TILE)*mini.width,y=gate.y/(ROWS*TILE)*mini.height;mc.fillStyle=gate.direction?'#ffd68a':'#d5e7b0';mc.fillRect(x-1,y-1,gate.direction?3:2,gate.direction?3:2)}
- for(const [id,p] of players){if((p.zone||'emberhaven')!==zone)continue;const x=p.x/(COLS*TILE)*mini.width,y=p.y/(ROWS*TILE)*mini.height;
- mc.fillStyle='#101e1b';mc.fillRect(x-2,y-2,5,5);mc.fillStyle=id===selfId?'#ffe2a4':'#9ce9c4';mc.fillRect(x-1,y-1,3,3)}
- const scene=game?.scene.getScene('world'),cam=scene?.cameras?.main;
- if(cam){const view=cam.worldView;mc.strokeStyle='#f1e3b6';mc.lineWidth=.7;mc.strokeRect(view.x/4,view.y/4,view.width/4,view.height/4)}
-}
 const lobbyMotes=$('motes'),moteCtx=lobbyMotes.getContext('2d');
 const motes=Array.from({length:48},(_,i)=>({x:((i*139)%997)/997,y:((i*83)%509)/509,phase:i*1.7,speed:.01+(i%5)*.002}));
 function air(t){if(selfId)return;const w=lobbyMotes.clientWidth,h=lobbyMotes.clientHeight;if(lobbyMotes.width!==w||lobbyMotes.height!==h){lobbyMotes.width=w;lobbyMotes.height=h}moteCtx.clearRect(0,0,w,h);
@@ -108,7 +99,7 @@ function enter(data){
  race.actions.forEach((label,n)=>{const button=document.createElement('button');const key=document.createElement('span');key.className='action-key';key.textContent=(n+1)+'.';button.append(key,document.createTextNode(label));button.onclick=()=>{cast(n);button.blur()};$('actions').append(button)});
  refreshPlayer(me);online();log('Welcome to Emberhaven, '+me.name+'.',true);status.hidden=true;sound('join');
  game=new Phaser.Game({type:Phaser.AUTO,parent:'game',pixelArt:true,backgroundColor:'#25544c',scale:{mode:Phaser.Scale.RESIZE}});
- game.scene.add('world',World,true,{socket,players,selfId,held,reduced});window.game=game;setInterval(mapRefresh,100);mapRefresh()
+ game.scene.add('world',World,true,{socket,players,selfId,held,reduced});window.game=game
 }
 form.addEventListener('submit',e=>{e.preventDefault();if(selfId||joining)return;
  if(!socket.connected){show('The realm is still connecting. Try again in a moment.');sound('error');return}

@@ -12,7 +12,7 @@ import {changeAbility,rollAbility,visibleAbilities} from '../shared/custom-abili
 import {createAbilityRoll,validateAssignment} from '../shared/ability-rolls.js';
 import {SPAWN,canStand,findInteraction,zoneInfo,worldLocations,teleportSpots,nearInteriorService} from '../shared/map.js';
 import {RACES} from '../shared/races.js';
-import {newCharacter,travel,explore,recordVisit,useItem,service,levelUp,levelDown,selectSubclass,characterCheck,setAbilities,SERVICES,campaignRules,validPriceMultiplier,quoteMatches,taxQuoteMatches,conductDialogue,activeBigotTax} from '../shared/rules.js';
+import {newCharacter,travel,explore,recordVisit,useItem,service,levelUp,levelDown,selectSubclass,characterCheck,setAbilities,setSkillTraining,SERVICES,campaignRules,validPriceMultiplier,quoteMatches,taxQuoteMatches,conductDialogue,activeBigotTax} from '../shared/rules.js';
 import {editNpc,publicNpc,customNpcInfo,customNpcAction} from '../shared/custom-npcs.js';
 import {claimLoot,talkToNpc,populationFor,npcPosition,conductAvoidanceTargets,nearbyConductActors,applyNpcConductMotion,livingNpcPosition,normalizeCrowdedPatrols} from '../shared/population.js';
 import {equipmentFor,equipGear} from '../shared/equipment.js';
@@ -205,6 +205,7 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
   if(d.action==='level'){const r=levelUp(target,target.className,true);if(r.error)return no(r.error);message=target.name+' reached level '+target.level}
   else if(d.action==='level-down'){const r=levelDown(target,d.className||target.className);if(r.error)return no(r.error);message=target.name+' reduced to level '+target.level}
   else if(d.action==='abilities'){const prior={...target.abilities};const r=setAbilities(target,d.scores);if(r.error)return no(r.error);for(const o of b.objects)syncTokenGear(o,target);b.revision++;const diff=Object.keys(prior).filter(k=>prior[k]!==target.abilities[k]).map(k=>{const n=target.abilities[k]-prior[k];return (n>0?'+':'')+n+' '+k});message=target.name+(diff.length?' · '+diff.join(', '):' ability scores unchanged');}
+  else if(d.action==='skill-training'){const r=setSkillTraining(target,d.skill,d.training);if(r.error)return no(r.error);message=target.name+' · '+r.message;}
   else if(d.action==='dice-lock'&&typeof d.enabled==='boolean'){target.diceLocked=d.enabled;message=target.name+' free dice rolls '+(d.enabled?'locked':'unlocked');}
   else if(d.action==='check-lock'&&typeof d.enabled==='boolean'){target.checkLocked=d.enabled;message=target.name+' character checks '+(d.enabled?'locked':'unlocked');}
   else if(d.action==='clear-conduct-tax'){if(activeBigotTax(target,now)===1)return no('This player has no active Bigot Tax.');target.bigotTaxUntil=0;target._updatedAt=now;appendEvent(s,'conduct-cleared',{message:'The Dungeon Master removed your Bigot Tax.'},target.id);return yes({message:target.name+' Bigot Tax removed.',character:privateProfile(target)})}

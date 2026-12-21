@@ -287,8 +287,13 @@ assert(late.ack.id);assert.equal(late.snapshot.board.campaign.role,'player');ass
  assert.deepEqual(changed.abilities,scores);assert(changed.maxHp>=beforeHP);assert.deepEqual((await poll(d)).profile.abilities,scores);
  assert((await event(d,'roll-check',{kind:'save',ability:'DEX'})).ack.roll);
  now+=1100;const check=(await event(d,'roll-check',{kind:'skill',skill:'Perception'})).ack.roll;assert.equal(check.modifier,5);
+ assert((await event(d,'dm-character',{id:late.ack.id,action:'skill-training',skill:'Perception',training:2})).ack.error);
+ const trained=(await event(hostAgain,'dm-character',{id:late.ack.id,action:'skill-training',skill:'Perception',training:2})).ack.character;assert(trained.skillExpertise.includes('Perception'));now+=1100;
+ const advantage=(await event(d,'roll-check',{kind:'skill',skill:'Perception',mode:'advantage'})).ack.roll;assert.equal(advantage.rolls.length,2);assert.equal(advantage.face,Math.max(...advantage.rolls));assert.equal(advantage.modifier,5+2*trained.proficiency);
+ now+=1100;const disadvantage=(await event(d,'roll-check',{kind:'skill',skill:'Perception',mode:'disadvantage'})).ack.roll;assert.equal(disadvantage.face,Math.min(...disadvantage.rolls));assert.equal(disadvantage.total,disadvantage.face+disadvantage.modifier);
+ 
  assert((await event(d,'roll-check',{kind:'skill',skill:'fake'})).ack.error);
- const checkEvent=(await poll(hostAgain)).events.filter(e=>e.event==='check-result').at(-1);assert.equal(checkEvent.data.total,check.face+check.modifier);assert.equal(checkEvent.data.name,'Late Scout');assert(!(await poll(c)).events.some(e=>e.event==='check-result'));
+ const checkEvent=(await poll(hostAgain)).events.filter(e=>e.event==='check-result').at(-1);assert.equal(checkEvent.data.total,disadvantage.face+disadvantage.modifier);assert.equal(checkEvent.data.mode,"disadvantage");assert.equal(checkEvent.data.name,'Late Scout');assert(!(await poll(c)).events.some(e=>e.event==='check-result'));
  assert((await event(d,'dm-roll-check',{id:late.ack.id,ability:'CON'})).ack.error);now+=1100;const dmCheck=(await event(hostAgain,'dm-roll-check',{id:late.ack.id,ability:'CON'})).ack.roll;assert(dmCheck);assert.equal((await poll(d)).events.filter(e=>e.event==='check-result').at(-1).data.name,'DM for Late Scout');now+=1100;
 
 

@@ -197,21 +197,26 @@ export function service(p,kind,id,zone,now=Date.now(),multiplier=1){
 export function d20(p,ability,trained=false,advantage=0,random=Math.random){
  if(!ABILITIES.includes(ability))return null;
  const roll=()=>1+Math.floor(random()*20),a=roll(),b=advantage?roll():null;
- const face=advantage>0?Math.max(a,b):advantage<0?Math.min(a,b):a;
- return {rolls:b===null?[a]:[a,b],face,modifier:modifier(p.abilities[ability])+(trained?p.proficiency:0),total:face+modifier(p.abilities[ability])+(trained?p.proficiency:0)};
+ const face=advantage>0?Math.max(a,b):advantage<0?Math.min(a,b):a,training=trained===2?2:trained?1:0,bonus=modifier(p.abilities[ability])+training*p.proficiency;
+ return {rolls:b===null?[a]:[a,b],face,modifier:bonus,total:face+bonus};
 }
 
 // Character-sheet checks: primary-class saving throws from the 2024 rules.
 // Skills are initially untrained rather than silently choosing the player's proficiencies.
 export const SAVES=Object.freeze({Barbarian:['STR','CON'],Bard:['DEX','CHA'],Cleric:['WIS','CHA'],Druid:['INT','WIS'],Fighter:['STR','CON'],Monk:['STR','DEX'],Paladin:['WIS','CHA'],Ranger:['STR','DEX'],Rogue:['DEX','INT'],Sorcerer:['CON','CHA'],Warlock:['WIS','CHA'],Wizard:['INT','WIS']});
 export const SKILLS=Object.freeze({Acrobatics:'DEX','Animal Handling':'WIS',Arcana:'INT',Athletics:'STR',Deception:'CHA',History:'INT',Insight:'WIS',Intimidation:'CHA',Investigation:'INT',Medicine:'WIS',Nature:'INT',Perception:'WIS',Performance:'CHA',Persuasion:'CHA',Religion:'INT','Sleight of Hand':'DEX',Stealth:'DEX',Survival:'WIS'});
-export function skillTrained(p,skill){return Array.isArray(p.skillProficiencies)&&p.skillProficiencies.includes(skill)}
+export function skillTraining(p,skill){return Array.isArray(p.skillProficiencies)&&p.skillProficiencies.includes(skill)?(Array.isArray(p.skillExpertise)&&p.skillExpertise.includes(skill)?2:1):0}
+export function skillTrained(p,skill){return skillTraining(p,skill)>0}
+export function setSkillTraining(p,skill,training){if(!Object.hasOwn(SKILLS,skill)||![0,1,2].includes(training))return {error:'Choose a skill and training level.'};const known=new Set((Array.isArray(p.skillProficiencies)?p.skillProficiencies:[]).filter(k=>Object.hasOwn(SKILLS,k))),expert=new Set((Array.isArray(p.skillExpertise)?p.skillExpertise:[]).filter(k=>known.has(k)));if(training){known.add(skill);if(training===2)expert.add(skill);else expert.delete(skill)}else{known.delete(skill);expert.delete(skill)}p.skillProficiencies=[...known];p.skillExpertise=[...expert];return {message:skill+' · '+['Untrained','Proficient','Expertise'][training]}}
+
 export function checkInfo(p,d){
- if(d?.kind==='skill'){if(!Object.hasOwn(SKILLS,d.skill))return null;return {ability:SKILLS[d.skill],trained:skillTrained(p,d.skill),label:d.skill}}
+ if(d?.kind==='skill'){if(!Object.hasOwn(SKILLS,d.skill))return null;return {ability:SKILLS[d.skill],trained:skillTraining(p,d.skill),label:d.skill}}
  if(!ABILITIES.includes(d?.ability))return null;
  return {ability:d.ability,trained:d.kind==='save'&&!!SAVES[p.className]?.includes(d.ability),label:d.ability+(d.kind==='save'?' save':' check')}
 }
-export function characterCheck(p,d,random=Math.random){const q=checkInfo(p,d);if(!q)return null;return {...d20(p,q.ability,q.trained,0,random),label:q.label}}
+// 2024 Free Rules: use the higher/lower of two d20s when Advantage/Disadvantage applies.
+// https://www.dndbeyond.com/sources/dnd/br-2024/playing-the-game
+export function characterCheck(p,d,random=Math.random){const q=checkInfo(p,d),mode=d?.mode??'normal';if(!q||!['normal','advantage','disadvantage'].includes(mode))return null;return {...d20(p,q.ability,q.trained,mode==='advantage'?1:mode==='disadvantage'?-1:0,random),label:q.label,mode}}
 export function setAbilities(p,scores){
  if(!scores||typeof scores!=='object'||!ABILITIES.every(k=>Number.isInteger(scores[k])&&scores[k]>=1&&scores[k]<=20))return {error:'Every ability must be a whole number from 1 to 20.'};
  const oldCon=modifier(p.abilities.CON),newCon=modifier(scores.CON),oldMax=p.maxHp;

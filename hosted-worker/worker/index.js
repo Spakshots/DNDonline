@@ -23,7 +23,7 @@ function portalAllowed(req,env){
  return sameOrigin(req)||(env.PORTAL_ORIGINS||'').split(',').map(x=>x.trim()).filter(Boolean).includes(origin)
 }
 const redirect=(to,cookie)=>new Response(null,{status:303,headers:{Location:to,...noCache,...(cookie?{'Set-Cookie':cookie}:{})}});
-const cookie=(name,token,maxAge)=>name+'='+token+'; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age='+maxAge;
+const cookie=(name,token,maxAge)=>name+'='+token+'; Path=/; HttpOnly; Secure; SameSite=Lax'+(maxAge===null||maxAge===undefined?'':'; Max-Age='+maxAge);
 async function body(req,limit){
  const len=Number(req.headers.get('content-length')||0);if(len>limit)throw new Error('payload-too-large');
  const reader=req.body?.getReader();if(!reader)return '';
@@ -32,17 +32,19 @@ async function body(req,limit){
 const escapeHTML=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pageSecurity="default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; script-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 function accessPage(heading,content,note='',status=200){
- const markup='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DNDonline · '+escapeHTML(heading)+'</title><link rel="icon" type="image/svg+xml" sizes="96x96" href="/favicon.svg?v=5"><meta name="description" content="DNDonline: a multiplayer pixel-art tabletop adventure. Sign in, host a campaign or join friends with their campaign code."><style>*{box-sizing:border-box}body{margin:0;color:#f1dfb0;font:16px ui-monospace,monospace;background:radial-gradient(ellipse at 50% 25%,#284a3f,#0e211e 70%);min-height:100svh;display:grid;place-items:center;padding:18px}main{width:min(460px,100%);padding:30px;border:1px solid #63846a;border-radius:12px;background:#183129;box-shadow:0 18px 80px #0c1713}h1{font-size:34px;margin:0 0 12px}h2{font-size:21px;margin:8px 0}p{line-height:1.5;color:#c8c4aa}form{display:grid;gap:12px;margin:15px 0}input,select,textarea,button,.button{font:inherit;padding:13px;border-radius:6px}input,select,textarea{border:1px solid #63846a;background:#10231c;color:#f7e6be;min-width:0;width:100%}button,.button{display:block;text-align:center;background:#ddbd75;border:0;color:#14251c;font-weight:bold;cursor:pointer;text-decoration:none}a{color:#e9c981}.note{color:#f4a888}.secondary{background:#29483a;color:#f1dfb0;border:1px solid #6c8a6b}.box{padding:18px 0;border-top:1px solid #54715c}.key{padding:12px;border:1px dashed #b79e67;letter-spacing:.2em;background:#10231c;color:#f9df9b;font-weight:bold;user-select:all;overflow-wrap:anywhere}#copy-join-code{width:100%;margin:0 0 14px}.rule-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.rule-grid label{display:grid;gap:6px;font-size:13px}.rule-grid select,.rule-grid input{width:100%}.sub{font-size:13px}@media(max-width:390px){.rule-grid{grid-template-columns:1fr}}.tag{font-size:13px;letter-spacing:.1em;color:#b7c5a3}</style></head><body><main><p class="tag">THE COASTAL REALM</p><h1>'+escapeHTML(heading)+'</h1>'+(note?'<p class="note" role="alert">'+escapeHTML(note)+'</p>':'')+content+'</main></body></html>';
- return new Response(markup,{status,headers:{'Content-Type':'text/html; charset=utf-8',...noCache,'Content-Security-Policy':pageSecurity,...(['Your campaign','Choose a campaign','Campaign settings','Development requests'].includes(heading)?{'X-Robots-Tag':'noindex, nofollow'}:{})}})
+ const markup='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DNDonline · '+escapeHTML(heading)+'</title><link rel="icon" type="image/svg+xml" sizes="96x96" href="/favicon.svg?v=5"><meta name="description" content="DNDonline: a multiplayer pixel-art tabletop adventure. Sign in, host a campaign or join friends with their campaign code."><style>*{box-sizing:border-box}body{margin:0;color:#f1dfb0;font:16px ui-monospace,monospace;background:radial-gradient(ellipse at 50% 25%,#284a3f,#0e211e 70%);min-height:100svh;display:grid;place-items:center;padding:18px}main{width:min(460px,100%);padding:30px;border:1px solid #63846a;border-radius:12px;background:#183129;box-shadow:0 18px 80px #0c1713}h1{font-size:34px;margin:0 0 12px}h2{font-size:21px;margin:8px 0}p{line-height:1.5;color:#c8c4aa}form{display:grid;gap:12px;margin:15px 0}input,select,textarea,button,.button{font:inherit;padding:13px;border-radius:6px}input,select,textarea{border:1px solid #63846a;background:#10231c;color:#f7e6be;min-width:0;width:100%}button,.button{display:block;text-align:center;background:#ddbd75;border:0;color:#14251c;font-weight:bold;cursor:pointer;text-decoration:none}a{color:#e9c981}.note{color:#f4a888}.secondary{background:#29483a;color:#f1dfb0;border:1px solid #6c8a6b}.box{padding:18px 0;border-top:1px solid #54715c}.key{padding:12px;border:1px dashed #b79e67;letter-spacing:.2em;background:#10231c;color:#f9df9b;font-weight:bold;user-select:all;overflow-wrap:anywhere}#copy-join-code{width:100%;margin:0 0 14px}.rule-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.rule-grid label{display:grid;gap:6px;font-size:13px}.rule-grid select,.rule-grid input{width:100%}.sub{font-size:13px}@media(max-width:390px){.rule-grid{grid-template-columns:1fr}}.tag{font-size:13px;letter-spacing:.1em;color:#b7c5a3}.remember-switch{display:flex;align-items:center;gap:12px;color:#cbd7bc;font-size:14px}.remember-switch input{appearance:none;width:39px;height:22px;position:relative;background:#172f26;border:1px solid #7b9374;border-radius:999px;padding:0;flex:0 0 39px}.remember-switch input::after{content:"";position:absolute;left:3px;top:3px;width:14px;height:14px;border-radius:50%;background:#e2d9b0;transition:transform .15s}.remember-switch input:checked{background:#507a55}.remember-switch input:checked::after{transform:translateX(17px);background:#ffdc98}.realm-card{border:1px solid #728c695c;border-radius:10px;margin:12px 0;padding:13px;background:#203a2d}.realm-card h2{margin:0 0 3px}.realm-card form{margin:10px 0 0}.realm-card small{color:#b6c6aa}.current-realm{border-color:#d4b877}</style></head><body><main><p class="tag">THE COASTAL REALM</p><h1>'+escapeHTML(heading)+'</h1>'+(note?'<p class="note" role="alert">'+escapeHTML(note)+'</p>':'')+content+'</main></body></html>';
+ return new Response(markup,{status,headers:{'Content-Type':'text/html; charset=utf-8',...noCache,'Content-Security-Policy':pageSecurity,...(['Your realms','Choose a campaign','Campaign settings','Development requests'].includes(heading)?{'X-Robots-Tag':'noindex, nofollow'}:{})}})
 }
 function accountPage(mode='login',note='',status=200){
  const signup=mode==='register';
- return accessPage(signup?'Create your account':'Welcome back', '<p>'+(signup?'Create a personal username and a unique password. Your character and campaign stay linked to this account.':'Sign into your personal DNDonline account.')+'</p><form method="post" action="/account/'+(signup?'register':'login')+'"><label for="username">Username</label><input id="username" name="username" type="text" minlength="3" maxlength="24" autocomplete="username" autocapitalize="none" required autofocus><label for="password">Password</label><input id="password" name="password" type="password" '+(signup?'minlength="8" ':'')+'maxlength="128" required autocomplete="'+(signup?'new-password':'current-password')+'"><button type="submit">'+(signup?'Create account':'Sign in')+'</button></form>'+(signup?'<p>Already registered? <a href="/account?mode=login">Sign in.</a></p>':'<p>New to the realm? <a href="/account?mode=register">Create an account.</a></p>')+'<p class="sub">Use a unique password of at least eight characters. Never reuse your school or other account password.</p>',note,status);
+ return accessPage(signup?'Create your account':'Welcome back', '<p>'+(signup?'Create a personal username and a unique password. Your characters and saved realms stay linked to this account.':'Sign into your personal DNDonline account.')+'</p><form method="post" action="/account/'+(signup?'register':'login')+'"><label for="username">Username</label><input id="username" name="username" type="text" minlength="3" maxlength="24" autocomplete="username" autocapitalize="none" required autofocus><label for="password">Password</label><input id="password" name="password" type="password" '+(signup?'minlength="8" ':'')+'maxlength="128" required autocomplete="'+(signup?'new-password':'current-password')+'"><label class="remember-switch"><input type="checkbox" name="remember" value="1"> Remember me on this device</label><button type="submit">'+(signup?'Create account':'Sign in')+'</button></form>'+(signup?'<p>Already registered? <a href="/account?mode=login">Sign in.</a></p>':'<p>New to the realm? <a href="/account?mode=register">Create an account.</a></p>')+'<p class="sub">Use a unique password of at least eight characters. Never reuse your school or other account password.</p>',note,status);
 }
-function campaignPage(session,note='',status=200){
- const user=escapeHTML(session.username),name=escapeHTML(session.campaign_name),code=escapeHTML(session.campaign_code),signout='<form method="post" action="/logout"><button class="secondary" type="submit">Sign out</button></form>';
- if(session.campaign_id){return accessPage('Your campaign','<p>Signed in as <strong>'+user+'</strong></p><div class="box"><h2>'+name+'</h2><p>'+ (session.dm?'You are the Dungeon Master. Share this permanent join code with friends anytime, even after the campaign starts.':'You are an adventurer in this campaign.') +'</p>'+(session.dm?'<p class="key" id="campaign-join-code" aria-label="Campaign join code">'+code+'</p><button type="button" id="copy-join-code" class="secondary">Copy join code</button><script src="/invite-copy.js" defer></script>':'')+'<a class="button" href="/play">Return to campaign</a><p class="sub">Your account and character remain linked to this campaign.</p></div>'+signout,note,status)}
- return accessPage('Choose a campaign','<p>Welcome, '+user+'. Create a realm for your group or enter a host’s join code. Your account will remain linked to the campaign you choose.</p><div class="box"><h2>Host a campaign</h2><p>You become its Dungeon Master and receive a join code for friends.</p><a class="button" href="/campaign/setup">Host campaign</a><p class="sub">Set the starting level, progression and world rules first.</p></div><div class="box"><h2>Join a campaign</h2><form method="post" action="/campaign/join"><label for="join-code">Host’s 8-character code</label><input id="join-code" name="code" maxlength="12" autocapitalize="characters" autocomplete="off" spellcheck="false" required><button class="secondary" type="submit">Join campaign</button></form></div>'+signout,note,status)
+async function campaignPage(env,session,note='',status=200){
+ const user=escapeHTML(session.username),signout='<form method="post" action="/logout"><button class="secondary" type="submit">Sign out</button></form>';
+ const rows=(await env.DB.prepare('SELECT c.id,c.name,c.join_code,CASE WHEN c.host_account_id=? THEN 1 ELSE 0 END AS dm,m.joined_at FROM dnd_realm_memberships m JOIN dnd_campaigns c ON c.id=m.campaign_id WHERE m.account_id=? ORDER BY m.joined_at DESC,c.name').bind(session.client_id,session.client_id).all()).results||[];
+ const cards=rows.map(row=>'<div class="realm-card '+(row.id===session.campaign_id?'current-realm':'')+'"><h2>'+escapeHTML(row.name)+'</h2><small>'+ (row.dm?'Dungeon Master':'adventurer')+(row.id===session.campaign_id?' · Last selected':'')+'</small>'+(row.dm?'<p class="key" id="campaign-join-code" aria-label="Campaign join code">'+escapeHTML(row.join_code)+'</p><button type="button" id="copy-join-code" class="secondary">Copy join code</button><script src="/invite-copy.js" defer></script>':'')+'<form method="post" action="/campaign/select"><input type="hidden" name="realm" value="'+row.id+'"><button type="submit">Load realm</button></form></div>').join('');
+ const canHost=!rows.some(row=>row.dm);
+ return accessPage(rows.length?'Your realms':'Choose a campaign','<p>Welcome, <strong>'+user+'</strong>. Your characters and progress are saved separately in every realm.</p><h2>Saved realms</h2>'+(cards||'<p>No saved realms yet.</p>')+'<div class="box"><h2>Join a new realm</h2><form method="post" action="/campaign/join"><label for="join-code">Host’s 8-character code</label><input id="join-code" name="code" maxlength="12" autocapitalize="characters" autocomplete="off" spellcheck="false" required><button class="secondary" type="submit">Join new realm</button></form></div>'+(canHost?'<div class="box"><h2>Host a campaign</h2><p>Create a realm for your friends.</p><a class="button" href="/campaign/setup">Host campaign</a><p class="sub">Set the starting level, progression and world rules first.</p></div>':'')+signout,note,status)
 }
 function campaignSetup(note='',status=200){
  const number=(label,key,value,min,max)=>'<label>'+label+'<input type="number" name="'+key+'" value="'+value+'" min="'+min+'" max="'+max+'" required></label>';
@@ -63,10 +65,10 @@ function cookieToken(req,name){return new RegExp('(?:^|;\\s*)'+name+'=([a-f0-9]{
 async function auth(req,env){
  const token=cookieToken(req,'dnd_account_session');if(!token)return null;
  return env.DB.prepare(
-  'SELECT s.token_hash,s.account_id AS client_id,s.expires_at,s.last_seen,a.username,m.campaign_id,c.name AS campaign_name,c.join_code AS campaign_code,CASE WHEN c.host_account_id=a.id THEN 1 ELSE 0 END AS dm FROM dnd_account_sessions s JOIN dnd_accounts a ON a.id=s.account_id LEFT JOIN dnd_memberships m ON m.account_id=a.id LEFT JOIN dnd_campaigns c ON c.id=m.campaign_id WHERE s.token_hash=? AND s.expires_at>?'
+  'SELECT s.token_hash,s.account_id AS client_id,s.expires_at,s.last_seen,a.username,m.campaign_id,old.campaign_id AS legacy_campaign_id,c.name AS campaign_name,c.join_code AS campaign_code,CASE WHEN c.host_account_id=a.id THEN 1 ELSE 0 END AS dm FROM dnd_account_sessions s JOIN dnd_accounts a ON a.id=s.account_id LEFT JOIN dnd_memberships old ON old.account_id=a.id LEFT JOIN dnd_session_realms sr ON sr.token_hash=s.token_hash LEFT JOIN dnd_realm_memberships m ON m.account_id=a.id AND m.campaign_id=CASE WHEN sr.token_hash IS NULL THEN old.campaign_id ELSE sr.campaign_id END LEFT JOIN dnd_campaigns c ON c.id=m.campaign_id WHERE s.token_hash=? AND s.expires_at>?'
  ).bind(await digest(token),Date.now()).first()
 }
-const landing=session=>session?.campaign_id?'/play':session?'/campaign':'/account';
+const landing=session=>session?'/campaign':'/account';
 async function rateAllowed(req,env,kind,limit,globalLimit){
  const bucket=Math.floor(Date.now()/60000),ip=req.headers.get('cf-connecting-ip')||'unknown';
  const per=await digest(kind+'|'+ip+'|'+accountPepper(env));
@@ -93,10 +95,10 @@ async function accountRate(req,env,username){
  const r=await env.DB.prepare('INSERT INTO dnd_limits(key,bucket,count) VALUES(?,?,1) ON CONFLICT(key,bucket) DO UPDATE SET count=count+1 RETURNING count').bind(key,bucket).first();
  return Number(r?.count||0)<=6
 }
-async function mintAccountSession(env,id){
- const token=rand(32),hash=await digest(token),now=Date.now();
- await env.DB.prepare('INSERT INTO dnd_account_sessions(token_hash,account_id,expires_at,last_seen) VALUES(?,?,?,?)').bind(hash,id,now+accountTtl,now).run();
- return cookie('dnd_account_session',token,accountTtl/1000)
+async function mintAccountSession(env,id,remember=false){
+ const token=rand(32),hash=await digest(token),now=Date.now(),ttl=remember?accountTtl:24*60*60*1000;
+ await env.DB.batch([env.DB.prepare('INSERT INTO dnd_account_sessions(token_hash,account_id,expires_at,last_seen) VALUES(?,?,?,?)').bind(hash,id,now+ttl,now),env.DB.prepare('INSERT INTO dnd_session_realms(token_hash,campaign_id) VALUES(?,NULL)').bind(hash)]);
+ return cookie('dnd_account_session',token,remember?ttl/1000:null)
 }
 async function accountForm(req,env,url,session){
  const mode=(req.method==='GET'?url.searchParams.get('mode')==='register':url.pathname==='/account/register')?'register':'login';
@@ -114,51 +116,52 @@ async function accountForm(req,env,url,session){
   const salt=rand(16),hash=await passwordHash(password,salt,rounds,env),id=rand(16);
   const result=await env.DB.prepare('INSERT OR IGNORE INTO dnd_accounts(id,username_key,username,password_salt,password_hash,password_rounds,created_at) VALUES(?,?,?,?,?,?,?)').bind(id,key,username,salt,hash,rounds,Date.now()).run();
   if(Number(result.meta?.changes)!==1)return accountPage(mode,'That username is unavailable. Choose another or sign in.',409);
-  return redirect('/campaign',await mintAccountSession(env,id));
+  return redirect('/campaign',await mintAccountSession(env,id,form.get('remember')==='1'));
  }
  const row=await env.DB.prepare('SELECT id,password_salt,password_hash,password_rounds FROM dnd_accounts WHERE username_key=?').bind(key).first();
  // Perform the same KDF on a missing username so that incorrect credentials have similar timing.
  const candidate=await passwordHash(password,row?.password_salt||'00000000000000000000000000000000',row?.password_rounds||rounds,env);
  if(!await secretEquals(candidate,row?.password_hash||'0000000000000000000000000000000000000000000000000000000000000000')||!row)return accountPage(mode,'Incorrect username or password.',401);
- const membership=await env.DB.prepare('SELECT campaign_id FROM dnd_memberships WHERE account_id=?').bind(row.id).first();
- return redirect(membership?'/play':'/campaign',await mintAccountSession(env,row.id));
+ return redirect('/campaign',await mintAccountSession(env,row.id,form.get('remember')==='1'));
 }
 function joinCode(){const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',bytes=crypto.getRandomValues(new Uint8Array(8));return Array.from(bytes,v=>alphabet[v&31]).join('')}
+async function selectRealm(env,session,cid){
+ const m=await env.DB.prepare('SELECT campaign_id FROM dnd_realm_memberships WHERE account_id=? AND campaign_id=?').bind(session.client_id,cid).first();if(!m)return false;
+ await env.DB.batch([env.DB.prepare('INSERT INTO dnd_session_realms(token_hash,campaign_id) VALUES(?,?) ON CONFLICT(token_hash) DO UPDATE SET campaign_id=excluded.campaign_id').bind(session.token_hash,cid),env.DB.prepare('UPDATE dnd_account_sessions SET last_seen=? WHERE token_hash=?').bind(Date.now(),session.token_hash)]);return true
+}
 async function campaignForm(req,env,url,session){
  if(!session)return redirect('/account');
- if(req.method==='GET'&&url.pathname==='/campaign')return campaignPage(session);
- if(req.method==='GET'&&url.pathname==='/campaign/setup')return session.campaign_id?redirect('/campaign'):campaignSetup();
- if(req.method!=='POST'||!['/campaign/host','/campaign/join'].includes(url.pathname))return campaignPage(session,'Method not allowed.',405);
- if(!sameOrigin(req))return campaignPage(session,'Invalid request origin.',403);
- if(session.campaign_id)return redirect('/campaign');
- if(!await rateAllowed(req,env,'campaign',12,150))return campaignPage(session,'Too many attempts. Wait a minute.',429);
- let form;try{form=new URLSearchParams(await body(req,4096))}catch{return campaignPage(session,'Invalid campaign details.',400)}
+ if(req.method==='GET'&&url.pathname==='/campaign')return campaignPage(env,session);
+ if(req.method==='GET'&&url.pathname==='/campaign/setup'){const own=await env.DB.prepare('SELECT id FROM dnd_campaigns WHERE host_account_id=?').bind(session.client_id).first();return own?redirect('/campaign'):campaignSetup()}
+ if(req.method!=='POST'||!['/campaign/host','/campaign/join','/campaign/select'].includes(url.pathname))return campaignPage(env,session,'Method not allowed.',405);
+ if(!sameOrigin(req))return campaignPage(env,session,'Invalid request origin.',403);
+ if(!await rateAllowed(req,env,'campaign',12,150))return campaignPage(env,session,'Too many attempts. Wait a minute.',429);
+ let form;try{form=new URLSearchParams(await body(req,4096))}catch{return campaignPage(env,session,'Invalid campaign details.',400)}
  const id=session.client_id,now=Date.now();
+ if(url.pathname==='/campaign/select'){const cid=form.get('realm');if(!/^[a-f0-9]{32}$/.test(cid||'')||!await selectRealm(env,session,cid))return campaignPage(env,session,'Realm not found in your saved realms.',404);return redirect('/play')}
  if(url.pathname==='/campaign/host'){
+  const own=await env.DB.prepare('SELECT id FROM dnd_campaigns WHERE host_account_id=?').bind(id).first();if(own)return campaignPage(env,session,'You already host a realm. Load it from Saved realms.',409);
+  const max=await env.DB.prepare('SELECT COUNT(*) AS n FROM dnd_realm_memberships WHERE account_id=?').bind(id).first();if(max.n>=30)return campaignPage(env,session,'You have reached the 30 saved-realm limit.',429);
   const settings=parseCampaignSettings(form);if(!settings)return campaignSetup('Check the numerical ranges and make sure the level cap is at least the starting level.',400);
   const name=(form.get('name')||'The Coastal Realm').replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,60)||'The Coastal Realm';
-  // The two statements are a D1 batch transaction; a concurrent join or another host
-  // request cannot attach this account to two campaigns or create an unowned orphan.
-  for(let i=0;i<5;i++){
-   const cid=rand(16),code=joinCode();
-   try{
+  for(let i=0;i<5;i++){const cid=rand(16),code=joinCode();try{
     await env.DB.batch([
-     env.DB.prepare('INSERT INTO dnd_campaigns(id,join_code,name,host_account_id,created_at) SELECT ?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM dnd_memberships WHERE account_id=?)').bind(cid,code,name,id,now,id),
+     env.DB.prepare('INSERT INTO dnd_campaigns(id,join_code,name,host_account_id,created_at) SELECT ?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM dnd_campaigns WHERE host_account_id=?) AND (SELECT count(*) FROM dnd_realm_memberships WHERE account_id=?)<30').bind(cid,code,name,id,now,id,id),
+     env.DB.prepare('INSERT OR IGNORE INTO dnd_realm_memberships(account_id,campaign_id,joined_at) SELECT ?,id,? FROM dnd_campaigns WHERE id=? AND host_account_id=?').bind(id,now,cid,id),
      env.DB.prepare('INSERT OR IGNORE INTO dnd_memberships(account_id,campaign_id,joined_at) SELECT ?,id,? FROM dnd_campaigns WHERE id=? AND host_account_id=?').bind(id,now,cid,id),
      env.DB.prepare('INSERT OR IGNORE INTO dnd_campaign_state(campaign_id,version,payload) SELECT id,0,? FROM dnd_campaigns WHERE id=? AND host_account_id=?').bind(JSON.stringify(freshRealm(settings)),cid,id)
     ]);
-    const member=await env.DB.prepare('SELECT campaign_id FROM dnd_memberships WHERE account_id=?').bind(id).first();if(member)return redirect('/campaign')
-   }catch(e){if(i===4)throw e}
-  }
-  return campaignPage(session,'Could not create the campaign. Try again.',503)
+    if(await selectRealm(env,session,cid))return redirect('/campaign');const hosted=await env.DB.prepare('SELECT id FROM dnd_campaigns WHERE host_account_id=?').bind(id).first();if(hosted)return redirect('/campaign')
+   }catch(e){if(i===4)throw e}}
+  return campaignPage(env,session,'Could not create the campaign. Try again.',503)
  }
- const code=(form.get('code')||'').trim().toUpperCase().replace(/[- ]/g,'');
- if(!/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(code))return campaignPage(session,'Enter the host’s 8-character code.',400);
- // One statement enforces membership uniqueness and the 30-account limit atomically,
- // including concurrent joins; the account's stable membership is never reassigned.
- await env.DB.prepare('INSERT OR IGNORE INTO dnd_memberships(account_id,campaign_id,joined_at) SELECT ?,c.id,? FROM dnd_campaigns c WHERE c.join_code=? AND (SELECT count(*) FROM dnd_memberships m WHERE m.campaign_id=c.id)<30').bind(id,now,code).run();
- const member=await env.DB.prepare('SELECT campaign_id FROM dnd_memberships WHERE account_id=?').bind(id).first();
- return member?redirect('/play'):campaignPage(session,'Campaign not found or full. Check the code with your host.',404)
+ const code=(form.get('code')||'').trim().toUpperCase().replace(/[- ]/g,'');if(!/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(code))return campaignPage(env,session,'Enter the host’s 8-character code.',400);
+ await env.DB.batch([
+   env.DB.prepare('INSERT OR IGNORE INTO dnd_realm_memberships(account_id,campaign_id,joined_at) SELECT ?,c.id,? FROM dnd_campaigns c WHERE c.join_code=? AND (SELECT count(*) FROM dnd_realm_memberships m WHERE m.campaign_id=c.id)<30 AND (SELECT count(*) FROM dnd_realm_memberships WHERE account_id=?)<30').bind(id,now,code,id),
+   env.DB.prepare('INSERT OR IGNORE INTO dnd_memberships(account_id,campaign_id,joined_at) SELECT m.account_id,m.campaign_id,m.joined_at FROM dnd_realm_memberships m JOIN dnd_campaigns c ON c.id=m.campaign_id WHERE m.account_id=? AND c.join_code=?').bind(id,code)
+ ]);
+ const member=await env.DB.prepare('SELECT c.id FROM dnd_realm_memberships m JOIN dnd_campaigns c ON c.id=m.campaign_id WHERE m.account_id=? AND c.join_code=?').bind(id,code).first();
+ return member&&await selectRealm(env,session,member.id)?redirect('/play'):campaignPage(env,session,'Campaign not found or full, or saved-realm limit reached.',404)
 }
 async function touch(env,session){
  const now=Date.now();if(now-session.last_seen<8000)return;
@@ -166,7 +169,7 @@ async function touch(env,session){
  session.last_seen=now;
 }
 async function liveIDs(env,session){
- const r=await env.DB.prepare('SELECT DISTINCT s.account_id AS client_id FROM dnd_account_sessions s JOIN dnd_memberships m ON m.account_id=s.account_id WHERE m.campaign_id=? AND s.expires_at>? AND s.last_seen>? LIMIT 30').bind(session.campaign_id,Date.now(),Date.now()-35000).all();
+ const r=await env.DB.prepare('SELECT DISTINCT s.account_id AS client_id FROM dnd_account_sessions s LEFT JOIN dnd_memberships old ON old.account_id=s.account_id LEFT JOIN dnd_session_realms sr ON sr.token_hash=s.token_hash JOIN dnd_realm_memberships m ON m.account_id=s.account_id AND m.campaign_id=CASE WHEN sr.token_hash IS NULL THEN old.campaign_id ELSE sr.campaign_id END WHERE m.campaign_id=? AND s.expires_at>? AND s.last_seen>? LIMIT 30').bind(session.campaign_id,Date.now(),Date.now()-35000).all();
  return new Set([session.client_id,...r.results.map(x=>x.client_id)])
 }
 async function readState(env,campaignId){
@@ -278,7 +281,7 @@ const shortText=(value,max)=>typeof value==='string'?value.replace(/[\u0000-\u00
 async function feedbackPage(env,session,note='',status=200){
  const rows=(await env.DB.prepare('SELECT id,title,message,pdf_name,pdf_size,created_at,status FROM dnd_development_requests WHERE campaign_id=? ORDER BY created_at DESC LIMIT 50').bind(session.campaign_id).all()).results||[];
  const list=rows.map(r=>'<div class="box"><strong>'+escapeHTML(r.title)+'</strong><small> · '+escapeHTML(r.status)+' · '+escapeHTML(new Date(r.created_at).toISOString().slice(0,10))+'</small><p>'+escapeHTML(r.message)+'</p>'+(r.pdf_name?'<a href="/api/dm-requests/'+r.id+'/pdf">Download your submitted PDF</a>':'')+'</div>').join('');
- return accessPage('Development requests','<p>Send feedback and written instructions directly to the DNDonline project owner and development assistant for review. This is not an in-campaign chat. Do not include passwords, private player information or unrelated campaign secrets.</p><form action="/dm-requests" method="post" enctype="multipart/form-data"><label>Request title<input name="title" maxlength="100" required placeholder="Feature or bug"></label><label>Details / summary<textarea name="message" rows="5" maxlength="2400" placeholder="What should change?"></textarea></label><label>PDF instructions (optional, up to 5 MB)<input type="file" name="pdf" accept="application/pdf,.pdf"></label><label class="sub"><input style="width:auto" type="checkbox" name="consent" value="yes" required> Share this submission with the project owner and development assistant.</label><button type="submit">Submit request</button></form><a class="button secondary" href="/play">Return to realm</a><h2>Submitted requests</h2>'+(list||'<p>No requests submitted yet.</p>'),note,status)
+ return accessPage('Development requests','<p>Send feedback and written instructions directly to the DNDonline project owner and development assistant for review. This is not an in-campaign chat. Do not include passwords, private player information or unrelated campaign secrets.</p><form action="/dm-requests" method="post" enctype="multipart/form-data"><input type="hidden" name="realm" value="'+session.campaign_id+'"><label>Request title<input name="title" maxlength="100" required placeholder="Feature or bug"></label><label>Details / summary<textarea name="message" rows="5" maxlength="2400" placeholder="What should change?"></textarea></label><label>PDF instructions (optional, up to 5 MB)<input type="file" name="pdf" accept="application/pdf,.pdf"></label><label class="sub"><input style="width:auto" type="checkbox" name="consent" value="yes" required> Share this submission with the project owner and development assistant.</label><button type="submit">Submit request</button></form><a class="button secondary" href="/play">Return to realm</a><h2>Submitted requests</h2>'+(list||'<p>No requests submitted yet.</p>'),note,status)
 }
 async function dmRequests(req,env,session,url){
  if(!session.dm)return json({error:'Dungeon Master permission required.'},403);
@@ -286,6 +289,7 @@ async function dmRequests(req,env,session,url){
  if(req.method!=='POST')return json({error:'Method not allowed'},405);if(!sameOrigin(req))return json({error:'Invalid request origin'},403);
  if(!await rateAllowed(req,env,'dm-development-request',4,60))return feedbackPage(env,session,'Please wait before submitting another request.',429);
  let form;try{form=await limitedForm(req,MAX_REQUEST_PDF+32768)}catch{return feedbackPage(env,session,'PDF or form is too large (maximum 5 MB).',400)}
+ if(form.get('realm')&&form.get('realm')!==session.campaign_id)return feedbackPage(env,session,'Realm selection changed. Reopen this page in the intended realm.',409);
  const title=shortText(form.get('title'),100),message=shortText(form.get('message'),2400),file=form.get('pdf'),hasFile=file&&typeof file==='object'&&file.size>0;
  if(form.get('consent')!=='yes'||!title||(!message&&!hasFile))return feedbackPage(env,session,'Add a title, details or PDF, and confirm sharing.',400);
  const now=Date.now(),recent=await env.DB.prepare('SELECT count(*) AS n FROM dnd_development_requests WHERE campaign_id=? AND created_at>?').bind(session.campaign_id,now-86400000).first();
@@ -343,15 +347,15 @@ export default {async fetch(req,env){
   if(path==='/enter')return redirect(landing(session));
   if(path==='/logout'&&req.method==='POST'&&sameOrigin(req)){if(session)await env.DB.prepare('DELETE FROM dnd_account_sessions WHERE token_hash=?').bind(session.token_hash).run();return redirect('/account',cookie('dnd_account_session','',0))}
   if(['/account','/account/register','/account/login'].includes(path))return await accountForm(req,env,url,session);
-  if(['/campaign','/campaign/setup','/campaign/host','/campaign/join'].includes(path))return await campaignForm(req,env,url,session);
+  if(['/campaign','/campaign/setup','/campaign/host','/campaign/join','/campaign/select'].includes(path))return await campaignForm(req,env,url,session);
   if(!session){if(path.startsWith('/api/'))return json({error:'Personal account sign-in required'},401);if(path==='/'||path==='/index.html'||path==='/play'){return redirect('/account')}return new Response('Unauthorized',{status:401,headers:noCache})}
+  if(path==='/invite-copy.js'&&(req.method==='GET'||req.method==='HEAD')&&(await env.DB.prepare('SELECT id FROM dnd_campaigns WHERE host_account_id=?').bind(session.client_id).first())){return new Response(req.method==='HEAD'?null:"const b=document.getElementById('copy-join-code'),c=document.getElementById('campaign-join-code');if(b&&c)b.onclick=async()=>{try{await navigator.clipboard.writeText(c.textContent.trim());b.textContent='Copied!'}catch{const r=document.createRange();r.selectNodeContents(c);getSelection().removeAllRanges();getSelection().addRange(r);b.textContent='Select & copy'}setTimeout(()=>b.textContent='Copy join code',1800)};",{headers:{'Content-Type':'application/javascript; charset=utf-8',...noCache}})}
   if(!session.campaign_id){if(path.startsWith('/api/'))return json({error:'Host or join a campaign first'},403);if(path==='/'||path==='/index.html'||path==='/play')return redirect('/campaign');return new Response('Campaign required',{status:403,headers:noCache})}
-  if(path==='/invite-copy.js'&&(req.method==='GET'||req.method==='HEAD')&&session.dm){
-   return new Response(req.method==='HEAD'?null:"const b=document.getElementById('copy-join-code'),c=document.getElementById('campaign-join-code');if(b&&c)b.onclick=async()=>{try{await navigator.clipboard.writeText(c.textContent.trim());b.textContent='Copied!'}catch{const r=document.createRange();r.selectNodeContents(c);getSelection().removeAllRanges();getSelection().addRange(r);b.textContent='Select & copy'}setTimeout(()=>b.textContent='Copy join code',1800)};",{headers:{'Content-Type':'application/javascript; charset=utf-8',...noCache}})
-  }
   if(path==='/dm-requests')return await dmRequests(req,env,session,url);
   if(/^\/api\/dm-requests\/[a-f0-9]{32}\/pdf$/.test(path)){if(!session.dm||req.method!=='GET')return json({error:'Dungeon Master permission required'},403);const id=path.split('/')[3],row=await env.DB.prepare('SELECT id,campaign_id,pdf_name FROM dnd_development_requests WHERE id=? AND campaign_id=?').bind(id,session.campaign_id).first();return await requestPDF(env,row)}
-  if(path==='/')return redirect('/play');
+  if(path==='/')return redirect('/campaign');
+  if((path==='/api/event'||path==='/api/poll')){const realm=req.headers.get('X-DND-Realm');if(realm?realm!==session.campaign_id:session.campaign_id!==session.legacy_campaign_id)return json({error:'Realm selection changed. Return to saved realms.',realmChanged:true},409)}
+  if((path==='/play'||path==='/index.html')&&['GET','HEAD'].includes(req.method)){const html=ASSETS['/index.html'].text.replace('<head>','<head><meta name="dnd-realm" content="'+session.campaign_id+'">');return new Response(req.method==='HEAD'?null:html,{headers:{'Content-Type':'text/html; charset=utf-8',...noCache,'Content-Security-Policy':csp}})}
   if(path==='/api/poll'&&req.method==='GET')return await poll(req,env,session,url);
   if(path==='/api/event')return await action(req,env,session);
   if(/^\/api\/map\/[a-f0-9]{64}$/.test(path))return await image(req,env,session,path.slice(9));

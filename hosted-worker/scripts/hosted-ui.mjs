@@ -6,7 +6,7 @@ export async function hostedUI(root){
   const p=resolve(root,file);let s=await readFile(p,'utf8');for(const [from,to] of changes){if(!s.includes(from))throw Error('Hosted integration needs review: '+file+' missing '+from.slice(0,80));s=s.replace(from,to)}await writeFile(p,s+append);
  }
  await edit('client/index.html',[
- ['<div id="dm-dropdown" class="panel" hidden>','<div id="dm-dropdown" class="panel" hidden><div id="campaign-badge" hidden><strong id="campaign-label">Campaign</strong><small id="campaign-code"></small><button type="button" id="campaign-copy" hidden>Copy join code</button></div><a class="campaign-menu-link" href="/campaign">Campaign account</a>'],
+ ['<div id="dm-dropdown" class="panel" hidden>','<div id="dm-dropdown" class="panel" hidden><div id="campaign-badge" hidden><strong id="campaign-label">Campaign</strong><small id="campaign-code"></small><button type="button" id="campaign-copy" hidden>Copy join code</button></div><a class="campaign-menu-link" href="/campaign">Saved realms</a>'],
  ['<button type="button" id="board-explore">Explore map</button>','<button type="button" id="board-copy-code" hidden>Copy join code</button><button type="button" id="board-explore">Explore map</button>'],
  ['<h3>Environment controller</h3>','<a class="campaign-menu-link" href="/dm-requests" target="_blank" rel="noopener">Development requests / PDF inbox</a><h3>Environment controller</h3>'],
  ['<button type="button" id="dm-login">Dungeon Master</button>','<button type="button" id="dm-login" hidden>Dungeon Master</button>']

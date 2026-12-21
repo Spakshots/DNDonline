@@ -68,20 +68,21 @@ function modal(id){for(const m of ['inventory-panel','sheet-panel','service-pane
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>{ $(b.dataset.close).hidden=true;if(b.dataset.close==='dm-party-panel')$('dm-party-toggle').setAttribute('aria-expanded','false') });
 $('inventory-toggle').onclick=()=>{modal('inventory-panel');inventory()};
 $('sheet-toggle').onclick=()=>{dmSheet=null;modal('sheet-panel');sheet()};
+let inventoryKey='';
 function inventory(){
- const p=profile;if(!p)return;const list=$('inventory-list');list.replaceChildren();$('gold').replaceChildren(itemDisclosure('gold',(p.gold||0)+' GP','currency'));
+ const p=profile;if(!p)return;const nextKey=JSON.stringify([p.id,p.inventory,p.gold,p.equipment,p.abilities,p.className,p.race,p.level]);if(nextKey===inventoryKey)return;inventoryKey=nextKey;const list=$('inventory-list');const savedScroll=list.scrollTop;list.replaceChildren();$('gold').replaceChildren(itemDisclosure('gold',(p.gold||0)+' GP','currency'));
  for(const [key,n] of Object.entries(p.inventory||{})){const row=document.createElement('div');row.className='item-row';const info=itemDisclosure(key,(ITEMS[key]?.name||gearInfo(key)?.name||key)+' × '+n);row.append(info);
  if(ITEMS[key])row.append(createButton('Use',()=>request('use-item',{id:key})));const gear=gearInfo(key);if(gear){const eq=equipmentFor(p),equipped=eq[gear.slot]===key;const control=createButton(equipped?'Equipped':'Equip',()=>request('equip-gear',{key}));control.disabled=equipped||!armorEligible(p,gear);if(!armorEligible(p,gear))control.title='Your class lacks this armor training';row.append(control)}list.append(row)}
- if(!list.children.length)list.textContent='Your pack is empty.';
+ if(!list.children.length)list.textContent='Your pack is empty.';list.scrollTop=savedScroll;
  const eq=equipmentFor(p),slots=$('equipment-slots');slots.replaceChildren();$('equipment-ac').textContent='AC '+armorClass(p);
  const ctx=$('equipment-preview').getContext('2d');ctx.clearRect(0,0,FRAME_W,FRAME_H);drawCharacter(ctx,RACES[p.race||0],'down',0);drawEquipment(ctx,eq,'down',0);
  for(const [slot,label] of [['weapon','Weapon'],['armor','Armor'],['shield','Shield']]){const row=document.createElement('div');row.className='equip-slot';const title=document.createElement('strong');title.textContent=label;row.append(title);
   if(eq[slot]){row.append(itemDisclosure(eq[slot],gearInfo(eq[slot]).name,'equipped:'+slot),createButton('Unequip',()=>request('equip-gear',{slot,remove:true})))}
   else{const empty=document.createElement('small');empty.textContent='Empty';row.append(empty)}slots.append(row)}
 }
-window.realmDiceLocked=()=>!!profile?.diceLocked;window.realmGold=()=>profile?.gold||0;window.realmInventory=()=>({...profile?.inventory});
+window.realmDiceLocked=()=>!!profile?.diceLocked;window.realmChecksLocked=()=>!!profile?.checkLocked;window.realmGold=()=>profile?.gold||0;window.realmInventory=()=>({...profile?.inventory});
 const revealedCustom=new Set();let miniKey='';
-function renderCustomMini(p){const list=listAbilities(p),key=JSON.stringify([list,p.abilities,p.proficiency]);if(key===miniKey)return;miniKey=key;const actions=$('actions');actions.querySelectorAll('.mini-custom-ability').forEach(x=>x.remove());for(const a of list){const row=document.createElement('div');row.className='mini-custom-ability';const title=createButton(a.name,()=>{detail.hidden=!detail.hidden;if(!detail.hidden){revealedCustom.add(a.id);request('ability-dice',{abilityId:a.id})}else revealedCustom.delete(a.id)});title.className='mini-ability-title';const detail=document.createElement('div');detail.className='mini-ability-detail';detail.hidden=!revealedCustom.has(a.id);const prof=abilityProfile(p,a.id);detail.textContent=a.description+' · Roll only outside combat. '+a.count+'d'+a.sides+(prof.damage>=0?'+':'')+prof.damage+' '+a.damageType+' · '+a.range+' ft';const again=createButton('Roll again',()=>request('ability-dice',{abilityId:a.id}));detail.append(again);row.append(title,detail);actions.append(row)}}
+function renderCustomMini(p){const list=listAbilities(p),key=JSON.stringify([list,p.abilities,p.proficiency]);if(key===miniKey)return;miniKey=key;const actions=$('actions');actions.querySelectorAll('.mini-custom-ability').forEach(x=>x.remove());for(const a of list){const row=document.createElement('div');row.className='mini-custom-ability';const title=createButton(a.name,()=>{detail.hidden=!detail.hidden;if(!detail.hidden){revealedCustom.add(a.id);request('ability-dice',{abilityId:a.id})}else revealedCustom.delete(a.id)});title.className='mini-ability-title';const detail=document.createElement('div');detail.className='mini-ability-detail';detail.hidden=!revealedCustom.has(a.id);const prof=abilityProfile(p,a.id);const desc=document.createElement('p');desc.textContent=a.description;const meta=document.createElement('strong');meta.textContent=a.count+'d'+a.sides+(prof.damage>=0?'+':'')+prof.damage+' '+a.damageType+' · '+a.range+' ft';const note=document.createElement('small');note.textContent='Roll preview outside combat';const again=createButton('Roll again',()=>request('ability-dice',{abilityId:a.id}));detail.append(desc,meta,note,again);row.append(title,detail);actions.append(row)}}
 let dmSheet=null;
 function sheet(){
  const p=dmSheet||profile;if(!p)return;
@@ -145,7 +146,7 @@ socket.on('dm-character-notice',d=>{if(d?.message)log(d.message,true)});
 function drawBuildingService(){
  const z=zoneInfo(scene()?.zone);if(z?.biome!=='interior')return;
  $('service-title').textContent=z.name;const list=$('service-content');list.replaceChildren();
- for(const option of SERVICES[z.building.kind]||[]){const row=document.createElement('div');row.className='item-row';const label=itemDisclosure(serviceIcon(option.id),option.name,'service:'+option.id,serviceDetails(option));row.append(label,createButton(option.price?option.price+' GP':'Use',()=>request('building-service',{id:option.id})));list.append(row)}
+ for(const option of SERVICES[z.building.kind]||[]){const row=document.createElement('div');row.className='item-row';const label=itemDisclosure(serviceIcon(option.id),option.name,'service:'+option.id,serviceDetails(option));const purchase=createButton(option.price?'Buy · '+option.price+' GP':'Use · Free',()=>request('building-service',{id:option.id}));purchase.disabled=option.price>(profile?.gold||0);if(purchase.disabled)purchase.title='Not enough gold';row.append(label,purchase);list.append(row)}
  if(z.building.kind==='shop'){
   const heading=document.createElement('h3');heading.textContent='Sell items';list.append(heading);
   const inventory=profile?.inventory||{},equipped=equipmentFor(profile);

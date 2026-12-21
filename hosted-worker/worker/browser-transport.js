@@ -10,13 +10,13 @@
   const ac=new AbortController(),timer=setTimeout(()=>ac.abort(),ms);
   try{const r=await fetch(path,{...options,signal:ac.signal,credentials:'same-origin',cache:'no-store'});
    const body=await r.json().catch(()=>({error:'Invalid response'}));
-   if(!r.ok){const e=Error(body.error||'Connection error');e.status=r.status;e.retryable=body.retryable===true||r.status>=500;throw e}
+   if(!r.ok){const e=Error(body.error||'Connection error');e.status=r.status;e.retryable=body.retryable===true||r.status>=500;e.realmChanged=body.realmChanged===true;throw e}
    return body
   }finally{clearTimeout(timer)}
  }
  class RealmConnection{
   constructor(){
-   this.connected=false;this.id=null;this.listeners=new Map();this.queue=[];this.pending=new Map();this.running=false;this.seq=0;this.version=-1;this.peers=new Map();this.profileKey='';this.boardKey='';this.locationKey='';this.mapKey=undefined;this.explorerKey='';this.failures=0;this.stopped=false;
+   this.connected=false;this.id=null;this.realm=document.querySelector?.('meta[name="dnd-realm"]')?.content||null;this.listeners=new Map();this.queue=[];this.pending=new Map();this.running=false;this.seq=0;this.version=-1;this.peers=new Map();this.profileKey='';this.boardKey='';this.locationKey='';this.mapKey=undefined;this.explorerKey='';this.failures=0;this.stopped=false;
    this.flushTimer=setInterval(()=>this.flush(),180);
    setTimeout(()=>this.poll(),0);
   }
@@ -51,11 +51,11 @@
     const cmd=this.queue.shift(),left=cmd.deadline-performance.now();
     if(left<80){this.callback(cmd,Error('Action timed out'));continue}
     try{
-     const r=await fetchJSON('/api/event',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({event:cmd.event,data:cmd.data,rid:cmd.rid,since:this.seq})},Math.min(left,5500));
+     const r=await fetchJSON('/api/event',{method:'POST',headers:{'content-type':'application/json',...(this.realm?{'X-DND-Realm':this.realm}:{})},body:JSON.stringify({event:cmd.event,data:cmd.data,rid:cmd.rid,since:this.seq})},Math.min(left,5500));
      if(r.snapshot)this.apply(r.snapshot);if(r.ack?.correction)this.correction(r.ack.correction);
      this.callback(cmd,null,r.ack||{error:'No acknowledgement'})
     }catch(e){
-     if(e.status===401){this.lost();this.callback(cmd,e);break}
+     if(e.realmChanged){this.callback(cmd,e);this.disconnect();window.location?.assign('/campaign');break}if(e.status===401){this.lost();this.callback(cmd,e);break}
      const remaining=cmd.deadline-performance.now();
      if(remaining>350&&cmd.attempts++<2&&cmd.event!=='move'&&cmd.event!=='board-walk'&&(e.retryable||!e.status)){await wait(70+cmd.attempts*90);this.queue.unshift(cmd);continue}
      this.callback(cmd,e);
@@ -64,7 +64,7 @@
   }
   lost(){if(this.connected){this.connected=false;this.fire('disconnect','transport close')}else this.fire('connect_error',Error('Unable to connect'))}
   apply(s,initial=false){
-   if(!s||typeof s.id!=='string')return;this.id=s.id;this.resumeProfile=s.profile||null;this.resumePeers=s.players||[];
+   if(!s||typeof s.id!=='string')return;if(s.realmId&&this.realm&&s.realmId!==this.realm){this.disconnect();window.location?.assign('/campaign');return}if(s.realmId)this.realm=s.realmId;this.id=s.id;this.resumeProfile=s.profile||null;this.resumePeers=s.players||[];
    // Older concurrent poll responses may contain useful unseen events, but must not roll state back.
    if(Number(s.version)>=this.version){
     this.version=Number(s.version);
@@ -85,10 +85,10 @@
   async poll(){
    if(this.stopped)return;
    try{
-    const s=await fetchJSON('/api/poll?since='+this.seq);
+    const s=await fetchJSON('/api/poll?since='+this.seq,{headers:this.realm?{'X-DND-Realm':this.realm}:{}});
     this.failures=0;const initial=!this.connected,first=this.version<0;this.connected=true;this.apply(s,first);
     if(initial){this.fire('connect');if(this.resumeProfile)this.fire('realm-resume',{id:this.resumeProfile.id,players:[this.resumeProfile,...this.resumePeers]});this.pump()}
-   }catch(e){if(e.status===401||++this.failures>=3){this.lost();if(e.status===401){this.stopped=true;clearInterval(this.flushTimer);return}}}
+   }catch(e){if(e.realmChanged){this.disconnect();window.location?.assign('/campaign');return}if(e.status===401||++this.failures>=3){this.lost();if(e.status===401){this.stopped=true;clearInterval(this.flushTimer);return}}}
    if(!this.stopped)setTimeout(()=>this.poll(),this.connected?(document.hidden?1800:280):1300)
   }
   disconnect(){this.stopped=true;clearInterval(this.flushTimer);this.connected=false;this.fire('disconnect','client disconnect');return this}

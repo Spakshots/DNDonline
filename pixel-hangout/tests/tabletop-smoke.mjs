@@ -80,7 +80,7 @@ try{
  assert.equal((await req(player,'board-open',{})).encounter.phase,'idle');
  const publicDice=once(dm,'world-dice-result');assert((await req(player,'world-dice',{sides:37})).ok);const worldRoll=await publicDice;assert.equal(worldRoll.sides,37);assert(worldRoll.result>=1&&worldRoll.result<=37);
  assert((await req(player,'dm-ghost',{enabled:true})).error);const vanish=once(player,'left',id=>id===dm.id);assert((await req(dm,'dm-ghost',{enabled:true})).profile.ghost);await vanish;
- assert((await req(dm,'world-dice',{sides:20})).error);assert((await req(dm,'dm-ghost',{enabled:false})).profile.ghost===false);
+ const ghostDice=once(player,'world-dice-result');assert((await req(dm,'world-dice',{sides:20})).ok);const anonymous=await ghostDice;assert.equal(anonymous.name,'Dungeon Master');assert.equal(anonymous.id,null);assert((await req(dm,'dm-ghost',{enabled:false})).profile.ghost===false);
  assert((await req(player,'dm-location-name',{zone:'verdant',name:'Forbidden'})).error);const rename=once(player,'world-locations',n=>n.verdant==='Verdant Sanctuary');assert((await req(dm,'dm-location-name',{zone:'verdant',name:'Verdant Sanctuary'})).message);await rename;
  const relocate=once(player,'world-teleport',p=>p.zone==='verdant');assert((await req(dm,'dm-teleport',{zone:'verdant',scope:'online'})).message);assert.equal((await relocate).location,'Verdant Sanctuary');
  console.log('PASS: real multiplayer DM auth, unauthorized edit and dice rejection, PNG upload, auto-generated structures/NPCs, private notes/objects/rolls, public dice, map exploration and proximity.');

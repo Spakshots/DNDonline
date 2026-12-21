@@ -224,8 +224,8 @@ export function surfaceAt(zone,x,y){
  if(z.biome==='interior')return z.building.kind==='temple'||z.building.kind==='hall'?'stone':'wood';
  if(zone==='emberhaven'&&inside(PIERS,tx,ty))return 'wood';
  if(zone==='emberhaven'&&ty>=21)return 'sand';
- if(z.bridges?.length&&inside(z.bridges,tx,ty))return 'wood';
- if(inside(z.paths,tx,ty))return z.trail?'dirt':'stone';
+ if(z.bridges?.length&&inside(z.bridges,tx,ty))return 'bridge';
+ if(inside(z.paths,tx,ty))return z.trail?(z.biome==='snow'?'snow':'dirt'):'stone';
  return z.biome==='snow'?'snow':z.biome==='desert'?'sand':z.biome==='swamp'?'mud':'grass';
 }
 

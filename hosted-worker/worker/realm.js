@@ -34,7 +34,7 @@ function spawn(b,unique=false){return Array.from({length:30},(_,i)=>({x:.1+(i%6)
 function visibleBoard(b,dm,players){const allowed=dm||b.active,objects=b.objects.filter(o=>dm||!o.hidden&&!players[o.ownerId]?.ghost);return {active:b.active,grid:b.grid,revision:b.revision,objects:allowed?objects:[],...visibleInitiative({...b,objects},dm,allowed),...(dm?{notes:b.notes}:{})}}
 const boardFor=(b,session,players={},live=new Set())=>({...visibleBoard(b,!!session.dm,players),dm:!!session.dm,suspensefulDice:!!b.suspensefulDice,environment:environmentFor(b.environment),characterActions:visibleAbilities(Object.values(players),!!session.dm,session.client_id),encounter:encounterView(b,!!session.dm,session.client_id),...(session.dm?{roster:tokenRoster(Object.values(players)),partyRoster:Object.values(players).map(p=>({id:p.id,name:p.name,className:p.className,classes:p.classes,level:p.level,hp:p.hp,maxHp:p.maxHp,active:live.has(p.id),diceLocked:!!p.diceLocked,checkLocked:!!p.checkLocked}))}:{}),campaign:{name:session.campaign_name,role:session.dm?'host':'player',...(session.dm?{code:session.campaign_code}:{})}});
 export function snapshot(s,session,live,since,version){const id=session.client_id,dm=!!session.dm,b=s.board,allowed=dm||b.active;
- return {id,dm,version,seq:s.seq,players:Object.values(s.players).filter(p=>live.has(p.id)&&p.id!==id&&!p.ghost).map(publicPlayer),profile:privateProfile(s.players[id]),board:{...boardFor(b,session,s.players,live),customNpcs:(s.customNpcs||[]).map(publicNpc),...(dm?{npcEditor:s.customNpcs||[]}:{})},locations:s.locationNames||{},map:allowed&&b.mapId?'/api/map/'+b.mapId:null,explorers:allowed?Object.values(b.explorers).filter(e=>live.has(e.id)&&(e.id===id||!s.players[e.id]?.ghost)&&(!e.inside||dm||!b.objects.find(o=>o.id===e.inside)?.hidden)).map(publicExplorer):[],events:s.events.filter(e=>e.seq>since&&(!e.target||e.target===id)&&(!e.data?.id||e.data.id===id||!s.players[e.data.id]?.ghost)).map(({target,...e})=>e)}
+ return {id,dm,realmId:session.campaign_id,version,seq:s.seq,players:Object.values(s.players).filter(p=>live.has(p.id)&&p.id!==id&&!p.ghost).map(publicPlayer),profile:privateProfile(s.players[id]),board:{...boardFor(b,session,s.players,live),customNpcs:(s.customNpcs||[]).map(publicNpc),...(dm?{npcEditor:s.customNpcs||[]}:{})},locations:s.locationNames||{},map:allowed&&b.mapId?'/api/map/'+b.mapId:null,explorers:allowed?Object.values(b.explorers).filter(e=>live.has(e.id)&&(e.id===id||!s.players[e.id]?.ghost)&&(!e.inside||dm||!b.objects.find(o=>o.id===e.inside)?.hidden)).map(publicExplorer):[],events:s.events.filter(e=>e.seq>since&&(!e.target||e.target===id)&&(!e.data?.id||e.data.id===id||!s.players[e.data.id]?.ghost)).map(({target,...e})=>e)}
 }
 const no=(error,extra={})=>({changed:false,ack:{error,...extra}}),yes=(ack={ok:true})=>({changed:true,ack});
 function stairExit(b,e,now){const o=b.objects.find(o=>o.id===e.inside);
@@ -94,9 +94,9 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
  }
  if(event==='dm-roll-for'){
   if(!dm||!p)return no('Dungeon Master permission required.' );const target=has(s.players,d?.id)?s.players[d.id]:null;if(!target)return no('Character not found in this campaign.');
-  if(p.ghost||target.ghost)return no('Exit ghost mode before a public roll.');if(now-(p._lastDice||0)<1000)return no('Wait a moment before rolling again.');
-  if(d.abilityId){const r=rollAbility(target,d.abilityId,rollInt);if(!r)return no('Ability not available.');p._lastDice=now;appendEvent(s,'ability-dice-result',{...r,suspenseful:!!b.suspensefulDice,character:'DM for '+target.name,id:target.id});return yes()}
-  if(!Number.isInteger(d.sides)||d.sides<2||d.sides>1000)return no('Choose 2–1000 sides.');p._lastDice=now;appendEvent(s,'world-dice-result',{suspenseful:!!b.suspensefulDice,id:target.id,name:'DM for '+target.name,sides:d.sides,result:rollInt(d.sides)});return yes();
+  if(target.ghost&&target.id!==p.id)return no('Character is hidden.');if(now-(p._lastDice||0)<1000)return no('Wait a moment before rolling again.');
+  if(d.abilityId){const r=rollAbility(target,d.abilityId,rollInt);if(!r)return no('Ability not available.');p._lastDice=now;appendEvent(s,'ability-dice-result',{...r,suspenseful:!!b.suspensefulDice,character:target.ghost?'Dungeon Master':'DM for '+target.name,id:target.ghost?null:target.id});return yes()}
+  if(!Number.isInteger(d.sides)||d.sides<2||d.sides>1000)return no('Choose 2–1000 sides.');p._lastDice=now;appendEvent(s,'world-dice-result',{suspenseful:!!b.suspensefulDice,id:target.ghost?null:target.id,name:target.ghost?'Dungeon Master':'DM for '+target.name,sides:d.sides,result:rollInt(d.sides)});return yes();
  }
  if(event==='dm-ability'){
   if(!dm)return no('Dungeon Master permission required');const target=has(s.players,d?.id)?s.players[d.id]:null;if(!target)return no('Character not found in this campaign');
@@ -247,20 +247,20 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
  if(event==='custom-npc-action'){const n=(s.customNpcs||[]).find(n=>n.id===d?.id);if(!n)return no('NPC not found.');const r=customNpcAction(p,n,d?.action,d?.key);if(r.error)return no(r.error);p._updatedAt=now;return yes({...r,profile:privateProfile(p)})}
  if(event==='ability-dice'){
   if(p.diceLocked)return no('The DM has locked your free dice rolls.');
-  if(p.ghost)return no('Exit ghost mode to roll publicly.');if(now-(p._lastDice||0)<1000)return no('Wait a moment before rolling again.');
-  const r=rollAbility(p,d?.abilityId,rollInt);if(!r)return no('Ability not available.');p._lastDice=now;appendEvent(s,'ability-dice-result',{...r,suspenseful:!!b.suspensefulDice,character:p.name,id:id});return yes()
+  if(p.ghost&&!dm)return no('Dungeon Master permission required.');if(now-(p._lastDice||0)<1000)return no('Wait a moment before rolling again.');
+  const r=rollAbility(p,d?.abilityId,rollInt);if(!r)return no('Ability not available.');p._lastDice=now;appendEvent(s,'ability-dice-result',{...r,suspenseful:!!b.suspensefulDice,character:p.ghost?'Dungeon Master':p.name,id:p.ghost?null:id});return yes()
  }
  if(event==='world-dice'){
   const privateRoll=d?.private===true;if(privateRoll&&!dm)return no('Dungeon Master permission required.');
-  if(p.diceLocked)return no('The DM has locked your free dice rolls.');if(p.ghost&&!privateRoll)return no('Exit ghost mode to roll publicly.');
+  if(p.diceLocked)return no('The DM has locked your free dice rolls.');if(p.ghost&&!dm)return no('Dungeon Master permission required.');
   if(!Number.isInteger(d?.sides)||d.sides<2||d.sides>1000)return no('Choose 2–1000 sides.');
   if(now-(p._lastDice||0)<1200)return no('Wait a moment before rolling again.');
-  p._lastDice=now;appendEvent(s,'world-dice-result',{suspenseful:!!b.suspensefulDice,id,name:privateRoll?'Dungeon Master':p.name,sides:d.sides,result:rollInt(d.sides),private:privateRoll},privateRoll?id:null);return yes();
+  p._lastDice=now;appendEvent(s,'world-dice-result',{suspenseful:!!b.suspensefulDice,id:p.ghost&&!privateRoll?null:id,name:privateRoll||p.ghost?'Dungeon Master':p.name,sides:d.sides,result:rollInt(d.sides),private:privateRoll},privateRoll?id:null);return yes();
  }
  if(event==='roll-check'||event==='dm-roll-check'){
   const asDM=event==='dm-roll-check';if(asDM&&!dm)return no('Dungeon Master permission required.');const target=asDM?(has(s.players,d?.id)?s.players[d.id]:null):p;if(!target)return no('Character not found in this campaign.');
-  if(p.ghost||target.ghost)return no('Exit ghost mode before a public roll.');if(!asDM&&p.diceLocked)return no('The DM has locked your free dice rolls.');if(!asDM&&p.checkLocked)return no('The DM has locked your character checks.');if(now-(p._lastDice||0)<1000)return no('Wait a moment before rolling again.');
-  const r=characterCheck(target,d,()=> (rollInt(20)-.5)/20);if(!r)return no('Select an ability');p._lastDice=now;appendEvent(s,'check-result',{...r,id:target.id,name:asDM?'DM for '+target.name:target.name,suspenseful:!!b.suspensefulDice});return yes({roll:r})
+  if(target.ghost&&target.id!==p.id||p.ghost&&!dm)return no('Character is hidden.');if(!asDM&&p.diceLocked)return no('The DM has locked your free dice rolls.');if(!asDM&&p.checkLocked)return no('The DM has locked your character checks.');if(now-(p._lastDice||0)<1000)return no('Wait a moment before rolling again.');
+  const r=characterCheck(target,d,()=> (rollInt(20)-.5)/20);if(!r)return no('Select an ability');p._lastDice=now;appendEvent(s,'check-result',{...r,id:target.ghost?null:target.id,name:target.ghost?'Dungeon Master':asDM?'DM for '+target.name:target.name,suspenseful:!!b.suspensefulDice});return yes({roll:r})
  }
  let r;
  if(event==='claim-loot')r=claimLoot(p,d?.id);

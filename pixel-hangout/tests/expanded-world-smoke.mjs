@@ -41,7 +41,7 @@ for(const t of Object.values(TRAILS)){
  if(t.water.length){crossings++;let bridge=0,water=0;
   for(let y=1;y<ROWS-1;y++)for(let x=1;x<COLS-1;x++){
    const wet=within(t.water,x,y),onBridge=within(t.bridges,x,y);
-   if(onBridge){assert(!zoneSolid(t.id,x,y),t.id+' bridge collision');assert.equal(surfaceAt(t.id,x*TILE+8,y*TILE+12),'wood');bridge++}
+   if(onBridge){assert(!zoneSolid(t.id,x,y),t.id+' bridge collision');assert.equal(surfaceAt(t.id,x*TILE+8,y*TILE+12),'bridge');bridge++}
    if(wet&&!onBridge){assert(zoneSolid(t.id,x,y),t.id+' water traversable');water++}
   }
   assert(bridge>0&&water>0,t.id+' river incomplete');

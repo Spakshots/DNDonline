@@ -1,6 +1,6 @@
 // Separate campaign-scoped explorer state. Inventories and stats are shared
 // with the established realm; positions and doors never overwrite it.
-import {compileCampaignWorld,canWalkZone,clearWorldPath,customNpcPosition} from './campaign-world.js';
+import {compileCampaignWorld,canWalkZone,clearWorldPath,customNpcPosition,applyCustomConductMotion} from './campaign-world.js';
 import {equipmentFor,lootGear,gearInfo} from './equipment.js';
 import {service,learnNpc,conductDialogue,travel,quoteMatches,taxQuoteMatches,activeBigotTax,addItem,awardXP,ITEMS} from './rules.js';
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),point=p=>({x:p.x,y:p.y}),bad=error=>({error});
@@ -10,6 +10,23 @@ function zoneOf(world,e){return world.zones.find(z=>z.id===e.zone)}
 function roomOf(z,e){return z?.buildings.find(b=>b.id===e.room)?.interior}
 export const roomWalk=(room,x,y)=>!!room&&x>=.09&&x<=.91&&y>=.11&&y<=.94&&!room.furniture.some(r=>x>=r.x-.018&&x<=r.x2+.018&&y>=r.y-.018&&y<=r.y2+.018);
 export const roomPath=(room,a,b)=>{const n=Math.max(1,Math.ceil(distance(a,b)/.008));for(let i=0;i<=n;i++)if(!roomWalk(room,a.x+(b.x-a.x)*i/n,a.y+(b.y-a.y)*i/n))return false;return true};
+const pixelDistance=(a,b)=>Math.hypot((a.x-b.x)*640,(a.y-b.y)*440);
+const residentKey=room=>'resident:'+room.id;
+export function customResidentPosition(room,world,now=Date.now()){return {...room.resident,...customNpcPosition({...room.resident,id:residentKey(room),route:[room.resident]},world,now)}}
+export function applyCustomWorldConduct(world,e,mode='avoid',now=Date.now()){
+ if(!e?.active)return [];if(!e.room)return applyCustomConductMotion(world,e,mode,now);
+ const zone=zoneOf(world,e),room=roomOf(zone,e);if(!room)return [];const stationary=['shop','inn'].includes(room.kind),panic=mode==='panic';if(stationary&&!panic)return [];
+ const id=residentKey(room),from=customResidentPosition(room,world,now),d=pixelDistance(from,e),range=panic?120:112;if(d>range||!roomPath(room,e,from))return [];
+ world.motions??={};const old=world.motions[id],speed=(panic?74:42)+(panic?42:58)*Math.max(0,1-d/range);
+ if(old&&stationary&&now<old.returnEnd)return [];
+ if(old&&now<old.until&&pixelDistance(old.to,e)>d+6){if(speed>old.speed*1.2&&now-old.at>=250){const until=now+Math.max(150,pixelDistance(from,old.to)/speed*1000);world.motions[id]={...old,from:point(from),at:now,until,hold:until+1400,speed};return [id]}return []}
+ if(old&&now-old.at<350)return [];
+ const a=Math.atan2((from.y-e.y)*440,(from.x-e.x)*640||.01),candidates=[];
+ for(const length of [100,74,54,32,18])for(const offset of [0,.4,-.4,.8,-.8,1.25,-1.25,1.57,-1.57,2.1,-2.1,Math.PI]){const x=from.x+Math.cos(a+offset)*length/640,y=from.y+Math.sin(a+offset)*length/440,to={x,y};if(!roomPath(room,from,to))continue;const gain=pixelDistance(to,e)-d;if(gain>5)candidates.push({to,score:gain+.12*length})}
+ candidates.sort((a,b)=>b.score-a.score);const to=candidates[0]?.to;if(!to)return [];const until=now+Math.max(150,pixelDistance(from,to)/speed*1000),hold=until+(panic?3400:900);let patrolEnd=null;
+ if(!stationary)for(const offset of [0,.7,-.7,1.57,-1.57,2.4,-2.4]){const q={x:to.x+Math.cos(a+offset)*30/640,y:to.y+Math.sin(a+offset)*30/440};if(roomPath(room,to,q)&&pixelDistance(q,from)>18){patrolEnd=q;break}}
+ world.motions[id]={id,zone:zone.id,room:room.id,from:point(from),to,at:now,until,hold,speed,stationary,returnEnd:hold+Math.max(150,pixelDistance(from,to)/34*1000),patrolEnd};return [id]
+}
 function locationValid(world,e){const z=e&&zoneOf(world,e);return !!(z&&validPoint(e)&&(e.room?roomWalk(roomOf(z,e),e.x,e.y):canWalkZone(z,e.x,e.y)))}
 const pose=(e,players)=>({id:e.id,name:players?.[e.id]?.name??e.name,race:players?.[e.id]?.race??e.race,equipment:equipmentFor(players?.[e.id]||{}),zone:e.zone,room:e.room,x:e.x,y:e.y,facing:e.facing,moving:!!e.moving,active:!!e.active});
 export function publishCampaignWorld(current,draft,{confirm,revision,live=new Set(),now=Date.now()}={}){
@@ -45,12 +62,12 @@ function discoverZone(p,z){if(p.ghost)return 0;const key='custom:'+z.id;p.custom
 export function customWorldLayout(world){return world?{title:world.title,revision:world.revision,start:world.start,zones:world.zones.map(z=>({...z,caches:cacheSites(z),buildings:z.buildings.map(b=>({...b,interior:{...b.interior,caches:cacheSites(z,b.interior)}})),npcs:z.npcs.map(({dialogue,...n})=>n)})),generatedAt:world.generatedAt}:null}
 export function publicCustomWorld(world,id,live=new Set(),players={}){
  if(!world)return null;const me=world.explorers?.[id]||null;
- return {title:world.title,revision:world.revision,start:world.start,me:me?pose(me,players):null,peers:me?.active?Object.values(world.explorers||{}).filter(e=>e.id!==id&&e.active&&live.has(e.id)&&e.zone===me.zone&&e.room===me.room&&!(players[e.id]?.ghost??e.ghost)).map(e=>pose(e,players)):[]}
+ return {title:world.title,revision:world.revision,start:world.start,motions:me?.active?Object.fromEntries(Object.entries(world.motions||{}).filter(([,m])=>m.zone===me.zone&&(m.room||null)===(me.room||null))): {},me:me?pose(me,players):null,peers:me?.active?Object.values(world.explorers||{}).filter(e=>e.id!==id&&e.active&&live.has(e.id)&&e.zone===me.zone&&e.room===me.room&&!(players[e.id]?.ghost??e.ghost)).map(e=>pose(e,players)):[]}
 }
 export function customWitnesses(world,id,now=Date.now()){
  const e=world?.explorers?.[id];if(!e?.active)return [];const z=zoneOf(world,e);if(!z)return [];
- if(e.room){const room=roomOf(z,e);return room&&distance(e,room.resident)<=.18?[room.id]:[]}
- return z.npcs.filter(n=>distance(e,customNpcPosition(n,world,now))<=.19).map(n=>n.id)
+ if(e.room){const room=roomOf(z,e),resident=room&&customResidentPosition(room,world,now);return resident&&distance(e,resident)<=.18&&roomPath(room,e,resident)?[residentKey(room)]:[]}
+ return z.npcs.filter(n=>distance(e,customNpcPosition(n,world,now))<=.19&&clearWorldPath(z,e,customNpcPosition(n,world,now))).map(n=>n.id)
 }
 export function customExplorerEvent(world,p,event,data,now=Date.now(),multiplier=1){
  if(!world||!p)return bad('No custom world has been published.');
@@ -69,7 +86,7 @@ export function customExplorerEvent(world,p,event,data,now=Date.now(),multiplier
   const budget=Math.min(.13,(e.credit??.02)+.20*Math.min(1.3,Math.max(0,(now-e.at)/1000))),step=distance(e,data);
   if(step>budget+1e-7||!(e.room?roomPath(roomOf(zone,e),e,data):clearWorldPath(zone,e,data)))return {...bad('Movement blocked.'),customCorrection:pose(e)};
   travel(p,Math.hypot((data.x-e.x)*640,(data.y-e.y)*440));
-  Object.assign(e,point(data),{facing:data.facing,moving:!!data.moving&&step>.0001,at:now,credit:budget-step});return {ok:true,explorer:pose(e)}
+  Object.assign(e,point(data),{facing:data.facing,moving:!!data.moving&&step>.0001,at:now,credit:budget-step});if(!p.ghost&&activeBigotTax(p,now)===2&&now-(e.lastAvoidance||0)>=350){e.lastAvoidance=now;applyCustomWorldConduct(world,e,'avoid',now)}return {ok:true,explorer:pose(e)}
  }
  if(event==='door'){
   if(e.room){if(e.y<.78||Math.abs(e.x-.5)>.17)return bad('Walk to the exit.');const b=zone.buildings.find(b=>b.id===e.room);Object.assign(e,b.door,{room:null,at:now,credit:.02,moving:false});return {ok:true,explorer:pose(e)}}
@@ -82,7 +99,7 @@ export function customExplorerEvent(world,p,event,data,now=Date.now(),multiplier
   Object.assign(e,{zone:dest.id,room:null,x:back.x,y:back.y,at:now,credit:.02,moving:false});return {ok:true,explorer:pose(e),notice:dest.name,discoveryXP:discoverZone(p,dest)}
  }
  if(event==='talk'){
-  if(e.room){const room=roomOf(zone,e);if(!room||distance(e,room.resident)>(activeBigotTax(p,now)===2?.20:.09)||!roomPath(room,e,room.resident))return bad('Move closer to the resident.');const rebuke=conductDialogue(p,room.id,now),lesson=rebuke?null:learnNpc(p,room.resident.role);return {ok:true,message:rebuke||'Welcome to '+room.name+'.',kind:distance(e,room.resident)<=.09?room.kind:null,lesson}}
+  if(e.room){const room=roomOf(zone,e),resident=room&&customResidentPosition(room,world,now);if(!resident||distance(e,resident)>(activeBigotTax(p,now)===2?.20:.09)||!roomPath(room,e,resident))return bad('Move closer to the resident.');const rebuke=conductDialogue(p,room.id,now),lesson=rebuke?null:learnNpc(p,room.resident.role);return {ok:true,message:rebuke||'Welcome to '+room.name+'.',kind:distance(e,resident)<=.09?room.kind:null,lesson}}
   const n=zone.npcs.find(n=>n.id===data?.id),npc=n&&customNpcPosition(n,world,now);if(!n||distance(e,npc)>(activeBigotTax(p,now)===2?.20:.07)||!clearWorldPath(zone,e,npc))return bad('Move closer to the resident.');const rebuke=conductDialogue(p,n.id,now),lesson=rebuke?null:learnNpc(p,n.role);return {ok:true,message:n.name+': '+(rebuke||n.dialogue),lesson}
  }
  if(event==='loot'){
@@ -92,6 +109,6 @@ export function customExplorerEvent(world,p,event,data,now=Date.now(),multiplier
   p.claimedLoot.push(cache.id);const rewards=cacheReward(cache.id),parts=[];for(const [key,n] of Object.entries(rewards)){if(key==='gold'){p.gold+=n;parts.push(n+' GP')}else if(key==='xp'){awardXP(p,n);parts.push(n+' XP')}else if(ITEMS[key]||gearInfo(key)){addItem(p,key,n);parts.push((gearInfo(key)?.name||ITEMS[key].name)+' ×'+n)}}
   return {ok:true,lootId:cache.id,rewards,message:'Found '+parts.join(' · ')};
  }
- if(event==='service'){if(!e.room||p.ghost)return bad('Enter the building before using its services.');const room=roomOf(zone,e);if(!room||distance(e,room.resident)>.09||!roomPath(room,e,room.resident))return bad('Walk closer to the resident.');if(!String(data?.id||'').startsWith('sell:')&&(!quoteMatches(data?.priceMultiplier,multiplier)||!taxQuoteMatches(data?.taxFactor,p,now)))return bad('Prices changed. Review the new prices.');const r=service(p,room.kind,data?.id,room.serviceKey,now,multiplier);if(r.error)return r;return {ok:true,...r}}
+ if(event==='service'){if(!e.room||p.ghost)return bad('Enter the building before using its services.');const room=roomOf(zone,e),resident=room&&customResidentPosition(room,world,now);if(!resident||distance(e,resident)>.09||!roomPath(room,e,resident))return bad('Walk closer to the resident.');if(!String(data?.id||'').startsWith('sell:')&&(!quoteMatches(data?.priceMultiplier,multiplier)||!taxQuoteMatches(data?.taxFactor,p,now)))return bad('Prices changed. Review the new prices.');const r=service(p,room.kind,data?.id,room.serviceKey,now,multiplier);if(r.error)return r;return {ok:true,...r}}
  return bad('Unknown custom world action.')
 }

@@ -1,4 +1,5 @@
 import {canWalkZone,customNpcPosition} from '/shared/campaign-world.js';
+import {customResidentPosition} from '/shared/campaign-world-session.js';
 import {RACES} from '/shared/races.js';
 import {drawCharacter,drawEquipment,drawTree,paintCampaignStructure,FRAME_W,FRAME_H} from './art.js';
 export const WORLD_W=640,WORLD_H=440;
@@ -108,7 +109,7 @@ export function renderCustomWorld(c,base,z,room,world,me,peers,time,imagesReady,
   fill(c,'#1a271d78',x-8,y+5,16,4);fill(c,'#3c2d20',x-8,y-6,16,12);fill(c,'#946d3e',x-7,y-5,14,9);fill(c,open?'#402e20':'#c7a164',x-7,y-5,14,4);fill(c,'#59452e',x-7,y,14,2);fill(c,open?'#6c5435':'#e6ca87',x-1,y-1,3,4);
   if(!open&&!reduced&&Math.sin(time*.003+cache.x*18)>.75)fill(c,'#f4ddb7',x+5,y-8,2,2)
  }
- const occupants=room?[{...room.resident,race:2,facing:'down',moving:false}]:z.npcs.map(n=>({...n,...customNpcPosition(n,world,Date.now())}));
+ const actorTime=Date.now()-260,occupants=room?[{...customResidentPosition(room,world,actorTime),race:2}]:z.npcs.map(n=>({...n,...customNpcPosition(n,world,actorTime)}));
  const actors=[...occupants.map(a=>({a,who:null})),...peers.map(a=>({a,who:'peer'})),{a:me,who:'self'}].sort((a,b)=>a.a.y-b.a.y);
  for(const {a,who} of actors)sprite(c,a,reduced?0:time,who);
  if(!reduced){const rand=rng(z.seed+23);for(let i=0;i<(room?8:26);i++){const x=(rand()*W+Math.sin(time*.0007+i)*11),y=((rand()*H-time*.006+i*12)%H+H)%H;c.globalAlpha=.16+.38*(Math.sin(time*.002+i)+1)/2;fill(c,room?'#f3d495':'#e2d893',x,y,1+(i%3===0?1:0),1);c.globalAlpha=1}}

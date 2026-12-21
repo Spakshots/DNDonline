@@ -3,7 +3,7 @@ import {giftItems,transferGift,transferGifts} from '../shared/item-transfer.js';
 // Worker-side pure realm/event logic. Used with an optimistic D1 transaction; no Node APIs.
 import {saveWorldDraft,attachWorldDraftMap} from '../shared/world-draft.js';
 import {compileCampaignWorld} from '../shared/campaign-world.js';
-import {publishCampaignWorld,publicCustomWorld,customWorldLayout,customExplorerEvent,customWitnesses} from '../shared/campaign-world-session.js';
+import {publishCampaignWorld,publicCustomWorld,customWorldLayout,customExplorerEvent,customWitnesses,applyCustomWorldConduct} from '../shared/campaign-world-session.js';
 import {snapshotTransition} from '../shared/session-snapshots.js';
 import {controlNpc,controlEnemy} from '../shared/possession.js';
 import {triggerTransition} from '../shared/event-triggers.js';
@@ -343,7 +343,7 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
    // Server-authoritative hearing: NPC reactions and tax depend on the player's current location, not chat visibility.
    const explorer=b.explorers[id],customActive=s.customWorld?.explorers?.[id]?.active;s.npcMotions??={};const nearby=explorer||customActive?[]:nearbyConductActors(p,s.customNpcs||[],s.npcMotions,now).map(o=>o.npc.id);
    const customNearby=customActive?customWitnesses(s.customWorld,id,now):[];
-   if(customNearby.length&&now-(p._lastConductReaction||0)>=8000){p._lastConductReaction=now;const e=s.customWorld.explorers[id];for(const q of Object.values(s.customWorld.explorers))if(q.active&&live.has(q.id)&&q.zone===e.zone&&q.room===e.room&&Math.hypot(q.x-e.x,q.y-e.y)<=.3)appendEvent(s,'custom-world-recoil',{zone:e.zone,room:e.room,npcs:customNearby,at:now},q.id)}
+   if(customNearby.length&&now-(p._lastConductReaction||0)>=8000){p._lastConductReaction=now;const e=s.customWorld.explorers[id];applyCustomWorldConduct(s.customWorld,e,'panic',now);for(const q of Object.values(s.customWorld.explorers))if(q.active&&live.has(q.id)&&q.zone===e.zone&&q.room===e.room&&Math.hypot(q.x-e.x,q.y-e.y)<=.3)appendEvent(s,'custom-world-recoil',{zone:e.zone,room:e.room,npcs:customNearby,at:now},q.id)}
    const boardHeard=explorer&&(explorer.inside?Math.hypot(explorer.x-.5,explorer.y-.28)<=.18:b.objects.some(o=>o.type==='npc'&&!o.hidden&&(()=>{const n=boardNpcPosition(o,b.objects,now);return Math.hypot(explorer.x-n.x,explorer.y-n.y)<=.18})()));
    if(nearby.length&&now-(p._lastConductReaction||0)>=8000){p._lastConductReaction=now;applyNpcConductMotion(p,s.customNpcs||[],s.npcMotions,now,'panic');
     for(const q of Object.values(s.players))if(live.has(q.id)&&!b.explorers[q.id]&&q.zone===p.zone&&Math.hypot(q.x-p.x,q.y-p.y)<=200)appendEvent(s,'npc-recoil',{zone:p.zone,x:p.x,y:p.y,npcs:nearby,at:now},q.id);

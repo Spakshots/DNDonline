@@ -32,13 +32,48 @@ function npcRoute(z,start,salt,routes){
  // A patrol is a continuous segment, visited in both directions. Never cut through buildings.
  return [pCopy(start),pCopy(end)];
 }
+const pxDist=(a,b)=>Math.hypot((a.x-b.x)*640,(a.y-b.y)*440);
+function face(a,b){const dx=(b.x-a.x)*640,dy=(b.y-a.y)*440;return Math.abs(dx)>Math.abs(dy)?dx>0?'right':'left':dy>0?'down':'up'}
+function betweenPose(a,b,t,moving){const k=Math.max(0,Math.min(1,t));return {x:a.x+(b.x-a.x)*k,y:a.y+(b.y-a.y)*k,facing:face(a,b),moving:!!moving&&pxDist(a,b)>.1}}
+function patrolPose(a,b,time,offset=0){if(!a||!b)return {...a,facing:'down',moving:false};const t=Math.max(100,pxDist(a,b)/22*1000),period=2*t+2600,phase=((time+offset)%period+period)%period;if(phase<t)return betweenPose(a,b,phase/t,true);if(phase<t+1300)return {...b,facing:face(a,b),moving:false};if(phase<2*t+1300)return betweenPose(b,a,(phase-t-1300)/t,true);return {...a,facing:face(b,a),moving:false}}
 export function customNpcPosition(n,world,now=Date.now()){
+ let m=world?.motions?.[n.id];if(m&&now<m.at&&world?.priorMotions&&Object.hasOwn(world.priorMotions,n.id))m=world.priorMotions[n.id];
+ if(m){
+  if(now<m.until)return betweenPose(m.from,m.to,(now-m.at)/(m.until-m.at||1),true);
+  if(now<m.hold)return {...m.to,facing:face(m.from,m.to),moving:false};
+  if(m.stationary){if(now<m.returnEnd)return betweenPose(m.to,m.from,(now-m.hold)/(m.returnEnd-m.hold||1),true);return {...m.from,facing:'down',moving:false}}
+  return m.patrolEnd?patrolPose(m.to,m.patrolEnd,now-m.hold):{...m.to,facing:face(m.from,m.to),moving:false}
+ }
  const [a,b]=n.route||[];if(!b||!a)return {x:n.x,y:n.y,facing:'down',moving:false};
- const t=dist(a,b)/.035*1000,period=2*t+2600,phase=((now-(world.generatedAt||0)+seed(n.id)%5000)%period+period)%period;
- let k=phase<t?phase/t:phase<t+1300?1:phase<2*t+1300?1-(phase-t-1300)/t:0;
- const moving=phase<t||phase>=t+1300&&phase<2*t+1300,back=phase>=t+1300,dx=(b.x-a.x)*(back?-1:1),dy=(b.y-a.y)*(back?-1:1);
- return {x:a.x+(b.x-a.x)*k,y:a.y+(b.y-a.y)*k,facing:Math.abs(dx)>Math.abs(dy)?dx>0?'right':'left':dy>0?'down':'up',moving};
+ return patrolPose(a,b,now-(world.generatedAt||0),seed(n.id)%5000);
 }
+// All route segments are reserved: a fleeing citizen may not cut across another
+// citizen's patrol path. A new escape starts from the exact interpolated pose.
+function occupiedRoutes(n,world,now){const m=world?.motions?.[n.id];if(!m)return [n.route?.length?n.route:[n]];if(m.stationary&&now>=m.returnEnd)return [[m.from]];if(!m.stationary&&now>=m.hold)return [[m.to,...(m.patrolEnd?[m.patrolEnd]:[])]];return [[m.from,m.to],...(m.patrolEnd?[[m.to,m.patrolEnd]]:[])]}
+function candidateDirections(x,y){const a=Math.atan2(y,x);return [0,.38,-.38,.75,-.75,1.13,-1.13,1.55,-1.55,2.1,-2.1,3.14].map(d=>({x:Math.cos(a+d),y:Math.sin(a+d)}))}
+export function applyCustomConductMotion(world,explorer,mode='avoid',now=Date.now()){
+ if(!world||!explorer?.active||explorer.room)return [];
+ const z=world.zones.find(z=>z.id===explorer.zone);if(!z)return [];world.motions??={};const changed=[],panic=mode==='panic';
+ for(const n of z.npcs){
+  const stationary=stationaryRole(n.role);if(stationary&&!panic)continue;const from=customNpcPosition(n,world,now),d=pxDist(from,explorer);
+  if(d>(panic?120:112)||!clearWorldPath(z,explorer,from))continue;
+  const strength=Math.max(0,Math.min(1,1-d/(panic?120:112))),speed=(panic?74:42)+(panic?42:58)*strength,old=world.motions[n.id];
+  if(old&&stationary&&now<old.returnEnd)continue;
+  if(old&&now<old.until){
+   const progress=pxDist(old.to,explorer)-d,away=progress>6;
+   if(away){if(speed>old.speed*1.2&&now-old.at>=250){const until=now+Math.max(150,pxDist(from,old.to)/speed*1000);world.motions[n.id]={...old,from:pCopy(from),at:now,until,hold:until+1600,speed};changed.push(n.id)}continue}
+   if(now-old.at<350)continue;
+  }
+  if(old&&now-old.at<350)continue;
+  const routes=z.npcs.filter(q=>q.id!==n.id).flatMap(q=>occupiedRoutes(q,world,now)),dx=(from.x-explorer.x)*640,dy=(from.y-explorer.y)*440,dirs=candidateDirections(dx||.1,dy),candidates=[];
+  for(const len of [96,72,50,32,19])for(const u of dirs){const to={x:from.x+u.x*len/640,y:from.y+u.y*len/440};if(!canWalkZone(z,to.x,to.y,.022)||!clearWorldPath(z,from,to)||!spacedRoute(from,to,routes))continue;const gain=pxDist(to,explorer)-d;if(gain<6)continue;const score=gain+.16*len;candidates.push({to,score})}
+  candidates.sort((a,b)=>b.score-a.score);const chosen=candidates[0];if(!chosen)continue;const to=chosen.to,until=now+Math.max(150,pxDist(from,to)/speed*1000),hold=until+(panic?3600:1000);
+  let patrolEnd=null;if(!stationary){const options=[];for(const len of [36,25,18])for(const u of candidateDirections((to.x-explorer.x)*640,(to.y-explorer.y)*440)){const q={x:to.x+u.x*len/640,y:to.y+u.y*len/440};if(!canWalkZone(z,q.x,q.y,.022)||!clearWorldPath(z,to,q)||!spacedRoute(to,q,routes)||pxDist(q,from)<16)continue;options.push(q)}patrolEnd=options.find(q=>pxDist(q,explorer)>pxDist(to,explorer)-5)||options[0]||null}
+  world.motions[n.id]={id:n.id,zone:z.id,from:pCopy(from),to,at:now,until,hold,speed,stationary,returnEnd:hold+Math.max(150,pxDist(from,to)/34*1000),patrolEnd};changed.push(n.id)
+ }
+ return changed
+}
+
 function placeBuilding(z,def,i){
  const compact=(z.expectedBuildings||0)>7,slots=Array.from({length:42},(_,j)=>({x:.105+(j%7)*.132,y:.15+Math.floor(j/7)*.128}));
  const width=compact?.075:def.kind==='hall'?.13:def.kind==='temple'?.105:.105,height=compact?.069:def.kind==='temple'?.092:.085;

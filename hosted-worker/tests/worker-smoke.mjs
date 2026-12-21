@@ -504,8 +504,11 @@ assert(late.ack.id);assert.equal(late.snapshot.board.campaign.role,'player');ass
  const stash=inn.interior.caches[0];assert(stash&&!stash.reward);await customWalk(stash,inn.interior);const got=(await event(b2,'custom-world',{action:'loot',id:stash.id,revision:layout.revision})).ack;assert(got.rewards.gold>0&&got.profile.claimedLoot.includes(stash.id));assert((await event(b2,'custom-world',{action:'loot',id:stash.id,revision:layout.revision})).ack.error);
  await customWalk(inn.interior.resident,inn.interior);assert((await event(b2,'custom-world',{action:'talk',revision:layout.revision})).ack.message);
  assert((await event(b2,'custom-world',{action:'service',id:'rest',revision:layout.revision,priceMultiplier:5})).ack.error.includes('Prices changed'));
+ now+=8500;const indoorRecoil=await event(b2,'chat','shit');assert(!indoorRecoil.ack.error);assert(Object.keys(indoorRecoil.snapshot.customWorld.motions).some(k=>k.startsWith('resident:')));assert.equal(Object.keys((await poll(hostAgain)).customWorld.motions).length,0);
  await customWalk(inn.interior.spawn,inn.interior);my=(await event(b2,'custom-world',{action:'door',revision:layout.revision})).ack.explorer;assert.equal(my.room,null);
  await customWalk(z0.portals[0]);my=(await event(b2,'custom-world',{action:'portal',id:z0.portals[0].id,revision:layout.revision})).ack.explorer;assert.notEqual(my.zone,z0.id);
+ const currentZone=layout.zones.find(z=>z.id===my.zone),witness=currentZone.npcs.find(n=>n.route.length>1);assert(witness);await customWalk({x:witness.x,y:witness.y});now+=8500;
+ const recoil=await event(b2,'chat','shit');assert(!recoil.ack.error);assert(recoil.snapshot.events.some(e=>e.event==='custom-world-recoil'||e.type==='custom-world-recoil'||e.name==='custom-world-recoil'));assert(Object.keys(recoil.snapshot.customWorld.motions).length>0);assert.equal(Object.keys((await poll(hostAgain)).customWorld.motions).length,0);
  const customSaved={zone:my.zone,x:my.x,y:my.y};assert.equal((await poll(b2)).customWorld.peers.length,0);
  const nextDraft=(await event(hostAgain,'dm-world-draft',{action:'save',source:imported.source.replace('Hollow Coast','New Coast')+'\nZone: Pine Trail | pine\nPortal: Harbor'})).ack.draft;
  const nextPreview=(await event(hostAgain,'dm-world-preview',{})).ack;assert.notEqual(nextPreview.revision,layout.revision);

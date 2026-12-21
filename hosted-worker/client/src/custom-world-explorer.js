@@ -1,5 +1,5 @@
 import {canWalkZone,clearWorldPath,customNpcPosition} from '/shared/campaign-world.js';
-import {roomWalk,roomPath} from '/shared/campaign-world-session.js';
+import {roomWalk,roomPath,customResidentPosition} from '/shared/campaign-world-session.js';
 import {SERVICES,ITEMS,marketPrice,sellPrice} from '/shared/rules.js';
 import {gearInfo,equipmentFor} from '/shared/equipment.js';
 import {sound,ambientSound,npcScaredVoices} from './audio.js';
@@ -20,10 +20,12 @@ export function setupCustomExplorer({socket,getProfile,onProfile,onOpen,onClose,
  const rpc=(event,data,cb)=>socket.timeout(9000).emit(event,data,(err,r)=>{if(err||r?.error){tell(r?.error||'Connection timed out. Try again.',true);sound('error');cb?.(null,r);return}cb?.(r)});
  function location(){const z=world?.zones.find(z=>z.id===me?.zone),room=z?.buildings.find(b=>b.id===me?.room)?.interior;return {z,room}}
  function updateOpenButton(){openButton.hidden=!summary||!joined();openButton.disabled=busy;openButton.textContent=active?'Return to original realm':summary?'Explore '+summary.title:'Explore campaign world'}
+ function installMotions(next){if(!world)return;const incoming=next||{},old=world.motions||{},prior=world.priorMotions||{};for(const [id,m] of Object.entries(incoming))if(old[id]?.at!==m.at)prior[id]=old[id]||null;for(const id of Object.keys(prior))if(!incoming[id])delete prior[id];world.motions=incoming;world.priorMotions=prior}
  function fetchLayout(){if(!summary||fetching===summary.revision||world?.revision===summary.revision)return;const rev=summary.revision;fetching=rev;
-  rpc('custom-world-layout',{},r=>{fetching='';if(!r?.world||r.world.revision!==summary?.revision)return;world=r.world;if(summary.me?.active&&joined())show(summary.me);if(active)prepareScene()})
+  rpc('custom-world-layout',{},r=>{fetching='';if(!r?.world||r.world.revision!==summary?.revision)return;world={...r.world,motions:{},priorMotions:{}};installMotions(summary.motions);if(summary.me?.active&&joined())show(summary.me);if(active)prepareScene()})
  }
  function receive(s){summary=s;updateOpenButton();if(!s){if(active)hide();world=null;return}if(world?.revision!==s.revision){fetchLayout();return}
+  installMotions(s.motions);
   if(!s.me?.active){if(active)hide();return}
   if(!joined())return;
   if(!active)show(s.me);
@@ -58,7 +60,7 @@ export function setupCustomExplorer({socket,getProfile,onProfile,onOpen,onClose,
  }
  function near(){const {z,room}=location();if(!me||!z)return null;const options=[],claimed=new Set(getProfile()?.claimedLoot||[]),taxed=window.realmTaxFactor?.()===2;
   if(room){if(me.y>=.78&&Math.abs(me.x-.5)<.17)options.push({action:'door',label:'Exit '+room.name,d:Math.hypot(me.x-.5,me.y-.88)});
-   if(dist(me,room.resident)<(taxed?.20:.09)&&roomPath(room,me,room.resident))options.push({action:'talk',label:'Talk to '+room.resident.role,d:dist(me,room.resident)})
+   const resident=customResidentPosition(room,world);if(dist(me,resident)<(taxed?.20:.09)&&roomPath(room,me,resident))options.push({action:'talk',label:'Talk to '+room.resident.role,d:dist(me,resident)})
   }else{
    for(const b of z.buildings)if(dist(me,b.door)<.055&&clearWorldPath(z,me,b.door))options.push({action:'door',id:b.id,label:'Enter '+b.name,d:dist(me,b.door)});
    for(const p of z.portals)if(dist(me,p)<.065&&clearWorldPath(z,me,p))options.push({action:'portal',id:p.id,label:'Travel to '+p.name,d:dist(me,p)});

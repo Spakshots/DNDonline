@@ -18,7 +18,7 @@ export class World extends Phaser.Scene {
     this.me={...this.players.get(this.selfId),zone:this.players.get(this.selfId).zone||'emberhaven'};
     this.keys=this.input.keyboard.addKeys('W,A,S,D,UP,DOWN,LEFT,RIGHT',false);
     this.game.events.on('blur',()=>this.input.keyboard.resetKeys());
-    this.zoneObjects=[];this.gearSerial=0;this.renderZone(this.me.zone);this.lastStep=0;
+    this.zoneObjects=[];this.gearSerial=0;this.locationNames=window.realmLocations||{};this.travelTicket=0;this.renderZone(this.me.zone);this.lastStep=0;
   }
   renderZone(zone, discovered=false) {
     const info=zoneInfo(zone);if(!info)return;
@@ -45,7 +45,7 @@ export class World extends Phaser.Scene {
     this.population=new PopulationView(this,zone,this.me.claimedLoot||[]);
     this.riverRipples=[];for(const [tx,ty,w,h] of info.water||[])for(let x=tx;x<tx+w;x++)for(let y=ty;y<ty+h;y++){if((info.bridges||[]).some(([a,b,c,d])=>x>=a&&x<a+c&&y>=b&&y<b+d))continue;if((x*13+y*7)%3===0)this.riverRipples.push({x:x*TILE+3,y:y*TILE+5,phase:(x*7+y*13)*.27})}
     this.waves=zone==='emberhaven'?Array.from({length:90},(_,i)=>({x:(i*127)%620,y:374+(i*37)%100,p:i*.92})):[];
-    for(const b of info.buildings)if(b.name)add(this.add.text((b.x+b.w/2)*TILE,b.y*TILE+8,b.name,{fontFamily:'Pixelify',fontSize:'8px',color:'#fff1d1',backgroundColor:'#26342d',padding:{x:3,y:2},resolution:ZOOM*2}).setOrigin(.5));
+    for(const b of info.buildings)if(b.name)add(this.add.text((b.x+b.w/2)*TILE,b.y*TILE+8,this.locationNames['interior:'+b.id]||b.name,{fontFamily:'Pixelify',fontSize:'8px',color:'#fff1d1',backgroundColor:'#26342d',padding:{x:3,y:2},resolution:ZOOM*2}).setOrigin(.5));
     if(info.biome==='interior'){add(this.add.text(320,166,'SERVICE DESK',{fontFamily:'Pixelify',fontSize:'8px',color:'#fff0c4',backgroundColor:'#21372e',padding:{x:2,y:1},resolution:ZOOM*2}).setOrigin(.5));}
     for(const q of interactions(zone)){
       // Doors have a tiny threshold marker, while trails have visible signposts.
@@ -54,10 +54,8 @@ export class World extends Phaser.Scene {
       if(q.direction){marker.fillRect(q.x-1,q.y-15,2,14);marker.fillStyle(0x766149,1);marker.fillRect(q.x-9,q.y-15,18,7);marker.fillStyle(0xe5d2a4,1);marker.fillRect(q.x-6,q.y-13,12,2)}
       else{marker.fillRect(q.x-5,q.y-1,10,2);marker.fillRect(q.x-3,q.y-3,6,1)}
       add(marker);
-      if(q.direction)add(this.add.text(q.x,Math.max(9,q.y-25),q.label.split(' → ').at(-1).replace('Return to ','').replace('Continue to ',''),{fontFamily:'Pixelify',fontSize:'8px',color:'#fff0c4',backgroundColor:'#21372e',padding:{x:2,y:1},resolution:ZOOM*2}).setOrigin(.5));
+      if(q.direction)add(this.add.text(q.x,Math.max(9,q.y-25),this.locationNames[q.destination]||q.label.split(' → ').at(-1).replace('Return to ','').replace('Continue to ',''),{fontFamily:'Pixelify',fontSize:'8px',color:'#fff0c4',backgroundColor:'#21372e',padding:{x:2,y:1},resolution:ZOOM*2}).setOrigin(.5));
     }
-    document.getElementById('region-name').textContent=info.name;
-    document.getElementById('region-subtitle').textContent=info.subtitle;
     const mine=this.avatar(this.me);
     this.cameras.main.setZoom(ZOOM).setBounds(0,0,COLS*TILE,ROWS*TILE).startFollow(mine.box,true).setRoundPixels(true);
     this.cameras.main.scrollX=this.me.x-this.cameras.main.width/(2*ZOOM);
@@ -67,11 +65,15 @@ export class World extends Phaser.Scene {
   }
   locationTitle(info,discovered){
     const banner=document.getElementById('location-banner');if(!banner)return;
-    document.getElementById('location-title').textContent=info.name;
+    document.getElementById('location-title').textContent=this.locationNames[info.id]||info.name;
     document.getElementById('location-detail').textContent=discovered?'New location discovered':info.subtitle||'';
     banner.classList.remove('location-arrive');void banner.offsetWidth;banner.classList.add('location-arrive');
     clearTimeout(this.locationTimer);this.locationTimer=setTimeout(()=>banner.classList.remove('location-arrive'),1900);
     if(discovered)sound('discover');
+  }
+  updateLocationNames(names){this.locationNames=names||{};if(this.zone&&this.ambient)this.renderZone(this.zone)}
+  remoteTeleport(data){
+    const previous=this.zone;this.travelTicket++;this.travelPending=false;this.held.clear();this.input.keyboard.resetKeys();Object.assign(this.me,{zone:data.zone,x:data.x,y:data.y,facing:'down',moving:false});this.players.set(this.selfId,{...this.me});this.lastSent='';this.travelAt=this.time.now;this.renderZone(data.zone);if(previous===data.zone||zoneInfo(data.zone)?.biome==='interior')this.locationTitle(zoneInfo(data.zone),false);sound('travel')
   }
   interact(q=null){
     if(this.travelPending)return;
@@ -91,10 +93,10 @@ export class World extends Phaser.Scene {
       if(zoneInfo(this.zone)?.biome==='interior'&&Math.hypot(me.x-320,me.y-185)<42)window.openBuildingService?.();
       return;
     }
-    this.travelPending=true;this.travelAt=this.time.now;
+    this.travelPending=true;const ticket=++this.travelTicket;this.travelAt=this.time.now;
     this.socket.emit('move',{x:me.x,y:me.y,facing:me.facing,moving:false,zone:me.zone});
     this.socket.timeout(4000).emit('interact',{id:q.id},(err,data)=>{
-      this.travelPending=false;
+      if(ticket!==this.travelTicket)return;this.travelPending=false;
       if(err||!data?.player){sound('error');return;}
       this.me={...data.player};this.players.set(this.selfId,{...this.me});this.lastSent='';window.refreshProfile?.(data.player);
       if(!q.auto){this.held.clear();this.input.keyboard.resetKeys();}sound('travel');this.renderZone(this.me.zone,!!data.notice);this.travelAt=this.time.now;
@@ -148,7 +150,7 @@ export class World extends Phaser.Scene {
     const a=this.avatars.get(id);if(!a||a.jumpStart&&this.time.now-a.jumpStart<490)return;
     a.jumpStart=this.time.now;sound('jump');
   }
-  pose(a, { facing, moving, equipment }) {
+  pose(a, { facing, moving, equipment, ghost }) {
     const gearKey=JSON.stringify(equipment||{});if(a.gearKey!==gearKey){
       if(a.gear){a.gear.destroy();a.gear=null}
       if(a.gearTexture){this.textures.remove(a.gearTexture);a.gearTexture=null}
@@ -161,7 +163,7 @@ export class World extends Phaser.Scene {
     }
     const dir = facing === 'left' || facing === 'right' ? 'side' : facing;
     const step=moving?Math.floor(this.time.now/115)%4:this.reduced?0:Math.floor((this.time.now+a.box.x*9)/580)%4;
-    const frame=moving?dir+step:dir+'Idle'+step;a.sprite.setFrame(frame).setFlipX(facing==='left');a.gear?.setFrame(frame).setFlipX(facing==='left');
+    const frame=moving?dir+step:dir+'Idle'+step;a.sprite.setFrame(frame).setFlipX(facing==='left').setAlpha(ghost?.42:1);if(ghost)a.sprite.setTint(0xc2f5da);else a.sprite.clearTint();a.gear?.setFrame(frame).setFlipX(facing==='left').setAlpha(ghost?.26:1);a.label.setVisible(!ghost);a.shadow.setAlpha(ghost?.1:.36);
     const progress=a.jumpStart?Math.min(1,(this.time.now-a.jumpStart)/490):1;
     const height=progress<1?Math.sin(progress*Math.PI)*15:0;
     a.sprite.y=-height;if(a.gear)a.gear.y=-height;a.label.y=-31*a.sprite.scaleY-height;a.shadow.setScale(1-height*.018);
@@ -181,7 +183,7 @@ export class World extends Phaser.Scene {
     const { W, A, S, D, UP, DOWN, LEFT, RIGHT } = this.keys;
     const h=this.held;
     const motion=(key,arrow,dir)=>Number(key.isDown||arrow.isDown||h.has(dir));
-    const typing=document.body.dataset.board==='true'||document.activeElement?.matches('input,select,textarea')||this.travelPending||['sheet-panel','service-panel','dm-party-panel','settings-panel','encounter-editor'].some(id=>!document.getElementById(id).hidden);
+    const typing=document.body.dataset.board==='true'||document.activeElement?.matches('input,select,textarea')||this.travelPending||['sheet-panel','service-panel','dm-party-panel','settings-panel','encounter-editor','dm-advanced-panel'].some(id=>!document.getElementById(id).hidden);
     const dx=typing?0:motion(D,RIGHT,'right')-motion(A,LEFT,'left'),dy=typing?0:motion(S,DOWN,'down')-motion(W,UP,'up');
     const distance = SPEED * Math.min(delta, 50) / 1000 / (Math.hypot(dx, dy) || 1);
     const me = this.me, before = { x: me.x, y: me.y };
@@ -195,7 +197,7 @@ export class World extends Phaser.Scene {
     const q=closestInteraction(this.zone,me.x,me.y),button=document.getElementById('interact');
     const isDoor=q&&!q.direction;const nearPop=this.population?.near(me.x,me.y);const nearService=zoneInfo(this.zone)?.biome==='interior'&&Math.hypot(me.x-320,me.y-185)<42;
     button.hidden=!((q?.direction)||nearPop||nearService);
-    if(q?.direction)button.querySelector('span').textContent=q.label;
+    if(q?.direction)button.querySelector('span').textContent=this.locationNames[q.destination]?'Travel to '+this.locationNames[q.destination]:q.label;
     else if(nearPop)button.querySelector('span').textContent=nearPop.label;
     else if(nearService)button.querySelector('span').textContent='Use '+zoneInfo(this.zone).building.kind+' service';
     const headingIn=q?.direction?({north:dy<0,south:dy>0,east:dx>0,west:dx<0}[q.direction]):q?.id==='exit'?dy>0:dy<0;

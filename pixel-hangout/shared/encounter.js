@@ -60,6 +60,7 @@ export function encounterTransition(board,players,actor,dm,action,data,makeId,ro
  if(action==='join'||action==='leave'){
   if(e.phase!=='joining')return {error:'The encounter has already started.'};
   if(!Object.hasOwn(players,actor))return {error:'Create your character first.'};
+  if(action==='join'&&players[actor].ghost)return {error:'Exit ghost mode before joining combat.'};
   if(action==='join'&&players[actor].hp===0)return {error:'Your character has no HP.'};
   if(action==='join'&&!e.members.includes(actor))e.members.push(actor);
   if(action==='leave')e.members=e.members.filter(id=>id!==actor);

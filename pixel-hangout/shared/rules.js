@@ -65,6 +65,19 @@ export function levelUp(p,cls=p.className,dmGrant=false){
  p.level++;p.classes[cls]=(p.classes[cls]||0)+1;p.maxHp+=gain;p.hp=Math.min(p.maxHp,p.hp+gain);p.proficiency=proficiency(p.level);if(dmGrant)p.xp=Math.max(p.xp,XP_THRESHOLDS[p.level-1]);
  return {message:'Level '+p.level+' reached'};
 }
+// DM-only caller: remove one chosen class level. The original class must keep
+// its first level; extra class levels may be removed entirely.
+export function levelDown(p,cls=p.className){
+ if(p.level<=1)return {error:'A character cannot go below level 1.'};
+ if(!Object.hasOwn(CLASSES,cls)||!(p.classes[cls]>0)||cls===p.className&&p.classes[cls]===1)return {error:'Choose a removable class level.'};
+ const gain=Math.max(1,CLASSES[cls].die/2+1+modifier(p.abilities.CON));
+ p.level--;p.classes[cls]--;if(p.classes[cls]===0)delete p.classes[cls];
+ if((p.classes[cls]||0)<3)delete p.subclasses[cls];
+ p.maxHp=Math.max(1,p.maxHp-gain);p.hp=Math.min(p.hp,p.maxHp);p.proficiency=proficiency(p.level);
+ // Prevent immediately re-buying the removed level with previously accrued XP.
+ p.xp=Math.min(p.xp,XP_THRESHOLDS[p.level]-1);
+ return {message:'Level '+p.level+' reached'}
+}
 export function selectSubclass(p,cls){
  if(p.rules?.subclasses===false)return {error:'Subclasses are disabled for this campaign'};
  if(!Object.hasOwn(CLASSES,cls)||!(p.classes[cls]>=3)||p.subclasses[cls])return {error:'Subclass unlocks at class level 3'};

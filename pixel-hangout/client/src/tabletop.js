@@ -170,5 +170,5 @@ export function setupTabletop(socket,getSelf){
  if(exploring&&local){const dt=Math.min(45,t-(lastFrame||t));const dx=+(keys.has('d')||keys.has('arrowright'))-+(keys.has('a')||keys.has('arrowleft')),dy=+(keys.has('s')||keys.has('arrowdown'))-+(keys.has('w')||keys.has('arrowup'));if((dx||dy)&&t-lastSend>60){const d=.00014*Math.max(60,t-lastSend>150?60:t-lastSend)/(Math.hypot(dx,dy)||1);socket.emit('board-walk',{x:clamp(local.x+dx*d),y:clamp(local.y+dy*d),facing:dx?dx>0?'right':'left':dy>0?'down':'up'});lastSend=t}$('board-door').hidden=!(inside||nearestDoor());$('board-door').textContent=inside?'Leave building':'Enter building';$('board-talk').hidden=inside?Math.hypot(local.x-.5,local.y-.28)>.18:!state.objects.some(o=>o.type==='npc'&&Math.hypot(local.x-o.x,local.y-o.y)<.12)}
  else {$('board-door').hidden=true;$('board-talk').hidden=true}if($('board-talk').hidden)$('board-services').hidden=true;lastFrame=t;frame=requestAnimationFrame(render);
  }
- return {setJoined(){encounters.refresh();if(state.active)$('board-open').hidden=false;if(open)$('board-explore').hidden=!state.active},isOpen:()=>open};
+ return {setJoined(){encounters.refresh();if(state.active)$('board-open').hidden=false;if(open)$('board-explore').hidden=!state.active},isOpen:()=>open,close(){if(open)hide()}};
 }

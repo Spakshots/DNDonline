@@ -228,6 +228,37 @@ try{
  const brandSignIn=await worker.fetch(new Request(brand+'/account/login',{method:'POST',headers:{origin:brand,'cf-connecting-ip':'203.0.113.5','content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({username:'belaacct',password:'Fixture-Pass-1234'}).toString()}),env);
  assert.equal(brandSignIn.headers.get('location'),'/play');const bBrand=ck(brandSignIn);
  const brandState=await (await worker.fetch(new Request(brand+'/api/poll',{headers:{cookie:bBrand}}),env)).json();assert.equal(brandState.profile.id,bid);assert.equal(brandState.profile.inventory.ration,4);assert.equal(brandState.board.campaign.role,'player');
+
+ // Any character can roll server-authoritative public dice, campaign-scoped and rate-limited.
+ const rolled=await event(b2,'world-dice',{sides:37,result:9999});assert(rolled.ack.ok);const publicRoll=(await poll(hostAgain)).events.filter(e=>e.event==='world-dice-result').at(-1);assert.equal(publicRoll.data.sides,37);assert(publicRoll.data.result>=1&&publicRoll.data.result<=37);assert.equal(publicRoll.data.name,'Bela');assert(!(await poll(c)).events.some(e=>e.event==='world-dice-result'));
+ assert((await event(b2,'world-dice',{sides:1001})).ack.error);assert((await event(b2,'world-dice',{sides:20})).ack.error);
+ // Owner-only level down, including health/proficiency and minimum bounds.
+ assert((await event(b2,'dm-character',{id:bid,action:'level-down'})).ack.error);
+ assert((await event(hostAgain,'dm-character',{id:bid,action:'level'})).ack.message);
+ assert.equal((await poll(b2)).profile.level,2);
+ assert((await event(hostAgain,'dm-character',{id:bid,action:'level-down',className:'Wizard'})).ack.message);
+ assert.equal((await poll(b2)).profile.level,1);assert((await event(hostAgain,'dm-character',{id:bid,action:'level-down'})).ack.error);
+ // Ghost hides the DM from world roster, public tokens and movement events.
+ await event(hostAgain,'board-update',{action:'active',value:true});
+ await event(hostAgain,'board-update',{action:'upsert',object:{id:'host_ghost_token',type:'token',x:.6,y:.6,label:'Host body',hidden:false}});
+ assert((await event(hostAgain,'board-update',{action:'assign-token',id:'host_ghost_token',ownerId:aid})).ack.ok);
+ assert((await event(b2,'dm-ghost',{enabled:true})).ack.error);
+ const ghost=await event(hostAgain,'dm-ghost',{enabled:true});assert(ghost.ack.profile.ghost);
+ const absent=await poll(b2);assert(!absent.players.some(p=>p.id===aid));assert(!absent.board.objects.some(o=>o.id==='host_ghost_token'));assert(!absent.events.some(e=>e.data.id===aid));
+ assert((await event(hostAgain,'world-dice',{sides:20})).ack.error);assert((await event(hostAgain,'chat','Ghost speaks')).ack.error);
+ assert((await event(hostAgain,'jump',{})).ack.ok);assert(!(await poll(b2)).events.some(e=>e.event==='jump'&&e.data.id===aid));
+ assert((await event(hostAgain,'dm-ghost',{enabled:false})).ack.profile.ghost===false);assert((await poll(b2)).players.some(p=>p.id===aid));
+ assert((await event(b2,'dm-location-name',{zone:'verdant',name:'Unauthorized'})).ack.error);
+ assert((await event(hostAgain,'dm-location-name',{zone:'constructor',name:'Bad'})).ack.error);
+ assert((await event(hostAgain,'dm-location-name',{zone:'verdant',name:'Verdant Sanctuary'})).ack.message);
+ assert.equal((await poll(b2)).locations.verdant,'Verdant Sanctuary');assert.equal((await poll(c)).locations.verdant,undefined);
+ assert((await event(b2,'dm-teleport',{zone:'verdant',scope:'all'})).ack.error);
+ assert((await event(hostAgain,'dm-teleport',{zone:'invalid',scope:'all'})).ack.error);
+ const otherZone=(await poll(c)).profile.zone;
+ const relocated=await event(hostAgain,'dm-teleport',{zone:'verdant',scope:'all'});assert(relocated.ack.message);
+ for(const cookie of [hostAgain,b2,d]){const state=await poll(cookie);assert.equal(state.profile.zone,'verdant');assert(canStand(state.profile.x,state.profile.y,'verdant'));assert(state.events.some(e=>e.event==='world-teleport'&&e.data.zone==='verdant'));assert.equal(state.events.filter(e=>e.event==='world-teleport').length,1)}
+ assert.equal((await poll(c)).profile.zone,otherZone);
+ assert((await event(hostAgain,'dm-location-name',{zone:'verdant',name:''})).ack.message);assert.equal((await poll(b2)).locations.verdant,undefined);
  now+=31*24*60*60*1000;assert.equal((await req('/api/poll',{cookie:hostAgain})).status,401);
 
  console.log('PASS: invite → personal accounts → host/join, salted peppered password hashes, campaign roles and isolated maps/events/membership, private profiles, CAS concurrent markers/chat, board walk/interior/shop, server collision/travel, logout/relogin persistence beyond gate expiry, account session expiry, legacy database untouched');

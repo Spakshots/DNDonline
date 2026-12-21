@@ -16,7 +16,7 @@
  }
  class RealmConnection{
   constructor(){
-   this.connected=false;this.id=null;this.listeners=new Map();this.queue=[];this.pending=new Map();this.running=false;this.seq=0;this.version=-1;this.peers=new Map();this.profileKey='';this.boardKey='';this.mapKey=undefined;this.explorerKey='';this.failures=0;this.stopped=false;
+   this.connected=false;this.id=null;this.listeners=new Map();this.queue=[];this.pending=new Map();this.running=false;this.seq=0;this.version=-1;this.peers=new Map();this.profileKey='';this.boardKey='';this.locationKey='';this.mapKey=undefined;this.explorerKey='';this.failures=0;this.stopped=false;
    this.flushTimer=setInterval(()=>this.flush(),180);
    setTimeout(()=>this.poll(),0);
   }
@@ -75,6 +75,7 @@
      if(k!==this.profileKey){this.profileKey=k;this.fire('profile',s.profile)}
     }
     const boardState={...(s.board||{}),dm:!!s.dm,...(s.campaign?{campaign:s.campaign}:{})};const board=JSON.stringify(boardState);if(board!==this.boardKey){this.boardKey=board;this.fire('board-state',boardState)}
+    const locations=s.locations||{},locationKey=JSON.stringify(locations);if(locationKey!==this.locationKey){this.locationKey=locationKey;this.fire('world-locations',locations)}
     const map=s.map||null;if(map!==this.mapKey){this.mapKey=map;this.fire('board-map',map)}
     const people=JSON.stringify(s.explorers||[]);if(people!==this.explorerKey){this.explorerKey=people;this.fire('board-explorers',s.explorers||[])}
    }

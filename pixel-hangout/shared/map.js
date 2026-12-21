@@ -191,3 +191,21 @@ export function surfaceAt(zone,x,y){
  if(inside(z.paths,tx,ty))return z.trail?'dirt':'stone';
  return z.biome==='snow'?'snow':z.biome==='desert'?'sand':z.biome==='swamp'?'mud':'grass';
 }
+
+// Stable identifiers for campaign-scoped DM world customization.
+export function worldLocations(){
+ const towns=Object.keys(REGIONS).map(id=>({id,name:REGIONS[id].name,kind:'Town'}));
+ const trails=Object.keys(TRAILS).map(id=>({id,name:TRAILS[id].name,kind:'Trail'}));
+ const interiors=Object.values(REGIONS).flatMap(z=>z.buildings.map(b=>({id:'interior:'+b.id,name:b.name,kind:z.name})));
+ return [...towns,...trails,...interiors]
+}
+export function teleportSpots(zone,count){
+ if(!Number.isInteger(count)||count<1||count>30||!worldLocations().some(z=>z.id===zone))return null;
+ const info=zoneInfo(zone),anchor=info.biome==='interior'?{x:320,y:380}:{x:320,y:248},spots=[];
+ for(let y=2;y<ROWS-2;y++)for(let x=2;x<COLS-2;x++){
+  const p={x:x*TILE+8,y:y*TILE+12};
+  if(canStand(p.x,p.y,zone)&&(info.biome==='interior'||inside(info.paths||[],x,y)))spots.push(p)
+ }
+ spots.sort((a,b)=>Math.hypot(a.x-anchor.x,a.y-anchor.y)-Math.hypot(b.x-anchor.x,b.y-anchor.y));
+ if(spots.length<count)return null;return spots.slice(0,count)
+}

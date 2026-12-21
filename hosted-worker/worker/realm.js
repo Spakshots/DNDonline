@@ -1,7 +1,7 @@
 // Worker-side pure realm/event logic. Used with an optimistic D1 transaction; no Node APIs.
-import {SPAWN,canStand,findInteraction,zoneInfo} from '../shared/map.js';
+import {SPAWN,canStand,findInteraction,zoneInfo,worldLocations,teleportSpots} from '../shared/map.js';
 import {RACES} from '../shared/races.js';
-import {newCharacter,travel,explore,useItem,service,levelUp,selectSubclass,d20,SERVICES,campaignRules} from '../shared/rules.js';
+import {newCharacter,travel,explore,useItem,service,levelUp,levelDown,selectSubclass,d20,SERVICES,campaignRules} from '../shared/rules.js';
 import {claimLoot,talkToNpc} from '../shared/population.js';
 import {equipmentFor,equipGear} from '../shared/equipment.js';
 import {syncTokenGear,tokenRoster,preserveTokenFields,assignToken,setTokenStats,moveToken,setTokenAttack,resolveAttack,tokenAction} from '../shared/tabletop-tokens.js';
@@ -21,16 +21,16 @@ const obstacle=(b,x,y)=>b.objects.some(o=>['building','wall'].includes(o.type)&&
 const roomBlocked=(x,y)=>x<.085||x>.915||y<.20||y>.94||[.17,.72].some(a=>[.33,.63].some(b=>x>a&&x<a+.11&&y>b&&y<b+.13));
 const buildingKind=b=>/inn|tavern|lodge|hotel/i.test(b?.label)?'inn':/market|shop|trader|smith|merchant/i.test(b?.label)?'shop':/temple|church|shrine|chapel/i.test(b?.label)?'temple':/hall|guild|palace/i.test(b?.label)?'hall':/library|study|school/i.test(b?.label)?'study':'home';
 export const publicPlayer=p=>({id:p.id,name:p.name,race:p.race,x:p.x,y:p.y,zone:p.zone,facing:p.facing,moving:p.moving,level:p.level,equipment:equipmentFor(p)});
-export function privateProfile(p){if(!p)return null;const {visited,studied,quests,travelDistance,lastRest,_moveAt,_updatedAt,_lastAct,_lastJump,...safe}=p;return {...safe,equipment:equipmentFor(p)}}
+export function privateProfile(p){if(!p)return null;const {visited,studied,quests,travelDistance,lastRest,_moveAt,_updatedAt,_lastAct,_lastJump,_lastDice,...safe}=p;return {...safe,equipment:equipmentFor(p)}}
 const publicExplorer=e=>({id:e.id,name:e.name,race:e.race,x:e.x,y:e.y,inside:e.inside,moving:e.moving,facing:e.facing,at:e.at});
-export function roster(s,id,live){return Object.values(s.players).filter(p=>p.id===id||live.has(p.id)).map(p=>p.id===id?privateProfile(p):publicPlayer(p))}
+export function roster(s,id,live){return Object.values(s.players).filter(p=>p.id===id||live.has(p.id)&&!p.ghost).map(p=>p.id===id?privateProfile(p):publicPlayer(p))}
 const rollInt=n=>{const range=0x100000000,ceil=range-range%n,r=new Uint32Array(1);do{crypto.getRandomValues(r)}while(r[0]>=ceil);return r[0]%n+1};
 function appendEvent(s,event,data,target=null){s.events.push({seq:++s.seq,event,data,target});if(s.events.length>160)s.events.splice(0,s.events.length-160)}
 function spawn(b,unique=false){return Array.from({length:30},(_,i)=>({x:.1+(i%6)*.14,y:.86-Math.floor(i/6)*.15})).find(p=>!obstacle(b,p.x,p.y)&&(!unique||!b.objects.some(o=>o.type==='npc'&&Math.hypot(o.x-p.x,o.y-p.y)<.1)))||{x:.5,y:.95}}
-function visibleBoard(b,dm){const allowed=dm||b.active;return {active:b.active,grid:b.grid,revision:b.revision,objects:allowed?b.objects.filter(o=>dm||!o.hidden):[],...visibleInitiative(b,dm,allowed),...(dm?{notes:b.notes}:{})}}
-const boardFor=(b,session,players={},live=new Set())=>({...visibleBoard(b,!!session.dm),dm:!!session.dm,encounter:encounterView(b,!!session.dm,session.client_id),...(session.dm?{roster:tokenRoster(Object.values(players)),partyRoster:Object.values(players).map(p=>({id:p.id,name:p.name,className:p.className,level:p.level,hp:p.hp,maxHp:p.maxHp,active:live.has(p.id)}))}:{}),campaign:{name:session.campaign_name,role:session.dm?'host':'player',...(session.dm?{code:session.campaign_code}:{})}});
+function visibleBoard(b,dm,players){const allowed=dm||b.active,objects=b.objects.filter(o=>dm||!o.hidden&&!players[o.ownerId]?.ghost);return {active:b.active,grid:b.grid,revision:b.revision,objects:allowed?objects:[],...visibleInitiative({...b,objects},dm,allowed),...(dm?{notes:b.notes}:{})}}
+const boardFor=(b,session,players={},live=new Set())=>({...visibleBoard(b,!!session.dm,players),dm:!!session.dm,encounter:encounterView(b,!!session.dm,session.client_id),...(session.dm?{roster:tokenRoster(Object.values(players)),partyRoster:Object.values(players).map(p=>({id:p.id,name:p.name,className:p.className,classes:p.classes,level:p.level,hp:p.hp,maxHp:p.maxHp,active:live.has(p.id)}))}:{}),campaign:{name:session.campaign_name,role:session.dm?'host':'player',...(session.dm?{code:session.campaign_code}:{})}});
 export function snapshot(s,session,live,since,version){const id=session.client_id,dm=!!session.dm,b=s.board,allowed=dm||b.active;
- return {id,dm,version,seq:s.seq,players:Object.values(s.players).filter(p=>live.has(p.id)&&p.id!==id).map(publicPlayer),profile:privateProfile(s.players[id]),board:boardFor(b,session,s.players,live),map:allowed&&b.mapId?'/api/map/'+b.mapId:null,explorers:allowed?Object.values(b.explorers).filter(e=>live.has(e.id)&&(!e.inside||dm||!b.objects.find(o=>o.id===e.inside)?.hidden)).map(publicExplorer):[],events:s.events.filter(e=>e.seq>since&&(!e.target||e.target===id)).map(({target,...e})=>e)}
+ return {id,dm,version,seq:s.seq,players:Object.values(s.players).filter(p=>live.has(p.id)&&p.id!==id&&!p.ghost).map(publicPlayer),profile:privateProfile(s.players[id]),board:boardFor(b,session,s.players,live),locations:s.locationNames||{},map:allowed&&b.mapId?'/api/map/'+b.mapId:null,explorers:allowed?Object.values(b.explorers).filter(e=>live.has(e.id)&&(e.id===id||!s.players[e.id]?.ghost)&&(!e.inside||dm||!b.objects.find(o=>o.id===e.inside)?.hidden)).map(publicExplorer):[],events:s.events.filter(e=>e.seq>since&&(!e.target||e.target===id)&&(!e.data?.id||e.data.id===id||!s.players[e.data.id]?.ghost)).map(({target,...e})=>e)}
 }
 const no=(error,extra={})=>({changed:false,ack:{error,...extra}}),yes=(ack={ok:true})=>({changed:true,ack});
 function stairExit(b,e,now){const o=b.objects.find(o=>o.id===e.inside);
@@ -74,9 +74,34 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
   const target=has(s.players,d?.id)?s.players[d.id]:null;if(!target)return no('Character not found in this campaign');
   let message;
   if(d.action==='level'){const r=levelUp(target,target.className,true);if(r.error)return no(r.error);message=target.name+' reached level '+target.level}
+  else if(d.action==='level-down'){const r=levelDown(target,d.className||target.className);if(r.error)return no(r.error);message=target.name+' reduced to level '+target.level}
   else if(d.action==='health'&&Number.isInteger(d.delta)&&d.delta>=-999&&d.delta<=999&&d.delta!==0){const old=target.hp;target.hp=Math.max(0,Math.min(target.maxHp,target.hp+d.delta));message=target.name+' HP: '+old+' → '+target.hp}
   else return no('Invalid DM character adjustment');
-  target._updatedAt=now;appendEvent(s,'dm-character-notice',{message});return yes({message});
+  target._updatedAt=now;appendEvent(s,'dm-character-notice',{message},target.ghost?target.id:null);return yes({message});
+ }
+ if(event==='dm-ghost'){
+  if(!dm||!p)return no('Dungeon Master permission required.');
+  if(typeof d?.enabled!=='boolean')return no('Invalid ghost mode setting.');
+  if(b.round||b.encounter?.members.includes(id))return no('Leave the encounter and finish combat first.');
+  p.ghost=d.enabled;p._updatedAt=now;b.revision++;return yes({profile:privateProfile(p),message:p.ghost?'Ghost mode enabled. You are invisible to other players.':'Ghost mode disabled.'});
+ }
+ if(event==='dm-location-name'){
+  if(!dm)return no('Dungeon Master permission required.');
+  const zone=worldLocations().find(z=>z.id===d?.zone);if(!zone)return no('Choose a valid location.');
+  if(typeof d.name!=='string'||d.name.length>60)return no('A location name can have up to 60 characters.');
+  const name=text(d.name,60);s.locationNames??={};
+  if(!name||name===zone.name)delete s.locationNames[zone.id];else s.locationNames[zone.id]=name;
+  return yes({message:'Location name updated.'});
+ }
+ if(event==='dm-teleport'){
+  if(!dm)return no('Dungeon Master permission required.');
+  if(b.round||b.encounter)return no('Finish combat and the encounter queue before teleporting.');
+  const z=worldLocations().find(z=>z.id===d?.zone);if(!z||!['online','all'].includes(d.scope))return no('Choose a valid location and party scope.');
+  const party=Object.values(s.players).filter(p=>d.scope==='all'||live.has(p.id)).sort((a,b)=>a.id.localeCompare(b.id));
+  if(!party.length)return no('No characters to move.');
+  const spots=teleportSpots(z.id,party.length);if(!spots)return no('Unable to find enough safe arrival spots.');
+  party.forEach((p,i)=>{Object.assign(p,{...spots[i],zone:z.id,facing:'down',moving:false,_moveAt:now,_updatedAt:now});delete b.explorers[p.id];appendEvent(s,'world-teleport',{...spots[i],zone:z.id,location:s.locationNames?.[z.id]||z.name},p.id)});
+  return yes({message:'Teleported '+party.length+' character'+(party.length===1?'':'s')+' to '+(s.locationNames?.[z.id]||z.name)+'.'});
  }
  if(event==='encounter'){
   const r=encounterTransition(b,s.players,id,dm,d?.action,d?.data,uuid,rollInt);
@@ -131,6 +156,7 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
  }
  if(event==='board-attack'){
   if(b.encounter&&(b.encounter.phase!=='active'||!b.encounter.tokenIds.includes(d?.attackerId)||!b.encounter.tokenIds.includes(d?.targetId)))return no('Choose a participant in the active encounter.');
+  if(b.objects.some(o=>(o.id===d?.attackerId||o.id===d?.targetId)&&s.players[o.ownerId]?.ghost))return no('Choose a visible combat token.');
   const a=b.objects.find(o=>o.id===d?.attackerId),t=b.objects.find(o=>o.id===d?.targetId);
   const result=resolveAttack(b,a,t,id,dm,a?.ownerId?s.players[a.ownerId]:null,rollInt);if(result.error)return no(result.error);
   b.revision++;appendEvent(s,'board-attack-result',result,a.hidden||t.hidden?id:null);return yes();
@@ -172,11 +198,18 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
  if(event==='interact'){const q=findInteraction(p.zone,d?.id,p.x,p.y);if(!q||!canStand(...q.arrival,q.destination))return no('Move closer');Object.assign(p,{zone:q.destination,x:q.arrival[0],y:q.arrival[1],moving:false,facing:'down',_moveAt:now,_updatedAt:now});const notice=explore(p,p.zone);return yes({player:privateProfile(p),notice})}
  if(event==='chat'||event==='action'){
   if(now-(p._lastAct||0)<550)return no('Wait a moment.');
+  if(p.ghost&&event==='chat')return no('Exit ghost mode to chat publicly.');
   const message=event==='chat'?text(d,120):null;if(event==='chat'&&!message||event==='action'&&d!==0&&d!==1)return no('Invalid action');
-  p._lastAct=now;appendEvent(s,event,event==='chat'?{id,name:p.name,text:message}:{id,name:p.name,race:p.race,n:d});return yes();
+  p._lastAct=now;appendEvent(s,event,event==='chat'?{id,name:p.name,text:message}:{id,name:p.name,race:p.race,n:d},p.ghost?id:null);return yes();
  }
- if(event==='jump'){if(now-(p._lastJump||0)<500)return no('Wait a moment.');p._lastJump=now;appendEvent(s,event,{id});return yes()}
+ if(event==='jump'){if(now-(p._lastJump||0)<500)return no('Wait a moment.');p._lastJump=now;appendEvent(s,event,{id},p.ghost?id:null);return yes()}
  if(event==='talk-npc'){const r=talkToNpc(p,d?.id,now);return {changed:false,ack:r}}
+ if(event==='world-dice'){
+  if(p.ghost)return no('Exit ghost mode to roll publicly.');
+  if(!Number.isInteger(d?.sides)||d.sides<2||d.sides>1000)return no('Choose 2–1000 sides.');
+  if(now-(p._lastDice||0)<1200)return no('Wait a moment before rolling again.');
+  p._lastDice=now;appendEvent(s,'world-dice-result',{id,name:p.name,sides:d.sides,result:rollInt(d.sides)});return yes();
+ }
  if(event==='roll-check'){const r=d20(p,d?.ability,false,0,()=> (rollInt(0x1000000)-1)/0x1000000);return r?{changed:false,ack:{message:d.ability+' check: '+r.face+' + ('+r.modifier+') = '+r.total,roll:r}}:no('Select an ability')}
  let r;
  if(event==='claim-loot')r=claimLoot(p,d?.id);

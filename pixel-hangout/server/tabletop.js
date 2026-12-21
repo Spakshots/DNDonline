@@ -17,7 +17,7 @@ export function attachTabletop(io,{getPlayer=()=>null,getPlayers=()=>[]}={}){
  const expected=hash(secret),attempts=new Map(),objects=new Map();let globalAttempts=[];
  let image=null,grid=24,active=false,revision=0,turns=[],activeTurn=null,round=0,notes='',explorers=new Map(),encounterDraft=null,encounter=null;
  const publicExplorer=e=>({id:e.id,name:e.name,race:e.race,x:e.x,y:e.y,inside:e.inside,moving:e.moving,facing:e.facing,at:e.at});
- const explorerSync=()=>io.emit('board-explorers',[...explorers.values()].map(publicExplorer));
+ const explorerSync=()=>{for(const s of io.sockets.sockets.values())s.emit('board-explorers',[...explorers.values()].filter(e=>e.id===s.id||!getPlayer(e.id)?.ghost).map(publicExplorer))};
  const box=(o,x,y)=>x>=Math.min(o.x,o.x2)&&x<=Math.max(o.x,o.x2)&&y>=Math.min(o.y,o.y2)&&y<=Math.max(o.y,o.y2);
  const roomBlocked=(x,y)=>x<.085||x>.915||y<.20||y>.94||[.17,.72].some(a=>[.33,.63].some(b=>x>a&&x<a+.11&&y>b&&y<b+.13));
  const kind=b=>/inn|tavern|lodge|hotel/i.test(b?.label)?'inn':/market|shop|trader|smith|merchant/i.test(b?.label)?'shop':/temple|church|shrine|chapel/i.test(b?.label)?'temple':/hall|guild|palace/i.test(b?.label)?'hall':/library|study|school/i.test(b?.label)?'study':'home';
@@ -25,7 +25,7 @@ export function attachTabletop(io,{getPlayer=()=>null,getPlayers=()=>[]}={}){
  function spawn(){for(let i=0;i<30;i++){const x=.1+(i%6)*.14,y=.86-Math.floor(i/6)*.15;if(!occupied(x,y))return{x,y}}return{x:.5,y:.9}}
  const initiative=()=>({turns,objects:[...objects.values()],activeTurn,round});
  function syncInitiative(b=initiative()){reconcileInitiative(b);({turns,activeTurn,round}=b)}
- function snapshot(dm,id){return {active,grid,revision,dm,encounter:encounterView({encounter,encounterDraft},dm,id),objects:[...objects.values()].filter(o=>dm||!o.hidden),...visibleInitiative(initiative(),dm),...(dm?{notes,roster:tokenRoster(getPlayers())}:{})}}
+ function snapshot(dm,id){const visible=[...objects.values()].filter(o=>dm||!o.hidden&&!getPlayer(o.ownerId)?.ghost);return {active,grid,revision,dm,encounter:encounterView({encounter,encounterDraft},dm,id),objects:visible,...visibleInitiative({...initiative(),objects:visible},dm),...(dm?{notes,roster:tokenRoster(getPlayers()),partyRoster:getPlayers().map(p=>({id:p.id,name:p.name,className:p.className,classes:p.classes,level:p.level,hp:p.hp,maxHp:p.maxHp,active:true}))}:{})}}
  function sync(){revision++;for(const s of io.sockets.sockets.values())s.emit('board-state',snapshot(!!s.data.dm,s.id))}
  function mapSync(){io.emit('board-map',image)}
  function requireDM(s,ack){if(!s.data.dm){ack?.({error:'Dungeon Master permission required'});return false}return true}
@@ -102,7 +102,7 @@ export function attachTabletop(io,{getPlayer=()=>null,getPlayers=()=>[]}={}){
    if(typeof ack!=='function')return;
    const p=getPlayer(s.id);if(!p)return ack({error:'Join the realm first'});
    if(encounter&&(encounter.phase!=='active'||!encounter.tokenIds.includes(d?.attackerId)||!encounter.tokenIds.includes(d?.targetId)))return ack({error:'Choose a participant in the active encounter.'});
-   const a=objects.get(d?.attackerId),t=objects.get(d?.targetId);
+   const a=objects.get(d?.attackerId),t=objects.get(d?.targetId);if(getPlayer(a?.ownerId)?.ghost||getPlayer(t?.ownerId)?.ghost)return ack({error:'Choose a visible combat token.'});
    const result=resolveAttack({active,grid,round,activeTurn,turns},a,t,p.id,!!s.data.dm,a?.ownerId?getPlayer(a.ownerId):null,n=>randomInt(1,n+1));
    if(result.error)return ack(result);sync();
    if(a.hidden||t.hidden){for(const socket of io.sockets.sockets.values())if(socket.data.dm)socket.emit('board-attack-result',result)}else io.emit('board-attack-result',result);
@@ -151,7 +151,7 @@ export function attachTabletop(io,{getPlayer=()=>null,getPlayers=()=>[]}={}){
    const dice=Array.from({length:count},()=>randomInt(1,sides+1)),roll={dice,sides,modifier,total:dice.reduce((a,b)=>a+b,modifier),private:!!d.private};
    if(roll.private)s.emit('board-roll',roll);else io.emit('board-roll',roll);ack({ok:true});
   });
-  s.emit('board-state',snapshot(false,s.id));s.emit('board-explorers',[...explorers.values()].map(publicExplorer));
+  s.emit('board-state',snapshot(false,s.id));s.emit('board-explorers',[...explorers.values()].filter(e=>e.id===s.id||!getPlayer(e.id)?.ghost).map(publicExplorer));
  });
- return {canEquip(id){return !round||![...objects.values()].some(o=>o.ownerId===id&&(encounter?.phase!=='active'||encounter.tokenIds.includes(o.id)))},refreshGear(p){for(const o of objects.values())syncTokenGear(o,p);sync()}};
+ return {canEquip(id){return !round||![...objects.values()].some(o=>o.ownerId===id&&(encounter?.phase!=='active'||encounter.tokenIds.includes(o.id)))},refreshGear(p){for(const o of objects.values())syncTokenGear(o,p);sync()},canGhost(id){return !round&&!encounter?.members.includes(id)},canTeleport(){return !round&&!encounter},refreshPresence(){sync();explorerSync()},clearExplorers(ids){for(const id of ids)explorers.delete(id);explorerSync()}};
 }

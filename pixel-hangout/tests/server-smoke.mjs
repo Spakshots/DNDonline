@@ -35,6 +35,6 @@ try{
   for(const p of interactions(id)){assert(zoneInfo(p.destination));assert(canStand(p.x,p.y,id));assert(canStand(...p.arrival,p.destination));}
  }
  const left=once(a,'left');b.disconnect();assert.equal(await left,B.id);
- const home=await fetch(url);assert.equal(home.status,200);assert.match(await home.text(),/Emberhaven/);
+ const home=await fetch(url);assert.equal(home.status,200);assert.match(await home.text(),/Dice roller/);
  console.log('PASS: real two-client join, movement/collision, chat, ability, idempotent retry, portal travel including interiors, jump, 51 zone geometry checks, disconnect and homepage.');
 } finally{sockets.forEach(s=>s.disconnect());server.kill()}

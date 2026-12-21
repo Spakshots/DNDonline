@@ -2,7 +2,8 @@
 // only the server's authoritative character may claim rewards. NPC position is computed
 // against wall-clock time so separate players see the same traveler on a shared trail.
 import {TILE,COLS,ROWS,SPAWN,zoneInfo,interactions,canStand} from './map.js';
-import {addItem,awardXP} from './rules.js';
+import {lootGear,gearInfo} from './equipment.js';
+import {ITEMS,addItem,awardXP} from './rules.js';
 
 const memo=new Map(), WIDTH=COLS*TILE, HEIGHT=ROWS*TILE;
 const names=['Mira','Alden','Tamsin','Neri','Ilyan','Bryn','Selene','Kellan','Vara','Fen','Nadia','Corin','Oren','Leona','Carys','Toren','Dara','Maris','Edda','Sable','Rook','Elin','Rowan','Iskra','Leto','Ansel','Vesper','Vela','Nox','Soren','Ash','Ione','Neris','Calla','Rhea','Seda','Tala','Perrin'];
@@ -124,9 +125,12 @@ export function populationFor(zone){
   if(!spaced.length)break;
   // Deterministic selection; no need to send caching coordinates over the network.
   const p=pick(spaced,r);
-  caches.push({id:`cache:${zone}:${i}`,x:p.x,y:p.y,style:indoor?'chest':info.trail?'stash':'chest',reward:chestReward(info,r)});
+  caches.push({id:`cache:${zone}:${i}`,x:p.x,y:p.y,style:indoor?'chest':info.trail?'stash':'chest',reward:{...chestReward(info,r),...(()=>{const gear=lootGear('gear:'+zone+':'+i);const roll=rng(seedOf('supplies:'+zone+':'+i))(),supply=roll<.12?'greater-potion':roll<.3?'hearty-meal':roll<.52?'trail-bread':null;return {...(gear?{[gear]:1}:{}),...(supply?{[supply]:1}:{})}})()}});
  }
- const value={npcs,caches};memo.set(zone,value);return value;
+ // Keep generation order intact, including chest placement and rewards, so only
+ // displayed traveler populations change. Interior service NPCs are preserved.
+ const sparse=indoor?npcs:info.trail?(seedOf('traveler:'+zone)%3===0?npcs.slice(0,1):[]):npcs.slice(0,5);
+ const value={npcs:sparse,caches};memo.set(zone,value);return value;
 }
 export function npcPosition(npc,now=Date.now()){
  if(!npc?.segments?.length)return null;
@@ -160,7 +164,7 @@ export function claimLoot(p,id){
  p.claimedLoot.push(id);
  const {gold=0,ration=0,potion=0,xp=0}=item.reward;
  p.gold+=gold;if(ration)addItem(p,'ration',ration);if(potion)addItem(p,'potion',potion);if(xp)awardXP(p,xp);
- const parts=[];if(gold)parts.push(gold+' GP');if(ration)parts.push(ration+' ration'+(ration===1?'':'s'));if(potion)parts.push(potion+' potion'+(potion===1?'':'s'));if(xp)parts.push(xp+' XP');
+ const parts=[];if(gold)parts.push(gold+' GP');if(ration)parts.push(ration+' ration'+(ration===1?'':'s'));if(potion)parts.push(potion+' potion'+(potion===1?'':'s'));if(xp)parts.push(xp+' XP');for(const [key,n] of Object.entries(item.reward)){const gear=gearInfo(key);if((gear||Object.hasOwn(ITEMS,key)&&!['ration','potion'].includes(key))&&Number.isInteger(n)&&n>0){addItem(p,key,n);parts.push(gear?.name||ITEMS[key].name)}}
  return {message:'Found '+parts.join(' · '),lootId:id,rewards:{...item.reward}};
 }
 export function talkToNpc(p,id,now=Date.now()){

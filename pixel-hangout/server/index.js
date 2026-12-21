@@ -2,6 +2,7 @@ import express from 'express';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { Server } from 'socket.io';
+import {equipmentFor,equipGear} from '../shared/equipment.js';
 import {attachTabletop} from './tabletop.js';
 import {claimLoot,talkToNpc} from '../shared/population.js';
 import { SPAWN, canStand, findInteraction, zoneInfo } from '../shared/map.js';
@@ -17,9 +18,9 @@ app.use('/vendor', express.static(dir('../node_modules/phaser/dist')));
 const http = createServer(app);
 const io = new Server(http,{maxHttpBufferSize:2200000});
 const players = new Map();
-attachTabletop(io,{getPlayer:id=>players.get(id),getPlayers:()=>[...players.values()]});
+const tabletop=attachTabletop(io,{getPlayer:id=>players.get(id),getPlayers:()=>[...players.values()]});
 const FACING = ['up', 'down', 'left', 'right'];
-const publicPlayer=p=>({id:p.id,name:p.name,race:p.race,x:p.x,y:p.y,zone:p.zone,facing:p.facing,moving:p.moving,level:p.level});
+const publicPlayer=p=>({id:p.id,name:p.name,race:p.race,x:p.x,y:p.y,zone:p.zone,facing:p.facing,moving:p.moving,level:p.level,equipment:equipmentFor(p)});
 const profilePlayer=p=>{const {visited,studied,quests,travelDistance,lastRest,...pub}=p;return pub};
 const roster=p=>[...players.values()].map(q=>q.id===p.id?profilePlayer(q):publicPlayer(q));
 
@@ -57,6 +58,7 @@ io.on('connection', (socket) => {
   const actionResult=(p,reply,result)=>{if(!result.error){socket.emit('profile',profilePlayer(p));socket.to('world').emit('player',publicPlayer(p));}reply({...result,profile:profilePlayer(p)});};
   socket.on('claim-loot',(d,reply)=>{const p=players.get(socket.id);if(p&&typeof reply==='function')actionResult(p,reply,claimLoot(p,d?.id))});
   socket.on('talk-npc',(d,reply)=>{const p=players.get(socket.id);if(p&&typeof reply==='function')reply(talkToNpc(p,d?.id))});
+  socket.on('equip-gear',(d,reply)=>{const p=players.get(socket.id);if(!p||typeof reply!=='function')return;if(!tabletop.canEquip(p.id))return reply({error:'Change equipment outside combat.'});const r=equipGear(p,d?.key,d?.slot,d?.remove===true);if(!r.error)tabletop.refreshGear(p);actionResult(p,reply,r)});
   socket.on('use-item',(data,reply)=>{const p=players.get(socket.id);if(p&&typeof reply==='function')actionResult(p,reply,useItem(p,data?.id))});
   socket.on('building-service',(data,reply)=>{
     const p=players.get(socket.id);if(!p||typeof reply!=='function')return;

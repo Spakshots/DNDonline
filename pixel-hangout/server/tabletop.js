@@ -1,6 +1,6 @@
 // Shared virtual tabletop. All privileged actions require authenticated server-side role.
 import {createHash,randomBytes,randomInt,timingSafeEqual} from 'node:crypto';
-import {tokenRoster,preserveTokenFields,assignToken,setTokenStats,moveToken,setTokenAttack,resolveAttack,tokenAction} from '../shared/tabletop-tokens.js';
+import {syncTokenGear,tokenRoster,preserveTokenFields,assignToken,setTokenStats,moveToken,setTokenAttack,resolveAttack,tokenAction} from '../shared/tabletop-tokens.js';
 import {normalizeTurns,reconcileInitiative,changeTurn,visibleInitiative} from '../shared/initiative.js';
 import {encounterView,encounterTransition} from '../shared/encounter.js';
 import {boardNpcPosition} from '../shared/board-npc.js';
@@ -153,4 +153,5 @@ export function attachTabletop(io,{getPlayer=()=>null,getPlayers=()=>[]}={}){
   });
   s.emit('board-state',snapshot(false,s.id));s.emit('board-explorers',[...explorers.values()].map(publicExplorer));
  });
+ return {canEquip(id){return !round||![...objects.values()].some(o=>o.ownerId===id&&(encounter?.phase!=='active'||encounter.tokenIds.includes(o.id)))},refreshGear(p){for(const o of objects.values())syncTokenGear(o,p);sync()}};
 }

@@ -1,7 +1,7 @@
 import * as Phaser from '/vendor/phaser.esm.js';
 import { TILE, COLS, ROWS, zoneInfo, interactions, closestInteraction, canStand, surfaceAt } from '/shared/map.js';
 import { RACES } from '/shared/races.js';
-import { createArt, ensureZoneArt } from './art.js';
+import { createArt, ensureZoneArt, createEquipmentArt } from './art.js';
 import { sound } from './audio.js';
 import { PopulationView } from './population.js';
 
@@ -18,7 +18,7 @@ export class World extends Phaser.Scene {
     this.me={...this.players.get(this.selfId),zone:this.players.get(this.selfId).zone||'emberhaven'};
     this.keys=this.input.keyboard.addKeys('W,A,S,D,UP,DOWN,LEFT,RIGHT',false);
     this.game.events.on('blur',()=>this.input.keyboard.resetKeys());
-    this.zoneObjects=[];this.renderZone(this.me.zone);this.lastStep=0;
+    this.zoneObjects=[];this.gearSerial=0;this.renderZone(this.me.zone);this.lastStep=0;
   }
   renderZone(zone, discovered=false) {
     const info=zoneInfo(zone);if(!info)return;
@@ -29,7 +29,7 @@ export class World extends Phaser.Scene {
     this.zone=zone;document.body.dataset.indoor=String(info.biome==='interior');
     this.population?.destroy();
     for(const o of this.zoneObjects||[])o.destroy();this.zoneObjects=[];
-    for(const a of this.avatars.values())a.box.destroy();this.avatars.clear();
+    for(const a of this.avatars.values()){a.box.destroy();if(a.gearTexture)this.textures.remove(a.gearTexture)}this.avatars.clear();
     // Old world textures are no longer visible; keep memory bounded during long sessions.
     if(previous&&previous!==zone){
       const oldInfo=zoneInfo(previous);
@@ -83,7 +83,7 @@ export class World extends Phaser.Scene {
         this.populationPending=true;this.socket.emit('move',{x:me.x,y:me.y,facing:me.facing,moving:false,zone:me.zone});
         this.socket.timeout(4000).emit(near.kind==='loot'?'claim-loot':'talk-npc',{id:near.id},(err,data)=>{
           this.populationPending=false;if(err||data?.error){sound('error');window.worldNotice?.(data?.error||'Try again');return}
-          if(data?.lootId){this.me.claimedLoot=data.profile?.claimedLoot||[];this.population?.claim(data.lootId);window.refreshProfile?.(data.profile);sound('join');}
+          if(data?.lootId){this.me.claimedLoot=data.profile?.claimedLoot||[];this.population?.claim(data.lootId);window.refreshProfile?.(data.profile);}
           if(data?.resident)window.openBuildingService?.();
           if(data?.lootId&&data.rewards)window.worldLoot?.(data.rewards,data.message);else if(data?.message)window.worldNotice?.(data.message);
         });return;
@@ -148,13 +148,23 @@ export class World extends Phaser.Scene {
     const a=this.avatars.get(id);if(!a||a.jumpStart&&this.time.now-a.jumpStart<490)return;
     a.jumpStart=this.time.now;sound('jump');
   }
-  pose(a, { facing, moving }) {
+  pose(a, { facing, moving, equipment }) {
+    const gearKey=JSON.stringify(equipment||{});if(a.gearKey!==gearKey){
+      if(a.gear){a.gear.destroy();a.gear=null}
+      if(a.gearTexture){this.textures.remove(a.gearTexture);a.gearTexture=null}
+      if(equipment&&Object.values(equipment).some(Boolean)){
+        const key='gear:'+(++this.gearSerial);
+        createEquipmentArt(this.textures,key,equipment);a.gearTexture=key;
+        a.gear=this.add.sprite(0,0,key,'down0').setOrigin(.5,.95).setScale(a.sprite.scaleX);a.box.addAt(a.gear,2)
+      }
+      a.gearKey=gearKey;
+    }
     const dir = facing === 'left' || facing === 'right' ? 'side' : facing;
     const step=moving?Math.floor(this.time.now/115)%4:this.reduced?0:Math.floor((this.time.now+a.box.x*9)/580)%4;
-    a.sprite.setFrame(moving?dir+step:dir+'Idle'+step).setFlipX(facing==='left');
+    const frame=moving?dir+step:dir+'Idle'+step;a.sprite.setFrame(frame).setFlipX(facing==='left');a.gear?.setFrame(frame).setFlipX(facing==='left');
     const progress=a.jumpStart?Math.min(1,(this.time.now-a.jumpStart)/490):1;
     const height=progress<1?Math.sin(progress*Math.PI)*15:0;
-    a.sprite.y=-height;a.label.y=-31*a.sprite.scaleY-height;a.shadow.setScale(1-height*.018);
+    a.sprite.y=-height;if(a.gear)a.gear.y=-height;a.label.y=-31*a.sprite.scaleY-height;a.shadow.setScale(1-height*.018);
     if(a.jumpStart&&progress===1){a.jumpStart=0;if(a===this.avatars.get(this.selfId))sound('step-'+surfaceAt(this.zone,this.me.x,this.me.y))}
     a.box.setDepth(a.box.y);
   }
@@ -216,7 +226,7 @@ export class World extends Phaser.Scene {
     }
     for (const [id, a] of this.avatars) {
       if (this.players.has(id)&&(this.players.get(id).zone||'emberhaven')===this.zone) continue;
-      a.box.destroy();
+      a.box.destroy();if(a.gearTexture)this.textures.remove(a.gearTexture);
       this.avatars.delete(id);
     }
   }

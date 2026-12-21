@@ -3,7 +3,8 @@ import {SPAWN,canStand,findInteraction,zoneInfo} from '../shared/map.js';
 import {RACES} from '../shared/races.js';
 import {newCharacter,travel,explore,useItem,service,levelUp,selectSubclass,d20,SERVICES,campaignRules} from '../shared/rules.js';
 import {claimLoot,talkToNpc} from '../shared/population.js';
-import {tokenRoster,preserveTokenFields,assignToken,setTokenStats,moveToken,setTokenAttack,resolveAttack,tokenAction} from '../shared/tabletop-tokens.js';
+import {equipmentFor,equipGear} from '../shared/equipment.js';
+import {syncTokenGear,tokenRoster,preserveTokenFields,assignToken,setTokenStats,moveToken,setTokenAttack,resolveAttack,tokenAction} from '../shared/tabletop-tokens.js';
 import {normalizeTurns,reconcileInitiative,changeTurn,visibleInitiative} from '../shared/initiative.js';
 import {encounterView,encounterTransition} from '../shared/encounter.js';
 import {boardNpcPosition} from '../shared/board-npc.js';
@@ -19,8 +20,8 @@ const uuid=()=>crypto.randomUUID().replaceAll('-','');
 const obstacle=(b,x,y)=>b.objects.some(o=>['building','wall'].includes(o.type)&&!o.hidden&&x>=Math.min(o.x,o.x2)&&x<=Math.max(o.x,o.x2)&&y>=Math.min(o.y,o.y2)&&y<=Math.max(o.y,o.y2));
 const roomBlocked=(x,y)=>x<.085||x>.915||y<.20||y>.94||[.17,.72].some(a=>[.33,.63].some(b=>x>a&&x<a+.11&&y>b&&y<b+.13));
 const buildingKind=b=>/inn|tavern|lodge|hotel/i.test(b?.label)?'inn':/market|shop|trader|smith|merchant/i.test(b?.label)?'shop':/temple|church|shrine|chapel/i.test(b?.label)?'temple':/hall|guild|palace/i.test(b?.label)?'hall':/library|study|school/i.test(b?.label)?'study':'home';
-export const publicPlayer=p=>({id:p.id,name:p.name,race:p.race,x:p.x,y:p.y,zone:p.zone,facing:p.facing,moving:p.moving,level:p.level});
-export function privateProfile(p){if(!p)return null;const {visited,studied,quests,travelDistance,lastRest,_moveAt,_updatedAt,_lastAct,_lastJump,...safe}=p;return safe}
+export const publicPlayer=p=>({id:p.id,name:p.name,race:p.race,x:p.x,y:p.y,zone:p.zone,facing:p.facing,moving:p.moving,level:p.level,equipment:equipmentFor(p)});
+export function privateProfile(p){if(!p)return null;const {visited,studied,quests,travelDistance,lastRest,_moveAt,_updatedAt,_lastAct,_lastJump,...safe}=p;return {...safe,equipment:equipmentFor(p)}}
 const publicExplorer=e=>({id:e.id,name:e.name,race:e.race,x:e.x,y:e.y,inside:e.inside,moving:e.moving,facing:e.facing,at:e.at});
 export function roster(s,id,live){return Object.values(s.players).filter(p=>p.id===id||live.has(p.id)).map(p=>p.id===id?privateProfile(p):publicPlayer(p))}
 const rollInt=n=>{const range=0x100000000,ceil=range-range%n,r=new Uint32Array(1);do{crypto.getRandomValues(r)}while(r[0]>=ceil);return r[0]%n+1};
@@ -179,6 +180,7 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
  if(event==='roll-check'){const r=d20(p,d?.ability,false,0,()=> (rollInt(0x1000000)-1)/0x1000000);return r?{changed:false,ack:{message:d.ability+' check: '+r.face+' + ('+r.modifier+') = '+r.total,roll:r}}:no('Select an ability')}
  let r;
  if(event==='claim-loot')r=claimLoot(p,d?.id);
+ else if(event==='equip-gear'){if(b.round&&b.objects.some(o=>o.ownerId===id&&(b.encounter?.phase!=='active'||b.encounter.tokenIds.includes(o.id))))return no('Change equipment outside combat.');r=equipGear(p,d?.key,d?.slot,d?.remove===true);if(!r.error){for(const o of b.objects)syncTokenGear(o,p);b.revision++}}
  else if(event==='use-item')r=useItem(p,d?.id,()=> (rollInt(0x1000000)-1)/0x1000000);
  else if(event==='level-up')r=levelUp(p,d?.className);
  else if(event==='subclass')r=selectSubclass(p,d?.className);

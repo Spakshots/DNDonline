@@ -1,3 +1,4 @@
+import {startingEquipment,shopGear,gearInfo,equipmentFor} from './equipment.js';
 // DNDonline progression foundation. SRD values; exploration/survival economy is homebrew.
 // This work includes material from the System Reference Document 5.2.1 (“SRD 5.2.1”) by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.
 export const XP_THRESHOLDS=[0,300,900,2700,6500,14000,23000,34000,48000,64000,85000,100000,120000,140000,165000,195000,225000,265000,305000,355000];
@@ -41,7 +42,7 @@ export function newCharacter(className='Fighter',scores,settings){
  const cls=Object.hasOwn(CLASSES,className)?className:'Fighter';const abilities=validScores(scores)?Object.fromEntries(ABILITIES.map(a=>[a,scores[a]])):defaultScores(cls);
  const rules=campaignRules(settings),lv=rules.startLevel;
  const maxHp=CLASSES[cls].die+modifier(abilities.CON)+(lv-1)*Math.max(1,CLASSES[cls].die/2+1+modifier(abilities.CON));
- return {className:cls,classes:{[cls]:lv},subclasses:{},abilities,level:lv,xp:XP_THRESHOLDS[lv-1],hp:maxHp,maxHp,proficiency:proficiency(lv),gold:rules.startingGold,hunger:100,maxHunger:100,inventory:{...(rules.startingRations?{ration:rules.startingRations}:{}),potion:1,[CLASSES[cls].gear]:1},visited:['emberhaven'],studied:[],quests:[],travelDistance:0,rules};
+ const p={className:cls,classes:{[cls]:lv},subclasses:{},abilities,level:lv,xp:XP_THRESHOLDS[lv-1],hp:maxHp,maxHp,proficiency:proficiency(lv),gold:rules.startingGold,hunger:100,maxHunger:100,inventory:{...(rules.startingRations?{ration:rules.startingRations}:{}),potion:1,[CLASSES[cls].gear]:1},visited:['emberhaven'],studied:[],quests:[],travelDistance:0,rules};startingEquipment(p);return p;
 }
 export function canMulticlass(p,cls){
  if(!Object.hasOwn(CLASSES,cls)||p.level<5||p.rules?.multiclass===false)return false;
@@ -69,12 +70,15 @@ export function selectSubclass(p,cls){
  if(!Object.hasOwn(CLASSES,cls)||!(p.classes[cls]>=3)||p.subclasses[cls])return {error:'Subclass unlocks at class level 3'};
  p.subclasses[cls]=CLASSES[cls].subclass;return {message:'Specialization: '+p.subclasses[cls]};
 }
-export const ITEMS={ration:{name:'Travel ration',description:'Restore 25 hunger',price:2},potion:{name:'Healing potion',description:'Restore 2d4 + 2 HP',price:5}};
+export const ITEMS={ration:{name:'Travel ration',description:'Restore 25 hunger',price:2,food:25},potion:{name:'Healing potion',description:'Restore 2d4 + 2 HP',price:5,dice:2,healBonus:2},
+ 'trail-bread':{name:'Trail bread',description:'Restore 15 hunger',price:1,food:15},'hearty-meal':{name:'Packed feast',description:'Restore 50 hunger',price:4,food:50},'greater-potion':{name:'Greater healing potion',description:'Restore 4d4 + 4 HP',price:12,dice:4,healBonus:4}};
+
 export function addItem(p,key,count=1){p.inventory[key]=(p.inventory[key]||0)+count}
 export function useItem(p,key,random=Math.random){
  if(!Object.hasOwn(ITEMS,key)||!(p.inventory[key]>0))return {error:'Item not available'};
- if(key==='ration'){if(p.hunger>=p.maxHunger)return {error:'Already full'};p.hunger=Math.min(p.maxHunger,p.hunger+25)}
- if(key==='potion'){if(p.hp>=p.maxHp)return {error:'Already at full health'};p.hp=Math.min(p.maxHp,p.hp+2+Math.floor(random()*4)+1+Math.floor(random()*4)+1)}
+ const item=ITEMS[key];
+ if(item.food){if(p.hunger>=p.maxHunger)return {error:'Already full'};p.hunger=Math.min(p.maxHunger,p.hunger+item.food)}
+ if(item.dice){if(p.hp>=p.maxHp)return {error:'Already at full health'};const recovery=Array.from({length:item.dice},()=>Math.floor(random()*4)+1).reduce((a,b)=>a+b,item.healBonus);p.hp=Math.min(p.maxHp,p.hp+recovery)}
  p.inventory[key]--;if(!p.inventory[key])delete p.inventory[key];return {message:'Used '+ITEMS[key].name};
 }
 // Real-time game adaptation: 80 px/s walking speed × 3600s ÷ 50 hunger = 5760 px per point.
@@ -91,13 +95,19 @@ export function explore(p,zone){
 }
 export const SERVICES={
  inn:[{id:'meal',name:'Hot meal',desc:'Restore 40 hunger',price:2},{id:'rest',name:'Bed and rest',desc:'Restore HP and 20 hunger',price:4}],
- shop:[{id:'buy-ration',name:'Buy travel ration',desc:'Add 1 ration to inventory',price:2},{id:'buy-potion',name:'Buy healing potion',desc:'Add 1 healing potion',price:5}],
+ shop:[{id:'buy-ration',name:'Buy travel ration',desc:'Add 1 ration to inventory',price:2},{id:'buy-potion',name:'Buy healing potion',desc:'Add 1 healing potion',price:5},...Object.entries(ITEMS).filter(([key])=>!['ration','potion'].includes(key)).map(([key,v])=>({id:'supply:'+key,name:'Buy '+v.name,desc:v.description,price:v.price,item:key})),...shopGear()],
  temple:[{id:'blessing',name:'Receive healing',desc:'Restore HP',price:3}],
  study:[{id:'study',name:'Study local lore',desc:'Earn 100 XP once per building',price:1}],
  hall:[{id:'quest',name:'Town exploration commission',desc:'Earn 100 XP and 3 gold once per hall',price:0}],
  home:[{id:'rest-home',name:'Catch your breath',desc:'Restore 2 HP',price:0}]
 };
+export function sellPrice(key){const gear=gearInfo(key);return gear?Math.max(1,Math.floor(gear.price*(1+gear.bonus)/2)):Object.hasOwn(ITEMS,key)?Math.max(1,Math.floor(ITEMS[key].price/2)):null}
 export function service(p,kind,id,zone,now=Date.now()){
+ if(kind==='shop'&&typeof id==='string'&&id.startsWith('sell:')){
+  const key=id.slice(5),price=sellPrice(key);if(price===null||!(p.inventory[key]>0))return {error:'Item not available to sell'};
+  if(p.inventory[key]===1&&Object.values(equipmentFor(p)).includes(key))return {error:'Unequip this item before selling it'};
+  p.inventory[key]--;if(!p.inventory[key])delete p.inventory[key];p.gold+=price;return {message:'Sold '+(gearInfo(key)?.name||ITEMS[key].name)+' for '+price+' GP'}
+ }
  const option=SERVICES[kind]?.find(o=>o.id===id);if(!option)return {error:'Service not offered here'};
  if(p.gold<option.price)return {error:'Not enough gold'};
  if(id==='meal'&&p.hunger>=100)return {error:'Already full'};
@@ -108,12 +118,12 @@ export function service(p,kind,id,zone,now=Date.now()){
  p.gold-=option.price;
  if(id==='meal')p.hunger=Math.min(100,p.hunger+40);
  if(id==='rest'){p.hp=p.maxHp;p.hunger=Math.min(100,p.hunger+20)}
- if(id==='buy-ration')addItem(p,'ration');if(id==='buy-potion')addItem(p,'potion');
+ if(id==='buy-ration')addItem(p,'ration');if(id==='buy-potion')addItem(p,'potion');if(option.gear&&gearInfo(option.gear))addItem(p,option.gear);if(option.item&&Object.hasOwn(ITEMS,option.item))addItem(p,option.item);
  if(id==='blessing')p.hp=p.maxHp;
  if(id==='rest-home'){p.lastRest=now;p.hp=Math.min(p.maxHp,p.hp+2)}
  if(id==='study'){p.studied.push(zone);awardXP(p,100)}
  if(id==='quest'){p.quests.push(zone);awardXP(p,100);p.gold+=3}
- return {message:option.name+' completed'};
+ return {message:option.name+' completed',...(option.gear?{gear:option.gear}:{})};
 }
 export function d20(p,ability,trained=false,advantage=0,random=Math.random){
  if(!ABILITIES.includes(ability))return null;

@@ -1,25 +1,26 @@
+import {equipmentFor,armorClass,equipmentSpeed,gearInfo,weaponTrained} from './equipment.js';
 // Board token controls, separate from exploration avatars. Server passes authoritative roster/board.
 export const tokenRoster=players=>players.map(p=>({id:p.id,name:p.name,race:p.race,level:p.level,className:p.className}));
 export function movementLimit(o,round){return Math.floor((o.speed??30)/(o.condition==='Prone'?10:5))*(round&&o.dashRound===round?2:1)}
 export function remainingMovement(o,round){return Math.max(0,movementLimit(o,round)-(o.moveRound===round?(o.moveSpent||0):0))*5}
 const integer=(x,a,b)=>Number.isInteger(x)&&x>=a&&x<=b;
 export function preserveTokenFields(item,previous){
- if(item.type==='token'&&previous?.type==='token')for(const key of ['ownerId','race','hp','maxHp','ac','speed','condition','moveRound','moveSpent','attackRound','attackDie','attackRange','attackBonus','attackDamage','dashRound','dodgeRound','lastAction'])if(previous[key]!==undefined)item[key]=previous[key];
+ if(item.type==='token'&&previous?.type==='token')for(const key of ['ownerId','race','hp','maxHp','ac','speed','condition','moveRound','moveSpent','attackRound','attackDie','attackRange','attackBonus','attackDamage','dashRound','dodgeRound','lastAction','autoGear','equipment'])if(previous[key]!==undefined)item[key]=previous[key];
  return item;
 }
 export function assignToken(o,p,ownerId,objects){
  if(o?.type!=='token')return 'Select a token first.';
- if(ownerId===null){delete o.ownerId;delete o.race;return null}
+ if(ownerId===null){delete o.ownerId;delete o.race;delete o.equipment;delete o.autoGear;return null}
  if(!p||p.id!==ownerId)return 'Choose a character in this campaign.';
  if(objects.some(t=>t.id!==o.id&&t.type==='token'&&t.ownerId===ownerId))return 'This character already has a token.';
- o.ownerId=p.id;o.race=p.race;o.label=p.name;
+ o.ownerId=p.id;o.race=p.race;o.label=p.name;o.equipment=equipmentFor(p);
  return null;
 }
 export const CONDITIONS=['None','Blinded','Charmed','Deafened','Exhaustion','Frightened','Grappled','Incapacitated','Invisible','Paralyzed','Petrified','Poisoned','Prone','Restrained','Stunned','Unconscious'];
 export function setTokenStats(o,d){
  if(o?.type!=='token')return 'Select a token first.';
  if(!integer(d.hp,0,999)||!integer(d.maxHp,1,999)||d.hp>d.maxHp||!integer(d.ac,1,40)||!integer(d.speed??30,0,120)||(d.speed??30)%5!==0||!CONDITIONS.includes(d.condition))return 'Invalid token stats.';
- Object.assign(o,{hp:d.hp,maxHp:d.maxHp,ac:d.ac,speed:d.speed??30,condition:d.condition});return null;
+ Object.assign(o,{hp:d.hp,maxHp:d.maxHp,ac:d.ac,speed:d.speed??30,condition:d.condition,autoGear:false});return null;
 }
 export function moveToken(b,o,ownerId,d){
  if(!b.active||!o||o.type!=='token'||o.hidden||o.ownerId!==ownerId)return 'You can only move your own visible token.';
@@ -45,10 +46,11 @@ const WEAPONS={
 };
 export function attackProfile(o,p){
  if(p&&CLASSES[p.className]){
-  const name=CLASSES[p.className].gear;
-  const [die,ability,range]=WEAPONS[name]||[4,'STR',5];
+  const gear=gearInfo(equipmentFor(p).weapon);
+  if(!gear){const mod=modifier(p.abilities.STR);return {name:'Unarmed strike',die:0,range:5,bonus:mod+proficiency(p.level),damage:1+mod}}
+  const {name,die,ability,range,bonus}=gear;
   const mod=ability==='finesse'?Math.max(modifier(p.abilities.STR),modifier(p.abilities.DEX)):modifier(p.abilities[ability]);
-  return {name,die,range,bonus:mod+proficiency(p.level),damage:mod};
+  return {name,die,range,bonus:mod+(weaponTrained(p,gear)?proficiency(p.level):0)+bonus,damage:mod+bonus};
  }
  return {name:'Attack',die:o.attackDie??6,range:o.attackRange??5,bonus:o.attackBonus??3,damage:o.attackDamage??1};
 }
@@ -91,10 +93,12 @@ export function resolveAttack(b,a,t,actor,dm,owner,roll){
  const rolls=mode==='normal'?[roll(20)]:[roll(20),roll(20)],natural=mode==='advantage'?Math.max(...rolls):mode==='disadvantage'?Math.min(...rolls):rolls[0];
  const ac=t.ac??10,total=natural+profile.bonus,hit=natural!==1&&(natural===20||total>=ac);
  const critical=hit&&(natural===20||(['Paralyzed','Unconscious'].includes(t.condition)&&distance<=5));
- const damageDice=hit?Array.from({length:critical?2:1},()=>roll(profile.die)):[];
+ const damageDice=hit&&profile.die>0?Array.from({length:critical?2:1},()=>roll(profile.die)):[];
  const damage=hit?Math.max(0,damageDice.reduce((s,x)=>s+x,profile.damage)):0;
  const previous=t.hp??10;
  a.attackRound=b.round;a.lastAction='attack';
  if(hit){t.maxHp=t.maxHp??10;t.ac=ac;t.hp=Math.max(0,previous-damage)}
  return {attackerId:a.id,targetId:t.id,attack:a.label||'Token',target:t.label||'Token',weapon:profile.name,rolls,natural,mode,bonus:profile.bonus,total,ac,hit,critical,damage,damageDice,remaining:t.hp??previous};
 }
+
+export function syncTokenGear(o,p){if(o?.type==='token'&&o.ownerId===p.id){o.equipment=equipmentFor(p);if(o.autoGear===true){o.ac=armorClass(p);o.speed=equipmentSpeed(p)}}}

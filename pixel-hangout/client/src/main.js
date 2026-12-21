@@ -2,8 +2,9 @@ import * as Phaser from '/vendor/phaser.esm.js';
 import { World } from './world.js';
 import { RACES } from '/shared/races.js';
 import { TILE,COLS,ROWS,interactions,zoneInfo } from '/shared/map.js';
-import { drawCharacter,paintMysticForest,paintZone,FRAME_W,FRAME_H } from './art.js';
-import {CLASSES,ABILITIES,ITEMS,XP_THRESHOLDS,defaultScores,canMulticlass,levelForXP,SERVICES,modifier} from '/shared/rules.js';
+import { drawCharacter,drawEquipment,paintMysticForest,paintZone,FRAME_W,FRAME_H } from './art.js';
+import {gearInfo,equipmentFor,armorClass,armorEligible,RARITIES,weaponTrained} from '/shared/equipment.js';
+import {CLASSES,ABILITIES,ITEMS,XP_THRESHOLDS,defaultScores,canMulticlass,levelForXP,SERVICES,modifier,sellPrice} from '/shared/rules.js';
 import { applyLightPeriod } from './light-cycle.js';
 import {setupTabletop} from './tabletop.js';
 import {itemLabel,itemDisclosure,serviceDetails,serviceIcon} from './item-icons.js';
@@ -40,7 +41,10 @@ function refreshPlayer(p){
  $('health-fill').style.width=(hp/max*100)+'%';$('health-num').textContent=hp+' / '+max;$('health-fill').parentElement.setAttribute('aria-valuemax',String(max));$('health-fill').parentElement.setAttribute('aria-valuenow',String(hp));$('player-level').textContent='Lv. '+(p.level||1);
  document.querySelector('.hunger-wrap').hidden=p.rules?.hunger===false;
  $('hunger-num').textContent=food+' / 100';$('hunger-fill').style.width=food+'%';$('hunger-fill').parentElement.setAttribute('aria-valuenow',String(food));
- if(!$('inventory-panel').hidden)inventory();if(!$('sheet-panel').hidden)sheet();
+ const gear=equipmentFor(p);const w=scene();if(w?.me&&p.id===selfId){w.me.equipment=gear}
+ const coin=(p.gold||0)+' GP';$('hud-wallet').replaceChildren(itemLabel('gold',coin));$('merchant-gold').replaceChildren(itemLabel('gold','Your gold: '+coin));const boardGold=$('board-service-gold');if(boardGold)boardGold.replaceChildren(itemLabel('gold','Your gold: '+coin));
+ if(p.race!==undefined){const ctx=$('portrait').getContext('2d');ctx.clearRect(0,0,FRAME_W,FRAME_H);drawCharacter(ctx,RACES[p.race],'down',0);drawEquipment(ctx,gear,'down',0)}
+ if(!$('inventory-panel').hidden)inventory();if(!$('sheet-panel').hidden)sheet();if(!$('service-panel').hidden)drawBuildingService();
 }
 function request(event,data){
  socket.timeout(4000).emit(event,data,(err,r)=>{if(err||r?.error){show(r?.error||'Action timed out');sound('error');return}if(r?.profile)refreshPlayer(r.profile);if(r?.message){log(r.message,true);sound('join');show(r.message);setTimeout(()=>{if(status.textContent===r.message)status.hidden=true},2400)}});
@@ -57,12 +61,18 @@ $('inventory-toggle').onclick=()=>{modal('inventory-panel');inventory()};
 $('sheet-toggle').onclick=()=>{modal('sheet-panel');sheet()};
 function inventory(){
  const p=profile;if(!p)return;const list=$('inventory-list');list.replaceChildren();$('gold').replaceChildren(itemDisclosure('gold',(p.gold||0)+' GP','currency'));
- for(const [key,n] of Object.entries(p.inventory||{})){const row=document.createElement('div');row.className='item-row';const info=itemDisclosure(key,(ITEMS[key]?.name||key)+' × '+n);row.append(info);
- if(ITEMS[key])row.append(createButton('Use',()=>request('use-item',{id:key})));list.append(row)}
+ for(const [key,n] of Object.entries(p.inventory||{})){const row=document.createElement('div');row.className='item-row';const info=itemDisclosure(key,(ITEMS[key]?.name||gearInfo(key)?.name||key)+' × '+n);row.append(info);
+ if(ITEMS[key])row.append(createButton('Use',()=>request('use-item',{id:key})));const gear=gearInfo(key);if(gear){const eq=equipmentFor(p),equipped=eq[gear.slot]===key;const control=createButton(equipped?'Equipped':'Equip',()=>request('equip-gear',{key}));control.disabled=equipped||!armorEligible(p,gear);if(!armorEligible(p,gear))control.title='Your class lacks this armor training';row.append(control)}list.append(row)}
  if(!list.children.length)list.textContent='Your pack is empty.';
+ const eq=equipmentFor(p),slots=$('equipment-slots');slots.replaceChildren();$('equipment-ac').textContent='AC '+armorClass(p);
+ const ctx=$('equipment-preview').getContext('2d');ctx.clearRect(0,0,FRAME_W,FRAME_H);drawCharacter(ctx,RACES[p.race||0],'down',0);drawEquipment(ctx,eq,'down',0);
+ for(const [slot,label] of [['weapon','Weapon'],['armor','Armor'],['shield','Shield']]){const row=document.createElement('div');row.className='equip-slot';const title=document.createElement('strong');title.textContent=label;row.append(title);
+  if(eq[slot]){row.append(itemDisclosure(eq[slot],gearInfo(eq[slot]).name,'equipped:'+slot),createButton('Unequip',()=>request('equip-gear',{slot,remove:true})))}
+  else{const empty=document.createElement('small');empty.textContent='Empty';row.append(empty)}slots.append(row)}
 }
+window.realmGold=()=>profile?.gold||0;window.realmInventory=()=>({...profile?.inventory});
 function sheet(){
- const p=profile;if(!p)return;const box=$('sheet-content');box.replaceChildren();const summary=document.createElement('p');summary.textContent=Object.entries(p.classes||{}).map(([a,b])=>a+' '+b).join(' / ')+' · XP '+p.xp+' / '+(XP_THRESHOLDS[p.level]||'MAX')+' · Proficiency +'+p.proficiency;box.append(summary);
+ const p=profile;if(!p)return;const box=$('sheet-content');box.replaceChildren();const summary=document.createElement('p');summary.textContent=Object.entries(p.classes||{}).map(([a,b])=>a+' '+b).join(' / ')+' · AC '+armorClass(p)+' · XP '+p.xp+' / '+(XP_THRESHOLDS[p.level]||'MAX')+' · Proficiency +'+p.proficiency;box.append(summary);
  const grid=document.createElement('div');grid.className='stat-grid';
  for(const a of ABILITIES){const button=createButton(a+' '+p.abilities[a]+' ('+modifier(p.abilities[a])+')',()=>request('roll-check',{ability:a}));grid.append(button)}box.append(grid);
  if(p.rules?.progression!=='milestone'&&p.level<(p.rules?.maxLevel||20)&&p.level<levelForXP(p.xp)){const choose=document.createElement('select');for(const n of Object.keys(CLASSES))if(n===p.className||canMulticlass(p,n))choose.add(new Option(n,n));box.append(choose,createButton('Level up',()=>request('level-up',{className:choose.value})))}
@@ -88,14 +98,19 @@ function dmAdjust(data){if(dmBusy)return;dmBusy=true;$('dm-party-status').textCo
 $('dm-party-toggle').onclick=()=>{modal('dm-party-panel');$('dm-party-toggle').setAttribute('aria-expanded',String(!$('dm-party-panel').hidden));if(!$('dm-party-panel').hidden)drawDMParty()};
 socket.on('board-state',state=>{const host=state.dm===true&&state.campaign?.role==='host';$('dm-party-toggle').hidden=!host;if(!host){$('dm-party-panel').hidden=true;dmRoster=[];dmRosterKey='';return}const players=Array.isArray(state.partyRoster)?state.partyRoster:[];const key=JSON.stringify(players);if(key!==dmRosterKey){dmRoster=players;dmRosterKey=key;if(!$('dm-party-panel').hidden)drawDMParty()}});
 socket.on('dm-character-notice',d=>{if(d?.message)log(d.message,true)});
-function buildingService(){
+function drawBuildingService(){
  const z=zoneInfo(scene()?.zone);if(z?.biome!=='interior')return;
  $('service-title').textContent=z.name;const list=$('service-content');list.replaceChildren();
  for(const option of SERVICES[z.building.kind]||[]){const row=document.createElement('div');row.className='item-row';const label=itemDisclosure(serviceIcon(option.id),option.name,'service:'+option.id,serviceDetails(option));row.append(label,createButton(option.price?option.price+' GP':'Use',()=>request('building-service',{id:option.id})));list.append(row)}
- modal('service-panel');
+ if(z.building.kind==='shop'){
+  const heading=document.createElement('h3');heading.textContent='Sell items';list.append(heading);
+  const inventory=profile?.inventory||{},equipped=equipmentFor(profile);
+  for(const [key,n] of Object.entries(inventory)){const price=sellPrice(key);if(price===null)continue;const row=document.createElement('div');row.className='item-row';row.append(itemDisclosure(key,(ITEMS[key]?.name||gearInfo(key)?.name||key)+' × '+n,'sell'));const b=createButton('Sell · '+price+' GP',()=>request('building-service',{id:'sell:'+key}));b.disabled=n===1&&Object.values(equipped).includes(key);if(b.disabled)b.title='Unequip before selling';row.append(b);list.append(row)}
+ }
 }
+function buildingService(){drawBuildingService();modal('service-panel')}
 window.openBuildingService=buildingService;window.refreshProfile=refreshPlayer;
-window.worldLoot=(rewards,message)=>{log(message,true);status.replaceChildren(document.createTextNode('Found '));for(const [key,n] of Object.entries(rewards||{})){if(n>0)status.append(itemLabel(key,key==='gold'?n+' GP':key==='xp'?n+' XP':n+' × '+(ITEMS[key]?.name||key)))}status.hidden=false;const value=status.textContent;setTimeout(()=>{if(status.textContent===value)status.hidden=true},3200)};
+window.worldLoot=(rewards,message)=>{log(message,true);status.replaceChildren(document.createTextNode('Found '));let highest='common';for(const [key,n] of Object.entries(rewards||{})){if(n>0){const gear=gearInfo(key);if(gear&&RARITIES[gear.rarity].bonus>RARITIES[highest].bonus)highest=gear.rarity;status.append(itemLabel(key,key==='gold'?n+' GP':key==='xp'?n+' XP':n+' × '+(ITEMS[key]?.name||gear?.name||key)))}}sound(highest==='common'?'join':'loot-'+highest);status.hidden=false;const value=status.textContent;setTimeout(()=>{if(status.textContent===value)status.hidden=true},4000)};
 window.worldNotice=message=>{log(message,true);show(message);setTimeout(()=>{if(status.textContent===message)status.hidden=true},3000)};
 socket.on('encounter-notice',data=>{if(data?.message)window.worldNotice?.(data.message)});
 socket.on('profile',p=>{refreshPlayer(p);const w=scene();if(w?.me&&Array.isArray(p.claimedLoot)){w.me.claimedLoot=p.claimedLoot;w.population?.setClaims(p.claimedLoot)}});

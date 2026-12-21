@@ -8,10 +8,10 @@ for(let n=0;n<50;n++){
  all.push(id);
  for(let m=1;m<20;m++){let section=id+':'+m;if(!zoneInfo(section))break;all.push(section)}
 }
-let cacheCount=0,npcCount=0;
+let cacheCount=0,npcCount=0,trailCount=0,trailTravelers=0,gearCount=0;
 for(const zone of all){
  const {npcs,caches}=populationFor(zone);
- assert(npcs.length,zone+' NPCs');assert(caches.length,zone+' caches');
+ if(zone.startsWith('trail:')){trailCount++;trailTravelers+=npcs.length;assert(npcs.length<=1)}else if(zone.startsWith('interior:'))assert.equal(npcs.length,1);else assert.equal(npcs.length,5);assert(caches.length,zone+' caches');
  npcCount+=npcs.length;cacheCount+=caches.length;
  for(const npc of npcs){
   assert(npc.duration>0);
@@ -36,4 +36,5 @@ for(const zone of all){
   assert(claimLoot(b,c.id).message,'another player can independently open the same cache');
  }
 }
+assert(trailTravelers/trailCount>=.2&&trailTravelers/trailCount<=.5);console.log('Trail travelers:',trailTravelers,'/',trailCount);
 console.log(`PASS: ${npcCount} inhabitants, ${cacheCount} caches across ${all.length} regions; route collision, access, talk and claim checks passed.`);

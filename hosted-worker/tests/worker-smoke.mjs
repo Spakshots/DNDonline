@@ -156,6 +156,16 @@ try{
  const buyid='repeat-purchase-00001';const buy=await event(b,'board-service',{id:'buy-ration'},buyid);assert.equal(buy.ack.profile.inventory.ration,4);
  const repeat=await event(b,'board-service',{id:'buy-ration'},buyid);assert.equal(repeat.ack.profile.inventory.ration,4);
  assert.equal(repeat.snapshot.profile.gold,13);
+ assert((await event(b,'equip-gear',{key:'Plate Armor:mythic'})).ack.error);
+ const dagger=await event(b,'board-service',{id:'gear:Dagger'});assert.equal(dagger.ack.profile.inventory.Dagger,1);
+ const equipped=await event(b,'equip-gear',{key:'Dagger'});assert.equal(equipped.ack.profile.equipment.weapon,'Dagger');
+ assert((await event(b,'board-service',{id:'sell:Dagger'})).ack.error);
+ const other=await poll(a);assert.equal(other.players.find(p=>p.id===bid).equipment.weapon,'Dagger');assert(!other.players.find(p=>p.id===bid).inventory);
+ assert((await event(b,'equip-gear',{slot:'weapon',remove:true})).ack.profile.equipment.weapon===null);
+ assert((await event(b,'board-service',{id:'sell:Dagger'})).ack.profile.gold>dagger.ack.profile.gold);
+ assert((await event(b,'equip-gear',{key:'Dagger'})).ack.error);
+ assert((await event(b,'equip-gear',{key:'Quarterstaff'})).ack.profile.equipment.weapon==='Quarterstaff');
+
  await event(b,'board-leave');
  // World movement, blocked teleports, actual portal and proximity-checked item claims.
  const valid=await event(a,'move',{x:330,y:248,zone:'emberhaven',facing:'right',moving:true});assert.equal(valid.ack.ok,true);

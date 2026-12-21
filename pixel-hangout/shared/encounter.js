@@ -1,3 +1,4 @@
+import {armorClass,equipmentSpeed,equipmentFor} from './equipment.js';
 // DM encounter authoring. Original generic creature presets are game adaptations,
 // not a challenge-rating calculator or official stat blocks.
 export const ENEMY_PRESETS=Object.freeze({
@@ -76,7 +77,7 @@ export function encounterTransition(board,players,actor,dm,action,data,makeId,ro
    const existing=objects.find(o=>o.type==='token'&&o.ownerId===p.id);
    if(existing){if(existing.hidden||existing.hp===0)return {error:'Reveal or heal '+p.name+'’s existing battle token first.'};ids.push(existing.id);continue}
    const location=spot(objects,false);if(!location)return {error:'Not enough room on the map for all party tokens.'};
-   const o={id:makeId(),type:'token',ownerId:p.id,race:p.race,label:p.name,...location,color:'green',size:.05,hidden:false,hp:p.hp,maxHp:p.maxHp,ac:10+Math.max(0,Math.floor((p.abilities.DEX-10)/2)),speed:30,condition:'None'};
+   const o={id:makeId(),type:'token',ownerId:p.id,race:p.race,label:p.name,...location,color:'green',size:.05,hidden:false,hp:p.hp,maxHp:p.maxHp,ac:armorClass(p),speed:equipmentSpeed(p),equipment:equipmentFor(p),autoGear:true,condition:'None'};
    objects.push(o);added.push(o);ids.push(o.id)
   }
   for(const v of e.enemies){

@@ -1,3 +1,4 @@
+import {gearInfo} from '/shared/equipment.js';
 import { RACES } from '/shared/races.js';
 import { TILE, COLS, ROWS, PATHS, PIERS, PROPS, BUILDINGS, TREES, zoneInfo, interactions, interiorFixtures } from '/shared/map.js';
 export const FRAME_W=32, FRAME_H=36;
@@ -162,6 +163,46 @@ export function drawCharacter(c,race,dir,step,ox=0,idle=false){
  if(f('k')&&!up){p('#9e6b32',side?21:13,13-bob,side?6:6,4);p('#e7af52',side?22:14,13-bob,side?4:4,2)}
  if(f('u')&&!up){p('#f7e5b7',side?22:11,15-bob,1,3);if(!side)p('#f7e5b7',20,15-bob,1,3)}
  if(f('x')){p('#493e2f',up?8:side?6:7,17-bob,up?16:5,10);p('#a38959',up?10:side?7:8,18-bob,up?12:3,7);if(up){p('#675b40',15,19-bob,2,7);p('#675b40',10,22-bob,12,1)}}
+}
+
+// Equipment overlays use the same 32×36 frame coordinates and bob as each avatar.
+export function drawEquipment(c,eq,dir,step,ox=0,idle=false){
+ if(!eq)return;const b=idle?(step===1||step===2?1:0):step%2,back=dir==='up',side=dir==='side';
+ const p=(color,x,y,w,h)=>rect(c,color,ox+x,y-b,w,h);
+ const armor=gearInfo(eq.armor),weapon=gearInfo(eq.weapon),shield=gearInfo(eq.shield);
+ if(armor){
+  const leather=armor.category==='light'||armor.base==='Hide Armor',heavy=armor.category==='heavy';
+  const base=leather?'#8c5f3b':heavy?'#788b93':'#8d9e9c',dark=leather?'#503626':'#374c55',light=leather?'#c69b64':'#cadad8';
+  p(dark,9,17,14,10);p(base,10,17,12,8);p(light,10,17,12,2);p(light,11,20,2,4);p(dark,19,19,2,5);
+  if(heavy){p(dark,5,17,5,5);p(dark,22,17,5,5);p(base,6,17,4,4);p(base,22,17,4,4);p(light,6,17,3,1);p(light,22,17,3,1)}
+  if(armor.base.includes('Mail')||armor.base.includes('Chain'))for(let y=19;y<=23;y+=2)for(let x=11+(y%3===0?1:0);x<=20;x+=3)p(light,x,y,1,1);
+  if(armor.base.includes('Studded'))for(let y=20;y<=23;y+=2)for(let x=12;x<=20;x+=4)p('#dbc6a0',x,y,1,1);
+  p('#493821',10,25,12,2);p('#e2c18d',15,25,3,1);
+  if(back){p(dark,15,18,2,7);p(light,13,18,1,6)}
+ }
+ if(shield&&!back){const x=side?6:3;p('#26372e',x,19,9,9);p('#78918a',x+1,18,7,9);p('#435f62',x+2,20,5,6);p('#d9c787',x+4,21,2,3);p('#d9c787',x+3,22,4,1);p('#27362d',x+3,27,3,2)}
+ else if(shield&&back){p('#26372e',11,18,10,10);p('#526f69',12,19,8,8);p('#bdcccc',13,19,6,1);p('#dfc58c',15,22,2,3)}
+ if(!weapon)return;
+ const x=side?24:25,steel='#d9e9e8',edge='#566a75',gold='#d7a55a',wood='#815538';
+ if(weapon.base==='Longbow'){
+  p('#472e20',x-1,11,2,2);p(wood,x+1,12,2,4);p(wood,x+3,15,2,10);p(wood,x+1,25,2,4);p(wood,x-1,29,2,2);p('#e7d8ba',x-1,13,1,16);p(gold,x+3,20,2,3);
+ }else if(weapon.base==='Greataxe'){
+  p('#392c20',x,11,2,21);p(wood,x+1,12,1,19);p(edge,x-5,8,11,7);p(steel,x-5,9,4,5);p(steel,x+2,9,4,5);p(gold,x,11,2,3);
+ }else if(weapon.base==='Mace'){
+  p(wood,x+1,14,2,16);p(edge,x-2,10,8,7);p(steel,x,9,4,7);p(gold,x,23,3,2);
+ }else if(weapon.base==='Quarterstaff'){
+  p('#453b27',x,6,3,27);p(wood,x+1,6,1,26);p(gold,x,7,3,2);p(gold,x,26,3,2)
+ }else{
+  const short=weapon.base==='Dagger',thin=weapon.base==='Rapier',top=short?18:9;
+  p(edge,x,top,thin?2:3,22-top);p(steel,x+1,top,1,23-top);p(gold,x-2,22,6,2);p(wood,x,24,2,5);p(gold,x-1,29,4,1);
+ }
+}
+export function createEquipmentArt(textures,key,eq){
+ const t=textures.createCanvas(key,FRAME_W*24,FRAME_H);
+ ['down','up','side'].forEach((dir,j)=>{for(let i=0;i<4;i++){
+  let k=j*4+i;drawEquipment(t.getContext(),eq,dir,i,k*FRAME_W);t.add(dir+i,0,k*FRAME_W,0,FRAME_W,FRAME_H);
+  k=12+j*4+i;drawEquipment(t.getContext(),eq,dir,i,k*FRAME_W,true);t.add(dir+'Idle'+i,0,k*FRAME_W,0,FRAME_W,FRAME_H)
+ }});t.refresh();return t
 }
 
 const palettes={

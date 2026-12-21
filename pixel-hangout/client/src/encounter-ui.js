@@ -59,6 +59,7 @@ export function setupEncounters(socket,getSelf,showTable){
  $('encounter-join').onclick=()=>send(state.joined?'leave':'join',{id:state.id});
  $('encounter-begin').onclick=()=>send('begin',{id:state.id},()=>showTable());
  $('encounter-enter').onclick=()=>showTable();
+ $('encounter-reward').onclick=()=>send('victory',{id:state.id},()=>status('Victory rewards distributed.'));
  $('encounter-end').onclick=()=>send('end',{id:state.id},()=>{close()});
  function receive(view,isHost){
   state=view||{phase:'idle'};host=!!isHost;
@@ -74,7 +75,7 @@ export function setupEncounters(socket,getSelf,showTable){
   $('encounter-banner-status').textContent=state.phase==='joining'?state.count+' ready · Difficulty '+state.difficulty:'Encounter underway · '+state.count+(state.count===1?' participant':' participants');
   $('encounter-join').hidden=state.phase!=='joining';$('encounter-join').textContent=state.joined?'Leave queue':'Join encounter';
   $('encounter-begin').hidden=!host||state.phase!=='joining';$('encounter-begin').disabled=state.count<1;
-  $('encounter-end').hidden=!host;$('encounter-end').textContent=state.phase==='joining'?'Cancel queue':'End encounter';
+  $('encounter-reward').hidden=!host||state.phase!=='active'||!state.victoryReady;$('encounter-end').hidden=!host;$('encounter-end').textContent=state.phase==='joining'?'Cancel queue':'End encounter';
   $('encounter-enter').hidden=state.phase!=='active'||(!state.joined&&!host);
   if(state.phase==='active'&&state.joined&&wasPhase==='joining'&&wasId===state.id)showTable();
   wasPhase=state.phase;wasId=state.id;

@@ -13,7 +13,7 @@ import { RACES } from '/shared/races.js';
 import { TILE,COLS,ROWS,interactions,zoneInfo,worldLocations } from '/shared/map.js';
 import { drawCharacter,drawEquipment,paintMysticForest,paintZone,FRAME_W,FRAME_H } from './art.js';
 import {gearInfo,equipmentFor,armorClass,armorEligible,RARITIES,weaponTrained} from '/shared/equipment.js';
-import {CLASSES,ABILITIES,ITEMS,XP_THRESHOLDS,defaultScores,canMulticlass,levelForXP,SERVICES,servicesFor,merchantProfile,modifier,sellPrice,marketPrice,validPriceMultiplier} from '/shared/rules.js';
+import {CLASSES,ABILITIES,ITEMS,XP_THRESHOLDS,defaultScores,canMulticlass,levelForXP,SERVICES,servicesFor,merchantProfile,modifier,sellPrice,marketPrice,validPriceMultiplier,xpProgress} from '/shared/rules.js';
 import {DEFAULT_ENVIRONMENT,environmentFor} from '/shared/environment.js';
 import { applyLightPeriod,setEnvironment,getEnvironment } from './light-cycle.js';
 import {abilityProfile,listAbilities} from '/shared/custom-abilities.js';
@@ -52,15 +52,18 @@ const online=()=>{};
 let profile=null,priceMultiplier=1;window.realmPriceMultiplier=()=>priceMultiplier;
 const createButton=(text,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=text;b.onclick=fn;return b};
 function refreshPlayer(p){
- if(!p)return;profile={...profile,...p};p=profile;const max=Math.max(1,p.maxHp||10),hp=Math.max(0,Math.min(max,p.hp??10)),food=Math.max(0,Math.min(100,p.hunger??100));
+ if(!p)return;const previous=profile;profile={...profile,...p};p=profile;const max=Math.max(1,p.maxHp||10),hp=Math.max(0,Math.min(max,p.hp??10)),food=Math.max(0,Math.min(100,p.hunger??100));
  $('health-fill').style.width=(hp/max*100)+'%';$('health-num').textContent=hp+' / '+max;$('health-fill').parentElement.setAttribute('aria-valuemax',String(max));$('health-fill').parentElement.setAttribute('aria-valuenow',String(hp));$('player-level').textContent='Lv. '+(p.level||1);
- document.querySelector('.hunger-wrap').hidden=p.rules?.hunger===false;
+ renderXP(p,previous);document.querySelector('.hunger-wrap').hidden=p.rules?.hunger===false;
  $('hunger-num').textContent=food+' / 100';$('hunger-fill').style.width=food+'%';$('hunger-fill').parentElement.setAttribute('aria-valuenow',String(food));
  const gear=equipmentFor(p);renderCustomMini(p);const w=scene();if(w?.me&&p.id===selfId){w.me.equipment=gear;w.me.ghost=!!p.ghost}
  for(const id of ['dm-ghost-toggle','dm-ghost-quick']){$(id).setAttribute('aria-pressed',String(!!p.ghost));$(id).textContent=p.ghost?'Disable ghost mode':'Enable ghost mode'}const coin=(p.gold||0)+' GP';$('hud-wallet').replaceChildren(itemLabel('gold',coin));$('merchant-gold').replaceChildren(itemLabel('gold','Your gold: '+coin));const boardGold=$('board-service-gold');if(boardGold)boardGold.replaceChildren(itemLabel('gold','Your gold: '+coin));
  if(p.race!==undefined){const ctx=$('portrait').getContext('2d');ctx.clearRect(0,0,FRAME_W,FRAME_H);drawCharacter(ctx,RACES[p.race],'down',0);drawEquipment(ctx,gear,'down',0)}
  if(!$('exploration-panel').hidden)renderMap();if(!$('inventory-panel').hidden)inventory();if(!$('sheet-panel').hidden&&!dmSheet)sheet();if(!$('service-panel').hidden)drawBuildingService();
 }
+let xpTimer=null;
+function renderXP(p,previous){const x=xpProgress(p),bar=$('xp-hud');$('xp-hud-fill').style.width=(x.fraction*100)+'%';bar.classList.toggle('xp-ready',x.ready);$('xp-hud-label').textContent=x.milestone?'Milestone':x.level>=x.cap?'Max level':x.ready?'Level up available':'XP';$('xp-hud-count').textContent=x.milestone?x.xp+' XP':x.level>=x.cap?x.xp+' XP':x.xp+' / '+x.next;bar.title=x.milestone?'Your DM grants level ups':x.ready?'Open character sheet to level up':x.remaining+' XP until level '+(x.level+1);if(previous&&previous.id===p.id&&Number.isFinite(previous.xp)&&x.xp>previous.xp){const gain=$('xp-gain');gain.textContent='+'+(x.xp-previous.xp)+' XP'+(x.ready&&!xpProgress(previous).ready?' · Level up!':'');gain.hidden=false;gain.classList.remove('xp-gain-animation');void gain.offsetWidth;gain.classList.add('xp-gain-animation');clearTimeout(xpTimer);xpTimer=setTimeout(()=>gain.hidden=true,2800);if(x.ready&&!xpProgress(previous).ready)sound('discover')}}
+$('xp-hud').onclick=()=>{dmSheet=null;if($('sheet-panel').hidden)modal('sheet-panel');sheet();$('sheet-progression')?.scrollIntoView({block:'nearest'})};
 setupCustomNpcs({socket,scene:()=>scene(),onProfile:refreshPlayer,getPosition:()=>scene()?.me,onClose:()=>{$('dm-advanced-panel').hidden=false}});
 function request(event,data){
  if(event==='building-service'){data={...data,priceMultiplier};const me=scene()?.me;if(me)socket.emit('move',{x:me.x,y:me.y,zone:me.zone,facing:me.facing,moving:false})}
@@ -129,7 +132,7 @@ function drawDMParty(){
  }
 }
 function dmAdjust(data){if(dmBusy)return;dmBusy=true;$('dm-party-status').textContent='Updating…';socket.timeout(5000).emit('dm-character',data,(err,r)=>{dmBusy=false;$('dm-party-status').textContent=err?'Adjustment timed out':r?.error||r?.message||'Updated';sound(err||r?.error?'error':'join')})}
-$('dm-party-toggle').onclick=()=>{modal('dm-party-panel');$('dm-party-toggle').setAttribute('aria-expanded',String(!$('dm-party-panel').hidden));if(!$('dm-party-panel').hidden){$('dm-party-list').hidden=true;$('dm-roster-bar').setAttribute('aria-expanded','false');drawDMParty()}};
+$('dm-party-toggle').onclick=()=>{modal('dm-party-panel');$('dm-party-toggle').setAttribute('aria-expanded',String(!$('dm-party-panel').hidden));if(!$('dm-party-panel').hidden){$('dm-price-controls').hidden=true;$('dm-price-toggle').setAttribute('aria-expanded','false');$('dm-party-list').hidden=true;$('dm-roster-bar').setAttribute('aria-expanded','false');drawDMParty()}};
 let renamedLocations={};window.realmLocations=renamedLocations;
 function populateLocationSelectors(){
  for(const id of ['dm-teleport-location','dm-rename-location']){const select=$(id),previous=select.value;select.replaceChildren();const groups=new Map();
@@ -148,6 +151,7 @@ $('dm-teleport-location').onchange=resetTeleport;$('dm-teleport-scope').onchange
 $('dm-teleport').onclick=()=>{const zone=$('dm-teleport-location').value,scope=$('dm-teleport-scope').value,key=zone+':'+scope;if(teleportConfirm!==key){teleportConfirm=key;$('dm-teleport').textContent='Confirm teleport';$('dm-advanced-status').textContent='This moves the selected party to '+$('dm-teleport-location').selectedOptions[0].textContent+'. Click again to confirm.';teleportTimer=setTimeout(resetTeleport,4500);return}resetTeleport();advancedRequest('dm-teleport',{zone,scope})};
 socket.on('world-teleport',data=>{if(!data?.zone||!zoneInfo(data.zone))return;if(tabletop.isOpen())tabletop.close();scene()?.remoteTeleport?.(data);if(!$('exploration-panel').hidden)renderMap();window.worldNotice?.('Party teleported to '+(renamedLocations[data.zone]||zoneInfo(data.zone).name));$('dm-advanced-panel').hidden=true});
 populateLocationSelectors();
+$('dm-price-toggle').onclick=()=>{const box=$('dm-price-controls');box.hidden=!box.hidden;$('dm-price-toggle').setAttribute('aria-expanded',String(!box.hidden))};
 $('dm-price-apply').onclick=()=>{const value=Number($('dm-price-multiplier').value);if(!validPriceMultiplier(value)){$('dm-party-status').textContent='Enter a multiplier from 0.1 to 10.';sound('error');return}socket.timeout(5000).emit('dm-price-multiplier',{value},(err,r)=>{$('dm-party-status').textContent=err?'Price update timed out.':r?.error||r?.message||'Prices updated.';sound(err||r?.error?'error':'join')})};
 $('dm-simple-advanced').onclick=()=>{$('dm-party-panel').hidden=true;$('dm-party-toggle').setAttribute('aria-expanded','false');$('dm-advanced-open').click()};
 $('dm-advanced-open').onclick=()=>{populateLocationSelectors();resetTeleport();fillEnvironment(getEnvironment());$('dm-dropdown').hidden=true;$('dm-menu').setAttribute('aria-expanded','false');$('dm-advanced-panel').hidden=false;$('dm-advanced-status').textContent=''};
@@ -161,7 +165,7 @@ $('dm-env-save').onclick=()=>{const payload=Object.fromEntries(envKeys.map(k=>[k
 let environmentKey='';
 let suspensefulDice=false;function showSuspense(enabled){suspensefulDice=!!enabled;const btn=$('dm-suspense-quick');btn.textContent='Suspenseful Dice · '+(enabled?'On':'Off');btn.setAttribute('aria-pressed',String(!!enabled))}
 $('dm-suspense-quick').onclick=()=>socket.timeout(5000).emit('dm-suspenseful-dice',{enabled:!suspensefulDice},(err,r)=>{if(err||r?.error){$('dm-party-status').textContent=r?.error||'Connection timed out';sound('error');return}showSuspense(r.enabled);$('dm-party-status').textContent=r.message;sound('join')});
-socket.on('board-state',state=>{const nextPrice=validPriceMultiplier(state.priceMultiplier)?state.priceMultiplier:1;if(nextPrice!==priceMultiplier){priceMultiplier=nextPrice;if(!$('service-panel').hidden)drawBuildingService()}if(document.activeElement!==$('dm-price-multiplier'))$('dm-price-multiplier').value=String(priceMultiplier);const keyEnv=JSON.stringify(environmentFor(state.environment));if(keyEnv!==environmentKey){environmentKey=keyEnv;setEnvironment(state.environment)}showSuspense(state.suspensefulDice);const host=state.dm===true&&(!state.campaign||state.campaign.role==='host');$('dm-party-toggle').hidden=!host;$('dm-advanced-open').hidden=!host;if(!host){$('dm-advanced-panel').hidden=true;if(dmSheet){dmSheet=null;$('sheet-panel').hidden=true}}if(!host){$('dm-party-panel').hidden=true;dmRoster=[];dmRosterKey='';return}const players=Array.isArray(state.partyRoster)?state.partyRoster:[];const key=JSON.stringify(players);if(key!==dmRosterKey){dmRoster=players;dmRosterKey=key;if(!$('dm-party-panel').hidden)drawDMParty()}});
+socket.on('board-state',state=>{const nextPrice=validPriceMultiplier(state.priceMultiplier)?state.priceMultiplier:1;if(nextPrice!==priceMultiplier){priceMultiplier=nextPrice;if(!$('service-panel').hidden)drawBuildingService()}$('dm-price-toggle').textContent='Price multiplier · '+priceMultiplier+'×';if(document.activeElement!==$('dm-price-multiplier'))$('dm-price-multiplier').value=String(priceMultiplier);const keyEnv=JSON.stringify(environmentFor(state.environment));if(keyEnv!==environmentKey){environmentKey=keyEnv;setEnvironment(state.environment)}showSuspense(state.suspensefulDice);const host=state.dm===true&&(!state.campaign||state.campaign.role==='host');$('dm-party-toggle').hidden=!host;$('dm-advanced-open').hidden=!host;if(!host){$('dm-advanced-panel').hidden=true;if(dmSheet){dmSheet=null;$('sheet-panel').hidden=true}}if(!host){$('dm-party-panel').hidden=true;dmRoster=[];dmRosterKey='';return}const players=Array.isArray(state.partyRoster)?state.partyRoster:[];const key=JSON.stringify(players);if(key!==dmRosterKey){dmRoster=players;dmRosterKey=key;if(!$('dm-party-panel').hidden)drawDMParty()}});
 socket.on('dm-character-notice',d=>{if(d?.message)log(d.message,true)});
 function drawBuildingService(){
  const z=zoneInfo(scene()?.zone);if(z?.biome!=='interior')return;
@@ -180,6 +184,7 @@ window.worldLoot=(rewards,message)=>{log(message,true);status.replaceChildren(do
 window.worldNotice=message=>{log(message,true);show(message);setTimeout(()=>{if(status.textContent===message)status.hidden=true},3000)};
 socket.on('world-snapshot-restored',data=>{if(data?.board&&tabletop.isOpen())tabletop.close();window.worldNotice?.('Dungeon Master restored world settings. Character progress unchanged.');});
 socket.on('npc-speech',data=>{if(data?.name&&data?.message)window.worldNotice?.(data.name+': '+data.message)});
+socket.on('encounter-reward',r=>{if(!r)return;const rewards={xp:r.xp,gold:r.gold,...(r.gear?{[r.gear]:1}:{})};window.worldLoot?.(rewards,'Victory rewards: '+r.xp+' XP · '+r.gold+' GP'+(r.gear?' · '+(gearInfo(r.gear)?.name||r.gear):''))});
 socket.on('encounter-notice',data=>{if(data?.message)window.worldNotice?.(data.message)});
 socket.on('profile',p=>{refreshPlayer(p);const w=scene();if(w?.me&&Array.isArray(p.claimedLoot)){w.me.claimedLoot=p.claimedLoot;w.population?.setClaims(p.claimedLoot)}});
 

@@ -53,6 +53,11 @@ export function canMulticlass(p,cls){
  const qualifies=n=>n==='Fighter'?['STR','DEX'].some(a=>p.abilities[a]>=13):CLASSES[n].primary.every(a=>p.abilities[a]>=13);
  return qualifies(cls)&&Object.keys(p.classes).every(qualifies);
 }
+export function xpProgress(p){
+ const level=Math.max(1,Math.min(20,Number.isInteger(p?.level)?p.level:1)),xp=Number.isFinite(p?.xp)?Math.max(0,p.xp):0,cap=campaignRules(p?.rules).maxLevel,milestone=p?.rules?.progression==='milestone';
+ const floor=XP_THRESHOLDS[level-1],next=level<cap?XP_THRESHOLDS[level]:floor,ready=!milestone&&level<cap&&xp>=next;
+ return {level,xp,cap,milestone,ready,next,remaining:level>=cap?0:Math.max(0,next-xp),fraction:level>=cap?1:Math.min(1,Math.max(0,(xp-floor)/(next-floor||1)))}
+}
 export function awardXP(p,amount){
  if(!Number.isInteger(amount)||amount<0)return false;
  p.xp=Math.min(355000,p.xp+amount);return true;

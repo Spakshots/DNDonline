@@ -199,6 +199,7 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
   if(r.error)return no(r.error);
   if(d.action==='begin'){changeTurn(b,'next');appendEvent(s,'encounter-notice',{message:b.encounter.name+' has begun.'})}
   if(d.action==='queue')appendEvent(s,'encounter-notice',{message:'Encounter ready: '+b.encounter.name});
+  if(r.rewards)for(const reward of r.rewards){const p=s.players[reward.id];if(p)p._updatedAt=now;appendEvent(s,'encounter-reward',reward,reward.id)}
   b.revision++;return yes();
  }
  if(event==='board-open')return {changed:false,ack:boardFor(b,session,s.players,live)};

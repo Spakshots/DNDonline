@@ -1,4 +1,5 @@
-import {armorClass,equipmentSpeed,equipmentFor} from './equipment.js';
+import {awardXP,addItem} from './rules.js';
+import {armorClass,equipmentSpeed,equipmentFor,BASE_GEAR,gearKey,gearInfo} from './equipment.js';
 // DM encounter authoring. Original generic creature presets are game adaptations,
 // not a challenge-rating calculator or official stat blocks.
 export const ENEMY_PRESETS=Object.freeze({
@@ -29,10 +30,11 @@ export function validateEncounter(value){
 
 // State transitions mutate only the supplied campaign board; caller commits atomically.
 // A prepared draft never reaches non-DM clients. Queueing does not modify the map.
+export function encounterVictoryReady(board){const e=board.encounter;if(!e||e.phase!=='active'||e.rewarded||!e.enemies?.length)return false;const ids=e.tokenIds.slice(e.members.length);return ids.length===e.enemies.length&&ids.every(id=>board.objects.some(o=>o.id===id&&o.type==='token'&&!o.ownerId&&o.hp===0))}
 export function encounterView(board,dm,id){
  const e=board.encounter, draft=dm?board.encounterDraft||null:undefined;
  if(!e)return { ...(dm?{draft}:{}),phase:'idle' };
- return {phase:e.phase,id:e.id,name:e.name,difficulty:e.difficulty,count:e.members.length,joined:e.members.includes(id),participants:e.phase==='active'?e.tokenIds:[],...(dm?{draft,memberIds:e.members,enemyCount:e.enemies.length}:{})};
+ return {phase:e.phase,id:e.id,name:e.name,difficulty:e.difficulty,count:e.members.length,joined:e.members.includes(id),participants:e.phase==='active'?e.tokenIds:[],victoryReady:encounterVictoryReady(board),rewarded:!!e.rewarded,...(dm?{draft,memberIds:e.members,enemyCount:e.enemies.length}:{})};
 }
 function spot(objects,front){
  // Grid-independent free-space search, respecting walls and existing objects.
@@ -91,6 +93,17 @@ export function encounterTransition(board,players,actor,dm,action,data,makeId,ro
   // Existing participant tokens may have spent actions in earlier combats. Clear turn-local state only.
   for(const o of board.objects.filter(o=>ids.includes(o.id)))for(const key of ['moveRound','moveSpent','attackRound','dashRound','dodgeRound','lastAction'])delete o[key];
   Object.assign(e,{phase:'active',members:members.map(p=>p.id),tokenIds:ids,priorTurns});return {ok:true};
+ }
+ if(action==='victory'){
+  if(e.rewarded)return {error:'Victory rewards were already distributed.'};
+  if(!encounterVictoryReady(board))return {error:'Defeat all encounter enemies before awarding victory.'};
+  const party=e.members.map(id=>players[id]).filter(Boolean);if(!party.length)return {error:'No participants.'};
+  const serious=e.difficulty>=8&&e.enemies.reduce((n,v)=>n+v.hp,0)>=30,xp=Math.min(1000,e.enemies.length*(15+8*e.difficulty)),gold=Math.min(100,e.enemies.length+e.difficulty+1),rewards=party.map(p=>({id:p.id,name:p.name,xp,gold}));
+  // No Mythic gear in ordinary shops or chests; only a real cleared high-difficulty
+  // encounter may roll it. One party drop, not a guaranteed legendary every fight.
+  const chance=roll(100),tier=serious&&chance<=18?'mythic':chance<=30&&e.difficulty>=5?'epic':chance<=55?'rare':null;
+  if(tier){const recipient=party[roll(party.length)-1],bases=Object.keys(BASE_GEAR),key=gearKey(bases[roll(bases.length)-1],tier);if((recipient.inventory?.[key]||0)<999){addItem(recipient,key);rewards.find(r=>r.id===recipient.id).gear=key}}
+  for(const p of party){awardXP(p,xp);p.gold+=gold}e.rewarded=true;return {ok:true,rewards,serious}
  }
  if(action==='end'){
   if(e.phase==='active'){board.turns=(e.priorTurns||[]).filter(t=>board.objects.some(o=>o.id===t.id));board.activeTurn=null;board.round=0;

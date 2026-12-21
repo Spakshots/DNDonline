@@ -80,6 +80,7 @@ export function attachTabletop(io,{getPlayer=()=>null,getPlayers=()=>[],getWorld
    const r=encounterTransition(board,players,s.id,!!s.data.dm,d?.action,d?.data,()=>randomBytes(12).toString('hex'),n=>randomInt(1,n+1));
    if(r.error)return ack(r);if(d.action==='begin'){changeTurn(board,'next');io.emit('encounter-notice',{message:board.encounter.name+' has begun.'})}
    if(d.action==='queue')io.emit('encounter-notice',{message:'Encounter ready: '+board.encounter.name});
+   if(r.rewards)for(const reward of r.rewards){const p=players[reward.id];if(p){const {studied,quests,travelDistance,lastRest,lastDice,lastWhisper,...safe}=p;io.to(reward.id).emit('profile',safe)}io.to(reward.id).emit('encounter-reward',reward)}
    ({active,round,turns,activeTurn,encounter,encounterDraft}=board);
    for(const o of board.objects)objects.set(o.id,o);sync();ack({ok:true})
   });

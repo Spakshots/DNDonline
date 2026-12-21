@@ -17,5 +17,5 @@ p.gold=100;assert(service(p,'shop','gear:Chain Shirt','test').gear);assert.equal
 p.hunger=70;p.inventory['trail-bread']=1;assert(useItem(p,'trail-bread').message);assert.equal(p.hunger,85);assert(!p.inventory['trail-bread']);
 for(const base of Object.keys(BASE_GEAR))for(const rarity of Object.keys(RARITIES))assert(gearInfo(gearKey(base,rarity)));
 assert.equal(gearInfo('fake:mythic'),null);assert.equal(gearInfo('Longbow:fake'),null);
-const drops=Array.from({length:1000},(_,i)=>lootGear('test:'+i)).filter(Boolean);assert(drops.length>200);assert(drops.some(k=>gearInfo(k).rarity==='mythic'));assert.equal(RARITIES.epic.color,'#d4a3ff');
+const drops=Array.from({length:1000},(_,i)=>lootGear('test:'+i)).filter(Boolean);assert(drops.length>200);assert(!drops.some(k=>gearInfo(k).rarity==='mythic'));assert.equal(RARITIES.epic.color,'#d4a3ff');
 console.log('PASS: trained armor, rarity stats, shield restrictions, equip/unequip ownership, permanent unlimited-ammo attacks, merchant trade and consumables');

@@ -24,7 +24,7 @@ export function validNpcPayload(raw,id,existing=[]){
  const keep=old?.zone===zone&&canStand(old.x,old.y,zone)&&!raw.reposition;
  const slot=integer(raw.slot,0,29)?raw.slot:0,position=keep?{x:old.x,y:old.y}:spots[slot];if(!position)return null;
  if(!Array.isArray(raw.stock)||raw.stock.length>8)return null;const stock=[];
- for(const line of raw.stock){if(!itemOk(line?.key)||!integer(line.price,0,5000)||!integer(line.count,0,99)||stock.some(s=>s.key===line.key))return null;stock.push({key:line.key,price:line.price,count:line.count})}
+ for(const line of raw.stock){if(!itemOk(line?.key)||gearInfo(line.key)?.rarity==='mythic'||!integer(line.price,0,5000)||!integer(line.count,0,99)||stock.some(s=>s.key===line.key))return null;stock.push({key:line.key,price:line.price,count:line.count})}
  let quest=null;if(raw.quest){const q=raw.quest,title=clean(q.title,75),description=clean(q.description,450);
   if(!title||!description||!integer(q.gold,0,500)||!integer(q.xp,0,5000)||q.rewardItem&&!itemOk(q.rewardItem)||q.requiredItem&&!itemOk(q.requiredItem)||q.requiredItem&&!integer(q.requiredCount,1,20))return null;
   quest={title,description,gold:q.gold,xp:q.xp,rewardItem:q.rewardItem||null,requiredItem:q.requiredItem||null,requiredCount:q.requiredItem?q.requiredCount:0};
@@ -46,11 +46,11 @@ export function npcNearby(p,n,radius=44){
 export function customNpcInfo(p,n,multiplier=1){
  if(!npcNearby(p,n))return {error:'Move closer to this NPC.'};
  const q=p.customQuests?.[n.id]||null,quest=n.quest?{...n.quest,accepted:!!q,completed:q==='complete'}:null;
- return {customNpc:{...publicNpc(n),name:n.name,dialogue:n.dialogue,stock:n.stock.map(s=>({...s,basePrice:s.price,price:marketPrice(s.price,multiplier),name:itemName(s.key)})),quest}};
+ return {customNpc:{...publicNpc(n),name:n.name,dialogue:n.dialogue,stock:n.stock.filter(s=>gearInfo(s.key)?.rarity!=='mythic').map(s=>({...s,basePrice:s.price,price:marketPrice(s.price,multiplier),name:itemName(s.key)})),quest}};
 }
 export function customNpcAction(p,n,action,key,multiplier=1){
  if(!npcNearby(p,n))return {error:'Move closer to this NPC.'};if(p.ghost)return {error:'Exit ghost mode before trading or accepting quests.'};
- if(action==='buy'){const line=n.stock.find(s=>s.key===key);if(!line||line.count<1)return {error:'Item unavailable.'};const price=marketPrice(line.price,multiplier);if(p.gold<price)return {error:'Not enough gold.'};if((p.inventory[key]||0)>=999)return {error:'Inventory limit reached.'};p.gold-=price;line.count--;addItem(p,key);return {...customNpcInfo(p,n,multiplier),message:'Purchased '+itemName(key)+' for '+price+' GP.'}}
+ if(action==='buy'){const line=n.stock.find(s=>s.key===key);if(!line||line.count<1||gearInfo(key)?.rarity==='mythic')return {error:'Item unavailable. Mythic gear is earned in major encounters.'};const price=marketPrice(line.price,multiplier);if(p.gold<price)return {error:'Not enough gold.'};if((p.inventory[key]||0)>=999)return {error:'Inventory limit reached.'};p.gold-=price;line.count--;addItem(p,key);return {...customNpcInfo(p,n,multiplier),message:'Purchased '+itemName(key)+' for '+price+' GP.'}}
  if(!n.quest)return {error:'No quest available.'};p.customQuests??={};if(p.customQuests[n.id]==='complete')return {error:'Quest already completed.'};
  if(action==='accept'){if(p.customQuests[n.id])return {error:'Quest already accepted.'};p.customQuests[n.id]='accepted';return {...customNpcInfo(p,n,multiplier),message:'Quest accepted: '+n.quest.title}}
  if(action!=='complete'||p.customQuests[n.id]!=='accepted')return {error:'Accept the quest first.'};const q=n.quest;

@@ -84,7 +84,7 @@ export function lootGear(seed){
  let n=2166136261;for(const c of seed)n=Math.imul(n^c.charCodeAt(0),16777619)>>>0;
  const next=()=>((n=Math.imul(n,1664525)+1013904223>>>0)/4294967296);
  if(next()>=.43)return null;
- const r=next(),rarity=r<.56?'common':r<.82?'rare':r<.96?'epic':'mythic';
+ const r=next(),rarity=r<.56?'common':r<.82?'rare':'epic';
  // Keep old seeded chest rewards stable when new merchant gear is added.
  const keys=Object.keys(BASE_GEAR).slice(0,18),base=keys[Math.floor(next()*keys.length)];return gearKey(base,rarity)
 }

@@ -90,9 +90,11 @@ function chestReward(info,r){
  ];
  return {...pick(tables,r)};
 }
+// Existing claims and owned items stay untouched; unclaimed ordinary caches never award Mythic.
+export function ordinaryCacheReward(reward){const out={};for(const [key,n] of Object.entries(reward||{})){const g=gearInfo(key),k=g?.rarity==='mythic'?g.base+':epic':key;out[k]=(out[k]||0)+n}return out}
 export function populationFor(zone){
  if(memo.has(zone))return memo.get(zone);
- if(Object.hasOwn(PRESERVED_INTERIORS,zone)){const old=PRESERVED_INTERIORS[zone],at=interiorServicePoint(zone);const value={caches:old.caches,npcs:old.npcs.map(n=>({...n,role:merchantProfile(zone)?.role||n.role,segments:n.segments.map(seg=>({...seg,a:{...at},b:{...at}}))}))};memo.set(zone,value);return value}
+ if(Object.hasOwn(PRESERVED_INTERIORS,zone)){const old=PRESERVED_INTERIORS[zone],at=interiorServicePoint(zone);const value={caches:old.caches.map(c=>({...c,reward:ordinaryCacheReward(c.reward)})),npcs:old.npcs.map(n=>({...n,role:merchantProfile(zone)?.role||n.role,segments:n.segments.map(seg=>({...seg,a:{...at},b:{...at}}))}))};memo.set(zone,value);return value}
  const info=zoneInfo(zone);if(!info)return {npcs:[],caches:[]};
  const r=rng(seedOf(zone)),{nodes,gates}=navigation(zone),all=[...nodes.values()];
  const npcs=[],caches=[];

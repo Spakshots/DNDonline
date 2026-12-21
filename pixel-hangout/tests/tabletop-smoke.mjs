@@ -86,5 +86,9 @@ try{
  const ghostDice=once(player,'world-dice-result');assert((await req(dm,'world-dice',{sides:20})).ok);const anonymous=await ghostDice;assert.equal(anonymous.name,'Dungeon Master');assert.equal(anonymous.id,null);assert((await req(dm,'dm-ghost',{enabled:false})).profile.ghost===false);
  assert((await req(player,'dm-location-name',{zone:'verdant',name:'Forbidden'})).error);const rename=once(player,'world-locations',n=>n.verdant==='Verdant Sanctuary');assert((await req(dm,'dm-location-name',{zone:'verdant',name:'Verdant Sanctuary'})).message);await rename;
  const relocate=once(player,'world-teleport',p=>p.zone==='verdant');assert((await req(dm,'dm-teleport',{zone:'verdant',scope:'online'})).message);assert.equal((await relocate).location,'Verdant Sanctuary');
+ assert((await req(player,'dm-snapshot',{action:'list'})).error);
+ const savedLocal=(await req(dm,'dm-snapshot',{action:'save',data:{scope:'board',name:'Local map backup'}})).snapshots[0];assert(savedLocal.id);
+ assert((await req(dm,'board-update',{action:'map',image:null})).ok);
+ const recovered=once(dm,'board-map',m=>m===image);const restore=await req(dm,'dm-snapshot',{action:'restore',data:{id:savedLocal.id,confirm:'RESTORE'}});assert(restore.restored.board);assert(restore.snapshots.some(x=>x.rollback));assert.equal(await recovered,image);
  console.log('PASS: real multiplayer DM auth, unauthorized edit and dice rejection, PNG upload, auto-generated structures/NPCs, private notes/objects/rolls, public dice, map exploration and proximity.');
 }finally{sockets.forEach(s=>s.disconnect());server.kill()}

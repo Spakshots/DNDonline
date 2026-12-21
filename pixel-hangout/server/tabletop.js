@@ -1,5 +1,6 @@
 // Shared virtual tabletop. All privileged actions require authenticated server-side role.
 import {createHash,randomBytes,randomInt,timingSafeEqual} from 'node:crypto';
+import {snapshotTransition} from '../shared/session-snapshots.js';
 import {controlEnemy} from '../shared/possession.js';
 import {triggerTransition} from '../shared/event-triggers.js';
 import {environmentFor} from '../shared/environment.js';
@@ -15,11 +16,11 @@ const bounded=(v,lo,hi)=>Number.isFinite(v)&&v>=lo&&v<=hi;
 const point=v=>v&&bounded(v.x,0,1)&&bounded(v.y,0,1);
 const short=(v,n=80)=>typeof v==='string'?v.trim().slice(0,n):'';
 const types=new Set(['token','marker','text','rect','line','fog','building','npc','wall']);
-export function attachTabletop(io,{getPlayer=()=>null,getPlayers=()=>[]}={}){
+export function attachTabletop(io,{getPlayer=()=>null,getPlayers=()=>[],getWorld=()=>({}),applyWorld=()=>{}}={}){
  const secret=process.env.DM_PASSWORD||randomBytes(12).toString('hex');
  if(!process.env.DM_PASSWORD)console.log('Dungeon Master password (server terminal only): '+secret);
  const expected=hash(secret),attempts=new Map(),objects=new Map();let globalAttempts=[];
- const sceneStore={triggers:[]};
+ const sceneStore={triggers:[]},saveStore={},snapshotAssets=new Map();
  let image=null,grid=24,active=false,revision=0,turns=[],activeTurn=null,round=0,notes='',explorers=new Map(),encounterDraft=null,encounter=null,suspensefulDice=false,environment=environmentFor();
  const publicExplorer=e=>({id:e.id,name:e.name,race:e.race,x:e.x,y:e.y,inside:e.inside,moving:e.moving,facing:e.facing,at:e.at});
  const explorerSync=()=>{for(const s of io.sockets.sockets.values())s.emit('board-explorers',[...explorers.values()].filter(e=>e.id===s.id||!getPlayer(e.id)?.ghost).map(publicExplorer))};
@@ -53,6 +54,14 @@ export function attachTabletop(io,{getPlayer=()=>null,getPlayers=()=>[]}={}){
    attempts.delete(key);s.data.dm=true;ack({ok:true});s.emit('board-state',snapshot(true,s.id));s.emit('board-map',image);
   });
   s.on('board-open',(_,ack)=>{if(typeof ack==='function')ack(snapshot(!!s.data.dm,s.id));s.emit('board-map',image)});
+  s.on('dm-snapshot',(d,ack)=>{if(typeof ack!=='function'||!requireDM(s,ack))return;
+   const id=image?hash(image).toString('hex'):null;if(id)snapshotAssets.set(id,image);
+   const b={active,grid,round,activeTurn,turns,objects:[...objects.values()],encounter,environment,notes,mapId:id};
+   Object.assign(saveStore,getWorld());const r=snapshotTransition(saveStore,b,true,d?.action,d?.data,()=>randomBytes(12).toString('hex'));
+   if(!r.error&&r.restored){({grid,turns,activeTurn,round,environment,notes}=b);objects.clear();for(const o of b.objects)objects.set(o.id,o);image=b.mapId?snapshotAssets.get(b.mapId)||null:null;if(r.restored.board){explorers.clear();mapSync();explorerSync()}if(r.restored.scope==='world')applyWorld(saveStore);sync();io.emit('world-snapshot-restored',{scope:r.restored.scope,board:r.restored.board})}
+   const keep=new Set([image?hash(image).toString('hex'):null,...(saveStore.sessionSaves||[]).map(x=>x.payload.board?.mapId),saveStore.rollback?.payload.board?.mapId]);for(const k of snapshotAssets.keys())if(!keep.has(k))snapshotAssets.delete(k);
+   ack(r)
+  });
   s.on('dm-enemy-control',(d,ack)=>{if(typeof ack!=='function'||!requireDM(s,ack))return;const b={active,grid,round,activeTurn,turns,objects:[...objects.values()],encounter};const r=controlEnemy(b,Object.fromEntries(getPlayers().map(p=>[p.id,p])),s.id,true,d,n=>randomInt(1,n+1));if(r.error)return ack(r);if(r.actionResult)io.emit('board-action-result',r.actionResult);if(r.attackResult)io.emit('board-attack-result',r.attackResult);sync();ack({enemy:r.enemy,message:r.message})});
   s.on('dm-trigger',(d,ack)=>{
    if(typeof ack!=='function'||!requireDM(s,ack))return;

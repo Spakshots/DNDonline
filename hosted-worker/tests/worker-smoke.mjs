@@ -436,6 +436,25 @@ assert(late.ack.id);assert.equal(late.snapshot.board.campaign.role,'player');ass
  const enemyMove=(await event(hostAgain,'dm-enemy-control',{id:'possessed_enemy_test',action:'step',direction:'right'})).ack.enemy;assert(enemyMove&&enemyMove.x>.125);
  assert.equal((await poll(b2)).board.objects.find(o=>o.id==='possessed_enemy_test').x,enemyMove.x);
  assert((await event(hostAgain,'board-update',{action:'delete',id:'possessed_enemy_test'})).ack.ok);
+ // World saves are host-only. Explicit restoration creates a rollback and leaves
+ // account memberships, character progression, private chat and finite economics intact.
+ assert((await event(b2,'dm-snapshot',{action:'list'})).ack.error);
+ const initial=(await poll(b2)).profile;
+ const originalMap=(await poll(hostAgain)).board.objects.map(o=>o.id);
+ const savedSession=(await event(hostAgain,'dm-snapshot',{action:'save',data:{scope:'world',name:'Fixture session'}})).ack.snapshots[0];assert(savedSession.id);
+ assert(!JSON.stringify(await poll(b2)).includes('Fixture session'));assert(!(await event(c,'dm-snapshot',{action:'list'})).ack.snapshots.some(t=>t.name==='Fixture session'));
+ const renameAgain=await event(hostAgain,'dm-location-name',{zone:'verdant',name:'Later name'});assert(renameAgain.ack.message);
+ const envLater={time:'morning',weather:'mist',intensity:22,light:100,ambient:'forest',volume:20};
+ assert((await event(hostAgain,'dm-environment',envLater)).ack.environment);
+ assert((await event(hostAgain,'board-update',{action:'upsert',object:{type:'marker',id:'later_scene',x:.3,y:.8,label:'Later marker'}})).ack.ok);
+ assert((await event(hostAgain,'dm-character',{id:bid,action:'health',delta:-1})).ack.message);
+ const liveHp=(await poll(b2)).profile.hp;assert(liveHp<=initial.hp);
+ assert((await event(hostAgain,'dm-snapshot',{action:'restore',data:{id:savedSession.id,confirm:true}})).ack.error);
+ assert((await event(hostAgain,'dm-snapshot',{action:'preview',data:{id:savedSession.id}})).ack.preview);
+ const restore=await event(hostAgain,'dm-snapshot',{action:'restore',data:{id:savedSession.id,confirm:'RESTORE'}});assert(restore.ack.restored.board);assert(restore.ack.snapshots.some(s=>s.rollback));
+ const preserved=(await poll(b2));assert.equal(preserved.profile.hp,liveHp);assert.equal(preserved.profile.gold,initial.gold);assert.deepEqual(preserved.profile.inventory,initial.inventory);assert.equal(preserved.profile.zone,initial.zone);assert.equal(preserved.locations.verdant,undefined);assert.equal(preserved.board.environment.weather,'snow');assert(!(await poll(hostAgain)).board.objects.some(o=>o.id==='later_scene'));assert.deepEqual((await poll(hostAgain)).board.objects.map(o=>o.id).sort(),originalMap.sort());
+ const backup=restore.ack.snapshots.find(s=>s.rollback);assert((await event(hostAgain,'dm-snapshot',{action:'restore',data:{id:backup.id,confirm:'RESTORE'}})).ack.restored);
+ assert.equal((await poll(b2)).locations.verdant,'Later name');assert((await poll(hostAgain)).board.objects.some(o=>o.id==='later_scene'));assert.equal((await poll(b2)).profile.hp,liveHp);
  now+=31*24*60*60*1000;assert.equal((await req('/api/poll',{cookie:hostAgain})).status,401);
 
  console.log('PASS: invite → personal accounts → host/join, salted peppered password hashes, campaign roles and isolated maps/events/membership, private profiles, CAS concurrent markers/chat, board walk/interior/shop, server collision/travel, logout/relogin persistence beyond gate expiry, account session expiry, legacy database untouched');

@@ -1,4 +1,5 @@
 // Worker-side pure realm/event logic. Used with an optimistic D1 transaction; no Node APIs.
+import {snapshotTransition} from '../shared/session-snapshots.js';
 import {controlNpc,controlEnemy} from '../shared/possession.js';
 import {triggerTransition} from '../shared/event-triggers.js';
 import {environmentFor,validateEnvironment} from '../shared/environment.js';
@@ -99,6 +100,12 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
  }
  // Read-only, in-game spectator view. No avatar movement, private profile,
  // chat, inventory, visited history, or ghosted player is exposed by this route.
+ if(event==='dm-snapshot'){
+  const r=snapshotTransition(s,b,dm,d?.action,d?.data,uuid,now);if(r.error)return no(r.error);
+  if(!r.changed)return {changed:false,ack:r};
+  if(r.restored){b.revision++;appendEvent(s,'world-snapshot-restored',{scope:r.restored.scope,board:r.restored.board})}
+  return yes({snapshots:r.snapshots,message:r.message,restored:r.restored});
+ }
  if(event==='dm-npc-control'){
   const r=controlNpc(s.customNpcs||[],s.players,live,dm,d,now);if(r.error)return no(r.error);
   if(r.speech)for(const recipient of r.recipients)appendEvent(s,'npc-speech',r.speech,recipient);

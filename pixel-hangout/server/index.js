@@ -24,10 +24,9 @@ app.use('/vendor', express.static(dir('../node_modules/phaser/dist')));
 
 const http = createServer(app);
 const io = new Server(http,{maxHttpBufferSize:2200000});
-const players = new Map();const locationNames={};const whispers=new Map();
-const tabletop=attachTabletop(io,{getPlayer:id=>players.get(id),getPlayers:()=>[...players.values()]});
+const players = new Map();const locationNames={};const whispers=new Map();const customNpcs=[];
+const tabletop=attachTabletop(io,{getPlayer:id=>players.get(id),getPlayers:()=>[...players.values()],getWorld:()=>({locationNames:{...locationNames},customNpcs:customNpcs.map(n=>({...n}))}),applyWorld:(data)=>{if(data.locationNames){for(const k of Object.keys(locationNames))delete locationNames[k];Object.assign(locationNames,data.locationNames);io.to('world').emit('world-locations',locationNames)}if(data.customNpcs){customNpcs.splice(0,customNpcs.length,...data.customNpcs);broadcastNpcs()}}});
 const FACING = ['up', 'down', 'left', 'right'];
-const customNpcs=[];
 function broadcastNpcs(){for(const socket of io.of('/').sockets.values())socket.emit('custom-npcs',{public:customNpcs.map(publicNpc),...(socket.data.dm?{editor:customNpcs}:{})})}
 const publicPlayer=p=>({id:p.id,name:p.name,race:p.race,x:p.x,y:p.y,zone:p.zone,facing:p.facing,moving:p.moving,level:p.level,equipment:equipmentFor(p)});
 const profilePlayer=p=>{const {studied,quests,travelDistance,lastRest,lastDice,lastWhisper,...pub}=p;return pub};

@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {snapshotTransition} from '../shared/session-snapshots.js';
+const oldNpc={id:'a',name:'Old name',dialogue:'Old line',role:'Merchant',zone:'emberhaven',race:1,x:10,y:20,stock:[{key:'ration',count:4,price:2}],quest:{title:'Current quest'}},hero={id:'hero',type:'token',ownerId:'player',hp:10,x:.2,y:.2},enemy={id:'enemy',type:'token',hp:9,x:.3,y:.3},players={player:{hp:12,xp:90,inventory:{ration:4},customQuests:{a:'complete'}}},state={players,customNpcs:[oldNpc],locationNames:{emberhaven:'Old Town'},whispers:{player:[{message:'Private'}]},triggers:[{id:'trap',fired:1}]},board={mapId:'old-map',grid:24,notes:'Old plan',objects:[hero,enemy],environment:{time:'night',weather:'rain',intensity:50,light:90,ambient:'rain',volume:40},round:0,turns:[],explorers:{player:{x:.2,y:.3}}};
+let id=0;const call=(action,data,dm=true)=>snapshotTransition(state,board,dm,action,data,()=>String(++id),1000);
+assert(call('save',{scope:'world',name:'Old session'},false).error);
+const saved=call('save',{scope:'world',name:'Old session'}).snapshots[0];assert.equal(saved.objects,1);assert.equal(saved.npcs,1);assert(!JSON.stringify(state.sessionSaves).includes('Private'));assert(!JSON.stringify(state.sessionSaves).includes('ration'));
+hero.hp=3;players.player.hp=7;players.player.xp=150;players.player.inventory.ration=2;oldNpc.stock[0].count=1;oldNpc.name='New name';oldNpc.quest.title='Changed quest';
+const later={id:'b',name:'New NPC',zone:'emberhaven',stock:[{key:'ration',count:1}],quest:null};state.customNpcs.push(later);
+state.locationNames.emberhaven='New Town';board.mapId='new-map';board.notes='New plan';board.environment.weather='snow';board.objects=[hero,{id:'new',type:'marker'}];
+assert(call('restore',{id:saved.id,confirm:true}).error);board.round=1;assert(call('restore',{id:saved.id,confirm:'RESTORE'}).error);board.round=0;
+const preview=call('preview',{id:saved.id}).preview;assert.equal(preview.playerTokens,1);assert.equal(preview.npcMatches,1);
+const r=call('restore',{id:saved.id,confirm:'RESTORE'});assert(r.restored.board);assert.equal(board.mapId,'old-map');assert.equal(board.notes,'Old plan');assert.equal(board.environment.weather,'rain');assert.equal(state.locationNames.emberhaven,'Old Town');assert.equal(board.objects.find(o=>o.id==='hero').hp,3);assert.equal(board.objects.find(o=>o.id==='enemy').hp,9);assert.equal(state.players.player.hp,7);assert.equal(state.players.player.xp,150);assert.equal(state.players.player.inventory.ration,2);
+assert.equal(state.customNpcs[0].name,'Old name');assert.equal(state.customNpcs[0].stock[0].count,1);assert.equal(state.customNpcs[0].quest.title,'Changed quest');assert(state.customNpcs.some(n=>n.id==='b'));assert.equal(state.triggers[0].fired,1);assert.equal(state.whispers.player[0].message,'Private');
+const backup=r.snapshots.find(x=>x.rollback);assert(backup);assert(call('restore',{id:backup.id,confirm:'RESTORE'}).changed);assert.equal(board.mapId,'new-map');assert.equal(board.notes,'New plan');assert.equal(state.customNpcs[0].stock[0].count,1);
+assert(call('delete',{id:saved.id,confirm:true}).error);assert(call('delete',{id:saved.id,confirm:'DELETE'}).changed);
+console.log('PASS: bounded role-gated scoped snapshots, explicit restore, automatic rollback, player progress, NPC stock/quest and private-message preservation');

@@ -6,7 +6,8 @@ awardXP(p,6500);for(let i=0;i<4;i++)assert(!levelUp(p,'Wizard').error);assert.eq
 assert(!selectSubclass(p,'Wizard').error);assert(selectSubclass(p,'Wizard').error);assert.equal(p.subclasses.Wizard,'Evoker');
 p.hunger=50;assert(!useItem(p,'ration').error);assert.equal(p.hunger,75);assert.equal(p.inventory.ration,2);
 assert(!service(p,'inn','meal','interior:emberhaven:1').error);assert.equal(p.hunger,100);assert.equal(p.gold,13);
-travel(p,15);for(let i=0;i<4;i++)travel(p,25);assert.equal(p.hunger,99);
+travel(p,15);for(let i=0;i<4;i++)travel(p,25);assert.equal(p.hunger,100);
+const walker=newCharacter();for(let i=0;i<14400;i++)travel(walker,20);assert.equal(walker.hunger,50);travel(walker,0);assert.equal(walker.hunger,50);
 const xp=p.xp;explore(p,'verdant');explore(p,'verdant');assert.equal(p.xp,xp+100);
 assert(service(p,'shop','meal','shop').error);assert(!service(p,'shop','buy-ration','shop').error);
 assert(!service(p,'study','study','study').error);assert(service(p,'study','study','study').error);

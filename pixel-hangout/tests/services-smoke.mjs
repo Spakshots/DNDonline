@@ -21,14 +21,15 @@ try{
  async function door(id){const q=interactions(zone).find(p=>p.id===id);await move(q.x,q.y);const r=await req('interact',{id});assert.equal(r.player.zone,q.destination);zone=r.player.zone;}
  await door('door:emberhaven:1');assert.equal(zone,'interior:emberhaven:1');
  for(const y of [350,320,290,260,230,200,185])await move(320,y);
- const meal=await req('building-service',{id:'meal'});assert.equal(meal.message,'Hot meal completed');assert.equal(meal.profile.hunger,100);assert.equal(meal.profile.gold,13);
+ // A short walk no longer consumes hunger. A full character cannot buy a redundant meal.
+ const meal=await req('building-service',{id:'meal'});assert.equal(meal.error,'Already full');
  await door('exit');await door('door:emberhaven:5');
  for(const y of [350,320,290,260,230,200,185])await move(320,y);
- const purchase=await req('building-service',{id:'buy-ration'});assert.equal(purchase.profile.inventory.ration,4);assert.equal(purchase.profile.gold,11);
- const consumed=await req('use-item',{id:'ration'});assert.equal(consumed.profile.inventory.ration,3);assert.equal(consumed.profile.hunger,100);
+ const purchase=await req('building-service',{id:'buy-ration'});assert.equal(purchase.profile.inventory.ration,4);assert.equal(purchase.profile.gold,13);
+ const consumed=await req('use-item',{id:'ration'});assert.equal(consumed.error,'Already full');assert.equal(consumed.profile.inventory.ration,4);assert.equal(consumed.profile.hunger,100);
  await door('exit');await door('door:emberhaven:2');assert.equal(zone,'interior:emberhaven:2');
  for(const y of [350,320,290,260,230,200,185])await move(320,y);
- const commission=await req('building-service',{id:'quest'});assert.equal(commission.profile.xp,100);assert.equal(commission.profile.gold,14);
+ const commission=await req('building-service',{id:'quest'});assert.equal(commission.profile.xp,100);assert.equal(commission.profile.gold,16);
  assert((await req('building-service',{id:'quest'})).error);
  await door('exit');await door('gate:north');await door('gate:north');
  const replay=await req('roll-check',{ability:'INT'});assert(replay.roll.face>=1&&replay.roll.face<=20);assert(replay.roll.total===replay.roll.face+replay.roll.modifier);

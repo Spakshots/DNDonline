@@ -64,10 +64,12 @@ export function useItem(p,key,random=Math.random){
  if(key==='potion'){if(p.hp>=p.maxHp)return {error:'Already at full health'};p.hp=Math.min(p.maxHp,p.hp+2+Math.floor(random()*4)+1+Math.floor(random()*4)+1)}
  p.inventory[key]--;if(!p.inventory[key])delete p.inventory[key];return {message:'Used '+ITEMS[key].name};
 }
-// Real-time game adaptation: hunger decreases while walking, not during idle or offline time.
+// Real-time game adaptation: 80 px/s walking speed × 3600s ÷ 50 hunger = 5760 px per point.
+// Stationary and offline time do not drain hunger.
+export const HUNGER_DISTANCE_PER_POINT=5760;
 export function travel(p,distance){
  if(!Number.isFinite(distance)||distance<0)return;
- p.travelDistance+=Math.min(distance,30);while(p.travelDistance>=100){p.travelDistance-=100;p.hunger=Math.max(0,p.hunger-1)}
+ p.travelDistance=(Number.isFinite(p.travelDistance)?Math.max(0,p.travelDistance):0)+Math.min(distance,30);while(p.travelDistance>=HUNGER_DISTANCE_PER_POINT){p.travelDistance-=HUNGER_DISTANCE_PER_POINT;p.hunger=Math.max(0,p.hunger-1)}
 }
 export function explore(p,zone){
  if(zone.startsWith('interior:')||p.visited.includes(zone))return null;

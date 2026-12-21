@@ -47,10 +47,10 @@ try{
  assert.equal((await form('/account/register',gateB,{username:'asteracct',password:'Fixture-Pass-1234'},'203.0.113.2')).status,409);
  const hashes=db.prepare('SELECT username,password_salt,password_hash,password_rounds FROM dnd_accounts ORDER BY username').all();assert.equal(hashes.length,2);assert.notEqual(hashes[0].password_salt,hashes[1].password_salt);assert.notEqual(hashes[0].password_hash,hashes[1].password_hash);assert(hashes.every(h=>h.password_hash.length===64&&h.password_hash!=='Fixture-Pass-1234'&&h.password_rounds===100000));
  const hosted=await form('/campaign/host',a,{name:'Seaside Quest'},'203.0.113.1');assert.equal(hosted.status,303);assert.equal(hosted.headers.get('location'),'/campaign');
- const hpage=await req('/campaign',{cookie:a});const hostHTML=await hpage.text();assert.match(hostHTML,/Dungeon Master/);const code=/aria-label="Campaign join code">([A-Z2-9]{8})/.exec(hostHTML)[1];
+ const hpage=await req('/campaign',{cookie:a});const hostHTML=await hpage.text();assert.match(hostHTML,/Dungeon Master/);assert.match(hostHTML,/Copy join code/);assert.equal((await req('/invite-copy.js',{cookie:a})).status,200);const code=/aria-label="Campaign join code">([A-Z2-9]{8})/.exec(hostHTML)[1];
  assert.equal((await form('/campaign/join',b,{code:'AAAAAAAA'},'203.0.113.2')).status,404);
  assert.equal((await form('/campaign/join',b,{code},'203.0.113.2')).status,303);
- const playerHTML=await (await req('/campaign',{cookie:b})).text();assert(!playerHTML.includes(code));assert.match(playerHTML,/adventurer/);
+ const playerHTML=await (await req('/campaign',{cookie:b})).text();assert(!playerHTML.includes(code));assert(!playerHTML.includes('id="copy-join-code"'));assert.equal((await req('/invite-copy.js',{cookie:b})).status,404);assert.match(playerHTML,/adventurer/);
  assert.equal((await req('/',{cookie:a})).headers.get('location'),'/play');
  const asset=await req('/play',{cookie:a});assert.equal(asset.status,200);assert.match(await asset.text(),/socket.io\/socket.io.js/);assert.match(asset.headers.get('Content-Security-Policy'),/script-src 'self'/);
  const js=await req('/socket.io/socket.io.js',{cookie:a});assert.equal(js.status,200);const script=await js.text();assert.match(script,/RealmConnection/);assert(!script.includes(env.DND_INVITE_PASSWORD));assert(!script.includes(env.DM_PASSWORD));
@@ -171,7 +171,15 @@ try{
  const rejoined=await event(b2,'join',{name:'Changed'},'persistent-rejoin-0001');assert.equal(rejoined.ack.id,bid);assert.equal(rejoined.ack.players.find(p=>p.id===bid).name,'Bela');assert.equal(rejoined.ack.players.find(p=>p.id===bid).inventory.ration,4);
  assert.equal((await poll(b2)).board.campaign.role,'player');assert.equal((await poll(a)).profile.zone,'trail:0');assert.equal((await poll(a)).board.campaign.role,'host');
  assert.equal(db.prepare('SELECT version FROM dnd_state WHERE id=1').get().version,7);assert.equal(db.prepare('SELECT payload FROM dnd_state WHERE id=1').get().payload,JSON.stringify({legacy:'untouched'}));
- now+=31*24*60*60*1000;assert.equal((await req('/api/poll',{cookie:a})).status,401);
+ // Host goes offline and returns later; the exact same invitation keeps working.
+ const hostOut=await form('/logout',a,{},'203.0.113.1');assert.equal(hostOut.status,303);
+ const gateD=ck(await login('203.0.113.4')),d=await register('LateJoiner','203.0.113.4',gateD);
+ assert.equal((await form('/campaign/join',d,{code},'203.0.113.4')).headers.get('location'),'/play');
+ const late=await event(d,'join',{name:'Late Scout',race:7,className:'Ranger'});assert(late.ack.id);assert.equal(late.snapshot.board.campaign.role,'player');assert.equal(late.snapshot.board.campaign.code,undefined);
+ const hostGate=ck(await login('203.0.113.1')),hostAgain=ck(await form('/account/login',hostGate,{username:'asteracct',password:'Fixture-Pass-1234'},'203.0.113.1'));
+ assert.equal((await poll(hostAgain)).board.campaign.code,code);assert.equal((await poll(hostAgain)).profile.zone,'trail:0');assert((await poll(hostAgain)).board.objects.some(o=>o.id==='marker_a'));
+ const inviteAgain=await (await req('/campaign',{cookie:hostAgain})).text();assert(inviteAgain.includes(code));assert(inviteAgain.includes('Copy join code'));
+ now+=31*24*60*60*1000;assert.equal((await req('/api/poll',{cookie:hostAgain})).status,401);
 
  console.log('PASS: invite → personal accounts → host/join, salted peppered password hashes, campaign roles and isolated maps/events/membership, private profiles, CAS concurrent markers/chat, board walk/interior/shop, server collision/travel, logout/relogin persistence beyond gate expiry, account session expiry, legacy database untouched');
 }finally{Date.now=nativeNow;db.close()}

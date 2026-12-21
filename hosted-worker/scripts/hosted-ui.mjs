@@ -6,15 +6,19 @@ export async function hostedUI(root){
   const p=resolve(root,file);let s=await readFile(p,'utf8');for(const [from,to] of changes){if(!s.includes(from))throw Error('Hosted integration needs review: '+file+' missing '+from.slice(0,80));s=s.replace(from,to)}await writeFile(p,s+append);
  }
  await edit('client/index.html',[
- ['<div id="dm-dropdown" class="panel" hidden>','<div id="dm-dropdown" class="panel" hidden><div id="campaign-badge" hidden><strong id="campaign-label">Campaign</strong><small id="campaign-code"></small></div><a class="campaign-menu-link" href="/campaign">Campaign account</a>'],
+ ['<div id="dm-dropdown" class="panel" hidden>','<div id="dm-dropdown" class="panel" hidden><div id="campaign-badge" hidden><strong id="campaign-label">Campaign</strong><small id="campaign-code"></small><button type="button" id="campaign-copy" hidden>Copy join code</button></div><a class="campaign-menu-link" href="/campaign">Campaign account</a>'],
+ ['<button type="button" id="board-explore">Explore map</button>','<button type="button" id="board-copy-code" hidden>Copy join code</button><button type="button" id="board-explore">Explore map</button>'],
  ['<button type="button" id="dm-login">Dungeon Master</button>','<button type="button" id="dm-login" hidden>Dungeon Master</button>']
  ]);
- await edit('client/style.css',[],`\n#campaign-badge{padding:5px 3px;border-bottom:1px solid #83967c44;margin-bottom:4px}#campaign-badge strong{font-size:13px;color:#f2dda4}#campaign-code{margin-top:4px;letter-spacing:.06em}.campaign-menu-link{display:grid;place-items:center;text-decoration:none;border:1px solid #748c7255;border-radius:8px;min-height:35px;background:#26443b;color:#f3e2ae;font-size:12px}.campaign-menu-link:hover{background:#345347}\n`);
+ await edit('client/style.css',[],`\n#campaign-badge{padding:5px 3px;border-bottom:1px solid #83967c44;margin-bottom:4px}#campaign-badge strong{font-size:13px;color:#f2dda4}#campaign-code{display:block;margin-top:4px;letter-spacing:.06em;font-size:13px}#campaign-copy{width:100%;margin-top:6px}#campaign-copy[hidden],#board-copy-code[hidden]{display:none}.campaign-menu-link{display:grid;place-items:center;text-decoration:none;border:1px solid #748c7255;border-radius:8px;min-height:35px;background:#26443b;color:#f3e2ae;font-size:12px}.campaign-menu-link:hover{background:#345347}\n`);
  await edit('client/src/tabletop.js',[
+ ["$('dm-menu').onclick=dropdown;",`$('dm-menu').onclick=dropdown;
+ async function copyCampaignCode(button){const value=state.campaign?.code;if(!dm||state.campaign?.role!=='host'||!value)return;try{await navigator.clipboard.writeText(value);button.textContent='Copied!';sound('join');setTimeout(()=>{button.textContent='Copy join code'},1500)}catch{const box=$('campaign-code');if(button.id==='board-copy-code'){tell('Join code: '+value+' (Menu → Campaign account to select it)');return}const selection=getSelection(),range=document.createRange();range.selectNodeContents(box);selection.removeAllRanges();selection.addRange(range);button.textContent='Select & copy';setTimeout(()=>{button.textContent='Copy join code'},2000)}}
+ for(const id of ['campaign-copy','board-copy-code'])$(id).onclick=()=>copyCampaignCode($(id));`],
  ['const was=state.active;state=s;',`const was=state.active;state=s;
  if(typeof s.dm==='boolean'){dm=s.dm;$('dm-login').hidden=!dm;$('dm-login').textContent='Dungeon Master tools';if(open)$('board-tools').hidden=!dm}
- if(s.campaign){$('campaign-badge').hidden=false;$('campaign-label').textContent=s.campaign.name||'Your campaign';$('campaign-code').textContent=(s.campaign.role==='host'?'DM · ':'Player · ')+(s.campaign.code?'Code '+s.campaign.code:'');}`],
- ["dm=false;hide();$('dm-login').textContent='Dungeon Master';$('board-open').hidden=true","dm=false;hide();$('dm-login').hidden=true;$('dm-login').textContent='Dungeon Master';$('board-open').hidden=true"],
+ if(s.campaign){$('campaign-badge').hidden=false;$('campaign-label').textContent=s.campaign.name||'Your campaign';const host=s.dm&&s.campaign.role==='host'&&/^[A-Z2-9]{8}$/.test(s.campaign.code||'');$('campaign-code').textContent=host?'Join code: '+s.campaign.code:'Player';$('campaign-copy').hidden=$('board-copy-code').hidden=!host;}`],
+ ["dm=false;hide();$('dm-login').textContent='Dungeon Master';$('board-open').hidden=true","dm=false;hide();$('dm-login').hidden=true;$('campaign-copy').hidden=$('board-copy-code').hidden=true;$('campaign-code').textContent='';$('campaign-badge').hidden=true;$('dm-login').textContent='Dungeon Master';$('board-open').hidden=true"],
  ["if(dm)show();else{$('dm-auth').hidden=false;$('dm-password').focus()}","if(dm)show();else tell('Only the campaign host can open DM tools.',true)"]
  ]);
  await edit('client/src/main.js',[

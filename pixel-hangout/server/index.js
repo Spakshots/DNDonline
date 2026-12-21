@@ -12,7 +12,7 @@ import {equipmentFor,equipGear} from '../shared/equipment.js';
 import {attachTabletop} from './tabletop.js';
 import {editNpc,publicNpc,customNpcInfo,customNpcAction} from '../shared/custom-npcs.js';
 import {claimLoot,talkToNpc} from '../shared/population.js';
-import { SPAWN, canStand, findInteraction, zoneInfo, worldLocations, teleportSpots } from '../shared/map.js';
+import { SPAWN, canStand, findInteraction, zoneInfo, worldLocations, teleportSpots, nearInteriorService } from '../shared/map.js';
 import { RACES } from '../shared/races.js';
 import {newCharacter,travel,explore,recordVisit,useItem,service,levelUp,levelDown,selectSubclass,characterCheck,setAbilities} from '../shared/rules.js';
 
@@ -93,7 +93,7 @@ io.on('connection', (socket) => {
   socket.on('use-item',(data,reply)=>{const p=players.get(socket.id);if(p&&typeof reply==='function')actionResult(p,reply,useItem(p,data?.id))});
   socket.on('building-service',(data,reply)=>{
     const p=players.get(socket.id);if(!p||typeof reply!=='function')return;
-    const z=zoneInfo(p.zone);if(z?.biome!=='interior'||Math.hypot(p.x-320,p.y-185)>42)return reply({error:'Move closer to the service desk'});
+    const z=zoneInfo(p.zone);if(z?.biome!=='interior'||!nearInteriorService(p.zone,p.x,p.y))return reply({error:'Move closer to the service desk'});
     actionResult(p,reply,service(p,z.building.kind,data?.id,p.zone));
   });
   socket.on('level-up',(data,reply)=>{const p=players.get(socket.id);if(p&&typeof reply==='function')actionResult(p,reply,levelUp(p,data?.className))});

@@ -1,5 +1,5 @@
 import * as Phaser from '/vendor/phaser.esm.js';
-import { TILE, COLS, ROWS, zoneInfo, interactions, closestInteraction, canStand, surfaceAt } from '/shared/map.js';
+import { TILE, COLS, ROWS, zoneInfo, interactions, closestInteraction, canStand, surfaceAt, nearInteriorService } from '/shared/map.js';
 import { RACES } from '/shared/races.js';
 import { createArt, ensureZoneArt, createEquipmentArt } from './art.js';
 import {getEnvironment} from './light-cycle.js';
@@ -93,7 +93,7 @@ export class World extends Phaser.Scene {
           if(data?.lootId&&data.rewards)window.worldLoot?.(data.rewards,data.message);else if(data?.message)window.worldNotice?.(data.message);
         });return;
       }
-      if(zoneInfo(this.zone)?.biome==='interior'&&Math.hypot(me.x-320,me.y-185)<42)window.openBuildingService?.();
+      if(nearInteriorService(this.zone,me.x,me.y))window.openBuildingService?.();
       return;
     }
     this.travelPending=true;const ticket=++this.travelTicket;this.travelAt=this.time.now;
@@ -209,7 +209,7 @@ export class World extends Phaser.Scene {
     me.moving=me.x!==before.x||me.y!==before.y;
     if(me.moving && !this.avatars.get(this.selfId)?.jumpStart && time-this.lastStep>280){this.lastStep=time;sound('step-'+surfaceAt(this.zone,me.x,me.y))}
     const q=closestInteraction(this.zone,me.x,me.y),button=document.getElementById('interact');
-    const isDoor=q&&!q.direction;const nearPop=this.population?.near(me.x,me.y);const nearService=zoneInfo(this.zone)?.biome==='interior'&&Math.hypot(me.x-320,me.y-185)<42;
+    const isDoor=q&&!q.direction;const nearPop=this.population?.near(me.x,me.y);const nearService=nearInteriorService(this.zone,me.x,me.y);
     button.hidden=!((q?.direction)||nearPop||nearService);
     if(q?.direction)button.querySelector('span').textContent=this.locationNames[q.destination]?'Travel to '+this.locationNames[q.destination]:q.label;
     else if(nearPop)button.querySelector('span').textContent=nearPop.label;

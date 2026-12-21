@@ -1,3 +1,4 @@
+import {recoverInteriorPosition} from '../shared/map.js';
 // Cloudflare Worker ESM campaign entry point. Public assets remain gated; no third-party
 // login, remote DB, tunnel, or runtime Node process required. All secrets are bindings.
 import {extractPDFText} from './pdf-text.js';
@@ -175,7 +176,7 @@ async function liveIDs(env,session){
 async function readState(env,campaignId){
  let row=await env.DB.prepare('SELECT version,payload FROM dnd_campaign_state WHERE campaign_id=?').bind(campaignId).first();
  if(!row){await env.DB.prepare('INSERT OR IGNORE INTO dnd_campaign_state(campaign_id,version,payload) VALUES(?,0,?)').bind(campaignId,JSON.stringify(freshRealm())).run();row=await env.DB.prepare('SELECT version,payload FROM dnd_campaign_state WHERE campaign_id=?').bind(campaignId).first()}
- return {version:Number(row.version),s:JSON.parse(row.payload)}
+ const s=JSON.parse(row.payload);for(const p of [...Object.values(s.players||{}),...(s.customNpcs||[])]){const q=recoverInteriorPosition(p.zone,p.x,p.y);if(q)Object.assign(p,q,{moving:false})}return {version:Number(row.version),s}
 }
 function receiptAck(s,id,r,live){
  if(r.event==='join')return {id,players:roster(s,id,live)};

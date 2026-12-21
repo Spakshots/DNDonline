@@ -286,7 +286,10 @@ function paintInterior(c,z){
   if(theme==='weaver'||theme==='rug-shop'||theme==='bazaar'||theme==='reed'){rug(106,171,126,75,d.accent2,0);rug(405,240,116,81,d.accent,2)}else rug(275,325,90,50,d.accent,1);
  }else if(kind==='study'){rug(96,163,158,186,shade(d.accent,.86),1);rug(386,163,158,186,d.accent2,0);rect(c,d.metal,273,140,94,2);rect(c,d.metal,273,367,94,2)}
  else{rug(224,143,192,238,d.accent,d.rugPattern%3);for(const x of [102,438])rug(x,208,100,149,d.accent2,2);poly(c,d.metal,[[320,155],[336,173],[320,191],[304,173]])}
+ // Cut-away walls with separate floor wings: their collision rectangles match the art.
+ for(const [tx,ty,w,h] of d.partitions){const x=tx*TILE,y=ty*TILE;rect(c,shade(d.trim,.65),x,y,w*TILE,h*TILE);rect(c,d.wall,x+1,y+1,w*TILE-2,h*TILE-6);rect(c,shade(d.wall,1.2),x+1,y+1,w*TILE-2,3);rect(c,d.trim,x,y+h*TILE-4,w*TILE,4)}
  for(const f of d.fixtures)paintInteriorFixture(c,d,f);
+ if(d.service){const {x,y}=d.service;rect(c,shade(d.accent,.7),x-12,y-9,24,13);rect(c,d.metal,x-12,y-9,24,1);rect(c,d.metal,x-12,y+3,24,1)}
  rect(c,shade(d.trim,.65),294,397,52,12);rect(c,d.metal,295,395,50,3);rect(c,shade(d.wall,1.1),305,386,30,8);
  for(const x of [93,547])for(const y of [141,354]){rect(c,shade(d.trim,.7),x-4,y-3,9,5);rect(c,d.metal,x-2,y-7,5,6);rect(c,'#ffdf91',x,y-9,1,3)}
  // Decorative wall-side ferns/pots, never across the walking/door aisle.

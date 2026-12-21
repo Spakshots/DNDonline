@@ -5,7 +5,7 @@ import {triggerTransition} from '../shared/event-triggers.js';
 import {environmentFor,validateEnvironment} from '../shared/environment.js';
 import {changeAbility,rollAbility,visibleAbilities} from '../shared/custom-abilities.js';
 import {createAbilityRoll,validateAssignment} from '../shared/ability-rolls.js';
-import {SPAWN,canStand,findInteraction,zoneInfo,worldLocations,teleportSpots} from '../shared/map.js';
+import {SPAWN,canStand,findInteraction,zoneInfo,worldLocations,teleportSpots,nearInteriorService} from '../shared/map.js';
 import {RACES} from '../shared/races.js';
 import {newCharacter,travel,explore,recordVisit,useItem,service,levelUp,levelDown,selectSubclass,characterCheck,setAbilities,SERVICES,campaignRules} from '../shared/rules.js';
 import {editNpc,publicNpc,customNpcInfo,customNpcAction} from '../shared/custom-npcs.js';
@@ -317,7 +317,7 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
  else if(event==='use-item')r=useItem(p,d?.id,()=> (rollInt(0x1000000)-1)/0x1000000);
  else if(event==='level-up')r=levelUp(p,d?.className);
  else if(event==='subclass')r=selectSubclass(p,d?.className);
- else if(event==='building-service'){const z=zoneInfo(p.zone);if(z?.biome!=='interior'||Math.hypot(p.x-320,p.y-185)>42)return no('Move closer to the service desk');r=service(p,z.building.kind,d?.id,p.zone,now)}
+ else if(event==='building-service'){const z=zoneInfo(p.zone);if(z?.biome!=='interior'||!nearInteriorService(p.zone,p.x,p.y))return no('Move closer to the service desk');r=service(p,z.building.kind,d?.id,p.zone,now)}
  else return no('Unknown action');
  if(r.error)return no(r.error);p._updatedAt=now;return yes({...r,profile:privateProfile(p)});
 }

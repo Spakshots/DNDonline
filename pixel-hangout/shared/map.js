@@ -1,3 +1,4 @@
+import {PRESERVED_INTERIORS} from './interior-preserved.js';
 export const TILE = 16, COLS = 40, ROWS = 30;
 export const SPAWN = { x: 320, y: 248, zone: 'emberhaven' };
 const b = (x, y, w, h, roof, name = '') => ({ x, y, w, h, roof, name });
@@ -167,7 +168,7 @@ export function zoneSolid(zone,x,y){
  if(z.biome==='interior'){
    if(x<5||x>34||y<5||y>25)return true;
    // Furniture and fixtures occupy the upper/side part of room; central aisles always open.
-   return inside(interiorDesign(z).fixtures,x,y);
+   const d=interiorDesign(z);return inside(d.fixtures,x,y)||inside(d.partitions,x,y);
  }
  return x===0||x===COLS-1||y===0||y===ROWS-1||((z.water?.length||0)>0&&inside(z.water,x,y)&&!inside(z.bridges,x,y))||z.landmarks?.some(l=>l.blocking&&l.x===x&&l.y===y)||z.trees.some(([a,c])=>a===x&&c===y)||z.props.some(([a,c])=>a===x&&c===y)||z.buildings.some(h=>inside([[h.x,h.y,h.w,h.h]],x,y));
 }
@@ -181,9 +182,9 @@ export function interiorFixtures(kind){
  return [...common,[8,14,5,3],[27,14,5,3],[16,7,8,3]];
 }
 
-// Each building has a stable unique furnishing plan. The new collision footprint
-// is a strict SUBSET of the original furniture grid, so no stored player position
-// or cache is ever covered by a new obstacle. Fixture tags also drive unique art.
+// Stable unique furnishings plus distinct open, side-wing and divided-room plans.
+// Old cache coordinates remain walkable; saved character positions are recovered
+// to their nearest safe point if a new partition occupies the old position.
 const INTERIOR_PALETTES={
  emberhaven:{floor:'#a17c55',wall:'#e2c18c',trim:'#614a36',accent:'#ad584a',metal:'#cfaf72',material:'plank'},
  verdant:{floor:'#62754d',wall:'#a8a76b',trim:'#4e5a37',accent:'#4b7758',metal:'#e0c880',material:'bamboo'},
@@ -214,8 +215,35 @@ export function interiorDesign(zone){
   const offset=shrink&&(index+i)%2===1?w-ww:0;
   return [x+offset,y,ww,hh,types[(i+Math.floor(index/2))%types.length]];
  }).filter(Boolean);
- const out={...palette,theme,region,index,number,fixtures,accent2:h.roof,name:h.name,rugPattern:index%4,wallStyle:(regionIndex+index)%4};
- DESIGN_CACHE.set(z.id,out);return out
+ // Rooms connect through two-tile-wide doorways, and the center aisle stays open.
+ const type=h.kind==='temple'?'chapel':h.kind==='hall'?'hall':h.kind==='home'?'home':h.kind==='study'?'study':h.kind==='inn'?'inn':'shop';
+ const layout=type==='chapel'?'open-sanctuary':type==='hall'?(number%2?'council-wings':'grand-hall'):type==='home'?(number%2?'left-suite':'right-suite'):type==='inn'?(number%2?'guest-rooms':'tavern-wing'):type==='study'?'archive-wing':number%2?'counter-right':'counter-left';
+ const raw=[];
+ function horizontal(x1,x2,y,door){for(let x=x1;x<=x2;x++)if(x!==door&&x!==door+1)raw.push([x,y,1,1])}
+ function vertical(y1,y2,x,door){for(let y=y1;y<=y2;y++)if(y!==door&&y!==door+1)raw.push([x,y,1,1])}
+ if(layout==='left-suite'||layout==='archive-wing'||layout==='counter-left'||layout==='tavern-wing'){horizontal(5,14,16,11);vertical(5,15,14,10)}
+ if(layout==='right-suite'||layout==='counter-right'){horizontal(25,34,16,28);vertical(5,15,25,10)}
+ if(layout==='guest-rooms'||layout==='council-wings'){horizontal(5,14,17,10);horizontal(25,34,17,29)}
+ if(layout==='open-sanctuary'){horizontal(5,10,11,7);horizontal(29,34,11,31)}
+ const oldCache=PRESERVED_INTERIORS[z.id]?.caches||[];
+ const partitions=raw.filter(([x,y])=>!inside(fixtures,x,y)&&!oldCache.some(c=>Math.abs(c.x-(x*TILE+8))<24&&Math.abs(c.y-(y*TILE+8))<26));
+ const out={...palette,theme,region,index,number,fixtures,partitions,layout,accent2:h.roof,name:h.name,rugPattern:index%4,wallStyle:(regionIndex+index)%4};
+ DESIGN_CACHE.set(z.id,out);
+ const side=layout.includes('left')||layout==='archive-wing'?-1:layout.includes('right')?1:number%3-1;
+ const target={x:320+side*132,y:layout==='guest-rooms'?240:layout==='tavern-wing'?255:175+(number%4)*13};
+ const choices=[];for(let yy=7;yy<23;yy++)for(let xx=6;xx<34;xx++){const p={x:xx*TILE+8,y:yy*TILE+12};if(canStand(p.x,p.y,z.id)&&!oldCache.some(c=>Math.hypot(c.x-p.x,c.y-p.y)<42))choices.push(p)}
+ choices.sort((a,b)=>Math.hypot(a.x-target.x,a.y-target.y)-Math.hypot(b.x-target.x,b.y-target.y));
+ out.service=choices[0]||{x:320,y:185};return out
+}
+
+export function interiorServicePoint(zone){return interiorDesign(zone)?.service||null}
+export function nearInteriorService(zone,x,y){const p=interiorServicePoint(zone);return !!p&&Math.hypot(x-p.x,y-p.y)<=42}
+// No character reset: a player standing on a new wall moves only to the closest
+// legal tile within the same room. Outside positions are never touched.
+export function recoverInteriorPosition(zone,x,y){
+ if(zoneInfo(zone)?.biome!=='interior'||canStand(x,y,zone))return null;
+ let best=null,distance=Infinity;for(let ty=5;ty<=25;ty++)for(let tx=5;tx<=34;tx++){const q={x:tx*TILE+8,y:ty*TILE+12};if(!canStand(q.x,q.y,zone))continue;const d=Math.hypot(q.x-x,q.y-y);if(d<distance){distance=d;best=q}}
+ return best||{x:320,y:380}
 }
 
 export function surfaceAt(zone,x,y){

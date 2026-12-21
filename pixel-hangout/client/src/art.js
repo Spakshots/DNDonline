@@ -1,6 +1,6 @@
 import {gearInfo} from '/shared/equipment.js';
 import { RACES } from '/shared/races.js';
-import { TILE, COLS, ROWS, PATHS, PIERS, PROPS, BUILDINGS, TREES, zoneInfo, interactions, interiorFixtures } from '/shared/map.js';
+import { TILE, COLS, ROWS, PATHS, PIERS, PROPS, BUILDINGS, TREES, zoneInfo, interactions, interiorDesign } from '/shared/map.js';
 export const FRAME_W=32, FRAME_H=36;
 const rect=(c,color,x,y,w,h)=>{c.fillStyle=color;c.fillRect(Math.round(x),Math.round(y),Math.max(0,Math.round(w)),Math.max(0,Math.round(h)))};
 const poly=(c,color,points)=>{c.fillStyle=color;c.beginPath();points.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.closePath();c.fill()};
@@ -213,44 +213,84 @@ const palettes={
  swamp:['#364d4d','#263e45','#4b6664','#688475','#8b9d80','#7f8777','#a6a591'],
  pine:['#637b70','#3d6058','#779084','#a3b6aa','#cad5c3','#8d9da1','#d5d9d2'],
 };
+// Small pixel furniture is deliberately designed within each authoritative
+// collision rectangle. Floors, motifs, window style and furnishings are tied to
+// the building's purpose rather than an identical generic room.
+function paintInteriorFixture(c,d,[tx,ty,w,h,type]){
+ const x=tx*TILE,y=ty*TILE,ww=w*TILE,hh=h*TILE;
+ const r=(color,a,b,l,t)=>rect(c,color,x+a,y+b,Math.max(0,Math.min(l,ww-a)),Math.max(0,Math.min(t,hh-b)));
+ const wood=shade(d.trim,1.25),top=shade(d.wall,.8),dark=shade(d.trim,.63),gold=d.metal,accent=d.accent2;
+ r('#19282199',2,6,ww-2,hh-2);r(dark,0,4,ww,hh-4);r(wood,1,0,ww-2,hh-7);r(top,3,2,ww-6,hh-12);r(shade(top,1.25),3,2,ww-6,2);
+ const center=ww/2,mid=hh/2;
+ switch(type){
+  case 'bed':r(dark,2,2,ww-4,hh-7);r('#ded8bc',4,3,ww-8,hh-12);r('#fff0db',6,4,ww-12,Math.min(12,hh-10));r(accent,5,Math.min(14,hh/2),ww-10,Math.max(6,hh-19));r(gold,7,hh-12,ww-14,2);break;
+  case 'bar':case 'table':case 'council':case 'desk':case 'map-table':
+   r(wood,3,3,ww-6,hh-8);r(shade(top,1.08),4,4,ww-8,hh-12);
+   if(type==='map-table'||type==='desk'||type==='council'){r('#e9d7ab',center-13,5,26,Math.min(20,hh-12));r('#6d8967',center-9,8,6,6);r('#a87150',center-2,13,11,2);r('#c4a773',center-10,17,18,1);r('#403a38',center+12,6,2,9)}
+   else for(let a=8;a<ww-7;a+=18){r('#cab493',a,5,10,8);r('#604a35',a+3,7,4,3);r('#b68a4b',a+11,4,4,7);r('#f1d18e',a+12,3,2,2)}break;
+  case 'forge':case 'hearth':r('#55534c',2,2,ww-4,hh-9);r('#292f2a',4,4,ww-8,hh-14);for(let a=7;a<ww-7;a+=7){r('#b04c2c',a,Math.max(4,hh/2-5),5,Math.min(8,hh/2));r('#ffca63',a+1,Math.max(3,hh/2-8),3,5);r('#fff2a2',a+1,Math.max(3,hh/2-9),1,3)}r('#83786b',3,hh-9,ww-6,3);break;
+  case 'anvil':r('#493e31',center-13,hh-10,26,6);r('#535c59',center-7,7,14,Math.max(7,hh-13));r('#b2b7b0',center-16,4,32,6);r('#797e77',center-19,8,34,4);break;
+  case 'ore':case 'icebox':case 'crate':case 'supply':case 'chest':case 'barrel':case 'basket':case 'net':
+   for(let a=4;a<ww-6;a+=14){r(type==='icebox'?'#97bab5':shade(wood,.9),a,3,10,hh-11);r(type==='icebox'?'#d2e6d8':top,a+1,4,8,3);r(dark,a+1,mid,8,2);r(gold,a+3,mid-1,3,4);if(type==='ore')r('#9eaba1',a+1,4,6,5);if(type==='net')r('#ddd1a6',a,8,7,1)}break;
+  case 'altar':case 'throne':case 'reliquary':case 'pew':case 'candle':case 'banner':
+   r(type==='altar'||type==='reliquary'?'#b1a992':accent,3,4,ww-6,hh-12);r(gold,4,5,ww-8,2);
+   if(type==='throne'){r(accent,center-14,3,28,hh-8);r(gold,center-16,3,3,hh-11);r(gold,center+13,3,3,hh-11)}
+   else if(type==='pew')r(dark,4,hh-11,ww-8,4);
+   else for(let a=8;a<ww-6;a+=14){r('#8d673d',a,7,5,Math.max(4,hh-16));r('#fff1ab',a+1,5,3,4);r('#f3a950',a+2,3,1,3)}
+   break;
+  case 'fish-counter':for(let a=5;a<ww-9;a+=13){r('#576d6d',a,4,10,6);r('#a9cfcc',a,4,8,4);r('#d4d8bd',a+1,5,1,1);r('#334f4d',a+8,3,3,7)}break;
+  case 'loom':case 'fabric':r('#523f38',3,3,ww-6,hh-11);for(let a=5;a<ww-4;a+=7){r([accent,d.accent,gold,'#ddd5b4'][a%4],a,5,5,hh-15);r(shade(gold,.7),a,Math.max(7,hh-12),4,1)}break;
+  case 'plants':case 'herbs':
+   for(let a=8;a<ww-6;a+=14){r('#876041',a-3,hh-14,9,7);leaf(c,x+a,y+hh-14,d.number*13+a,.6,true)}break;
+  case 'books':case 'archive':case 'shelf':case 'weapons':case 'potions':case 'glass':case 'display':
+   for(let a=5;a<ww-5;a+=9){const col=[d.accent,accent,'#bd8e4e','#829f88','#a3b9bc'][a%5];
+    if(type==='weapons'){r('#c5c6b9',a+2,4,2,hh-12);r(gold,a,hh-14,6,2);r(dark,a+2,hh-12,2,5)}
+    else if(type==='potions'||type==='glass'){r(gold,a+2,4,3,3);r(col,a,8,7,Math.max(4,hh-16));r('#eee2bd',a+1,9,1,3)}
+    else {r(col,a,4,6,hh-12);r('#ead7ab',a+1,7,4,1)}
+   }break;
+  default:r(accent,3,4,ww-6,hh-12)
+ }
+}
 function paintInterior(c,z){
- const kind=z.building.kind;
- const W=COLS*TILE,H=ROWS*TILE;
- rect(c,'#112320',0,0,W,H);
- // A lit, hand-laid floor, wall faces and ornamental joinery.
- rect(c,'#1e2e2a',65,63,510,360);rect(c,'#e1c293',80,78,480,330);
- const floor=kind==='temple'||kind==='hall'?'#9b9a82':kind==='shop'?'#a58c66':'#936e50';
- rect(c,floor,80,110,480,299);
- for(let y=111;y<407;y+=8)for(let x=80+(y%16===0?5:0);x<557;x+=16){rect(c,shade(floor,.87),x,y+7,15,1);rect(c,shade(floor,1.1),x+1,y+1,14,1)}
- rect(c,'#b99a73',80,78,480,32);rect(c,'#e0ca9d',82,78,476,6);rect(c,'#674c39',80,108,480,3);
- for(let x=97;x<548;x+=44){rect(c,'#7a684f',x,87,14,16);rect(c,'#f2cb8b',x+2,89,10,12);rect(c,'#7f7754',x+7,88,1,14);rect(c,'#7f7754',x+1,95,12,1)}
- rect(c,'#7a6347',80,110,5,298);rect(c,'#7a6347',555,110,5,298);
- rect(c,'#874d45',276,176,88,190);rect(c,'#c9996a',279,179,82,184);rect(c,'#95574d',283,183,74,176);
- for(let y=191;y<354;y+=24){poly(c,'#c29161',[[320,y],[331,y+10],[320,y+20],[309,y+10]]);rect(c,'#edcd8c',318,y+8,4,4)}
- for(const [x,y,w,h] of interiorFixtures(kind)){
-  const a=x*TILE,b=y*TILE,ww=w*TILE,hh=h*TILE;
-  rect(c,'#392f29',a+2,b+7,ww-2,hh-4);rect(c,'#674b35',a,b,ww,hh-5);rect(c,'#ad8052',a+2,b+1,ww-4,hh-9);rect(c,'#cfaa75',a+4,b+2,ww-8,2);
-  if(kind==='study'||kind==='shop'){for(let i=6;i<ww-5;i+=8){rect(c,['#8d5449','#749075','#c59e63','#677d8b'][i%4],a+i,b+4,5,hh-14);rect(c,'#dfc38d',a+i+1,b+6,3,1)}}else if(kind==='temple'){rect(c,'#e9d1a0',a+12,b+5,ww-24,hh-15);rect(c,'#8e6e4c',a+ww/2-3,b+5,6,hh-15)}else{
-   for(let i=9;i<ww-9;i+=16){rect(c,'#5d4132',a+i,b+9,7,6);rect(c,'#d5ac6a',a+i+1,b+9,4,2)}
-  }
+ const d=interiorDesign(z),W=COLS*TILE,H=ROWS*TILE,r=rng(901+d.number*7823);
+ rect(c,'#112820',0,0,W,H);rect(c,shade(d.trim,.56),65,63,510,360);rect(c,d.wall,80,78,480,330);rect(c,d.floor,80,110,480,299);
+ if(d.material==='stone'||d.material==='mosaic'){for(let y=110;y<408;y+=16)for(let x=80;x<560;x+=16){const tint=.94+r()*.13;rect(c,shade(d.floor,tint),x,y,15,15);rect(c,shade(d.floor,.79),x,y+15,16,1);if(d.material==='mosaic'&&(x/16+y/16+d.number)%4===0)rect(c,shade(d.accent,.9),x+6,y+6,3,3)}}
+ else for(let y=110;y<408;y+=d.material==='bamboo'?6:9){rect(c,shade(d.floor,.8),80,y,480,1);for(let x=80+(d.material==='bamboo'?0:Math.floor(r()*17));x<560;x+=d.material==='bamboo'?39:32){rect(c,shade(d.floor,.88),x,y,1,7);rect(c,shade(d.floor,1.15),x+2,y+2,Math.min(20,558-x),1)}}
+ rect(c,d.wall,80,78,480,32);rect(c,shade(d.wall,1.18),82,78,476,5);rect(c,d.trim,80,108,480,3);rect(c,d.trim,80,110,5,298);rect(c,d.trim,555,110,5,298);
+ for(let x=104;x<540;x+=d.wallStyle%2?82:66){
+  if(d.wallStyle===0||d.wallStyle===2){rect(c,d.trim,x,86,19,20);rect(c,shade(d.accent,1.45),x+3,89,13,13);rect(c,d.metal,x+8,89,2,13);rect(c,d.metal,x+3,95,13,1)}
+  else if(d.wallStyle===1){rect(c,d.trim,x,84,27,22);rect(c,d.accent2,x+2,87,23,17);poly(c,d.accent,[[x+2,103],[x+13,109],[x+25,103]]);rect(c,d.metal,x+11,89,4,12)}
+  else{rect(c,d.trim,x,85,26,20);rect(c,shade(d.wall,1.12),x+3,88,20,13);rect(c,d.accent,x+7,91,12,6);rect(c,d.metal,x+12,89,2,10)}
  }
- // exit and welcome runner.
- rect(c,'#4a3a2d',294,397,52,12);rect(c,'#deb97f',295,395,50,3);rect(c,'#e9d4a2',305,386,30,8);
- // Richer interior scenery: framed banners, cushions, plants and individual props.
- const accent=kind==='temple'?'#7b7899':kind==='study'?'#4c7b72':kind==='shop'?'#c69a66':kind==='hall'?'#8e665e':'#b78a60';
- for(const x of [106,494]){rect(c,'#593f35',x,96,32,5);rect(c,accent,x+2,100,28,24);poly(c,shade(accent,.8),[[x+2,124],[x+16,132],[x+30,124]]);rect(c,'#e0c2a0',x+14,105,4,12)}
- for(const x of [100,536]){for(const y of [225,317,385]){rect(c,'#654a38',x-5,y-1,12,6);rect(c,'#b57a51',x-3,y-4,8,8);leaf(c,x,y-4,Math.floor(x+y),.7,true)}}
- // Interior fixtures read differently in each type, and remain collidable.
- for(const [tx,ty,w,h] of interiorFixtures(kind)){
-  const x=tx*TILE,y=ty*TILE,ww=w*TILE,hh=h*TILE;
-  if(kind==='inn'||kind==='home'){if(ty>=14){rect(c,'#674b38',x+3,y+hh-7,ww-6,6);rect(c,'#bb9164',x+5,y+3,ww-10,hh-11);
-    for(let a=10;a<ww-7;a+=15){rect(c,'#e6cfa2',x+a,y+7,8,6);rect(c,'#647f70',x+a+2,y+8,4,3);rect(c,'#ae7356',x+a,y+15,5,3)}
-   }else{rect(c,'#927052',x+5,y+6,ww-10,hh-13);for(let a=9;a<ww-6;a+=14){rect(c,'#ceaa6c',x+a,y+7,5,7);rect(c,'#e3c38d',x+a+1,y+7,3,1)}}}
-  if(kind==='temple'){rect(c,'#ab9c8e',x+7,y+5,ww-14,hh-13);rect(c,'#d1c2a1',x+10,y+6,ww-20,3);for(let a=10;a<ww-8;a+=13){rect(c,'#ac773c',x+a,y+7,4,8);rect(c,'#fff1ac',x+a+1,y+5,2,3)}}
-  if(kind==='shop'||kind==='study'){for(let a=7;a<ww-6;a+=10){rect(c,'#5b4638',x+a,y+8,7,hh-15);rect(c,['#557d6f','#81534e','#9a8b64','#be9e68'][a%4],x+a+1,y+9,5,hh-17);rect(c,'#dbc18e',x+a+2,y+10,3,2)}}
-  if(kind==='hall'){rect(c,'#8b6243',x+4,y+4,ww-8,hh-10);rect(c,'#e2c497',x+ww/2-11,y+7,22,hh-18);for(let a=5;a<hh-17;a+=3)rect(c,'#a48863',x+ww/2-8,y+8+a,14,1)}
- }
- for(const x of [91,545])for(const y of [133,348]){rect(c,'#5e4a36',x-4,y-3,9,5);rect(c,'#eac378',x-2,y-7,5,6);rect(c,'#ffdf91',x,y-9,1,3)}
+ // Distinct floor zones: not every building has a central carpet. Workshops,
+ // markets, temples, libraries and lodging each have their own visual layout.
+ const kind=z.building.kind,theme=d.theme;
+ const rug=(x,y,w,h,col,pattern=0)=>{
+  rect(c,shade(col,.65),x,y,w,h);rect(c,d.metal,x+2,y+2,w-4,h-4);rect(c,col,x+5,y+5,w-10,h-10);
+  if(pattern===0)for(let yy=y+9;yy<y+h-10;yy+=17)for(let xx=x+10;xx<x+w-8;xx+=18){rect(c,shade(col,1.32),xx,yy,4,4);rect(c,d.metal,xx+1,yy+1,2,2)}
+  if(pattern===1)for(let yy=y+10;yy<y+h-9;yy+=14){rect(c,shade(col,1.3),x+8,yy,w-16,2);rect(c,d.metal,x+w/2-3,yy+4,6,2)}
+  if(pattern===2)for(let yy=y+10;yy<y+h-12;yy+=22){poly(c,d.metal,[[x+8,yy],[x+17,yy+8],[x+8,yy+16]]);poly(c,d.metal,[[x+w-8,yy],[x+w-17,yy+8],[x+w-8,yy+16]])}
+ };
+ if(theme==='forge'||theme==='frostforge'||theme==='glassworks'){for(const x of [98,400]){rect(c,shade(d.trim,.85),x,132,141,215);for(let yy=134;yy<345;yy+=16)for(let xx=x+2;xx<x+139;xx+=16){rect(c,shade(d.floor,.72+r()*.2),xx,yy,15,15);rect(c,shade(d.floor,.57),xx,yy+15,15,1)}}rect(c,shade(d.trim,.75),292,119,56,246);rect(c,d.metal,292,119,2,246);rect(c,d.metal,347,119,2,246)}
+ else if(kind==='temple'){
+  const cy=268;for(let y=cy-53;y<=cy+53;y+=5)for(let x=320-53;x<=320+53;x+=5){const radius=Math.hypot(x-320,y-cy);if(radius>53)continue;rect(c,radius>48?d.metal:radius>40?d.accent:radius>34?shade(d.wall,.92):radius>27?d.metal:shade(d.accent,1.14),x,y,5,5)}
+  for(const [x,y] of [[319,cy-33],[319,cy+28],[286,cy],[348,cy]])rect(c,d.metal,x-3,y-2,7,5);
+  poly(c,d.metal,[[320,cy-19],[324,cy-4],[340,cy],[324,cy+4],[320,cy+19],[316,cy+4],[300,cy],[316,cy-4]]);
+  rug(102,156,55,184,d.accent2,d.rugPattern%3);rug(483,156,55,184,d.accent2,(d.rugPattern+1)%3)
+ }else if(kind==='inn'||kind==='home'){
+  rug(101,145,160,104,d.accent2,d.rugPattern%3);rug(379,260,157,109,d.accent,(d.rugPattern+1)%3);
+  rug(276,323,88,58,shade(d.accent,1.14),1);if(theme==='lantern'||theme==='winter'||theme==='lodge')rug(374,145,155,100,shade(d.accent,.88),2);
+ }else if(kind==='shop'){
+  const fish=theme==='fishmarket',potions=theme==='apothecary'||theme==='herbalist'||theme==='potions';
+  for(const x of [101,386]){rect(c,shade(d.floor,fish?1.14:.83),x,129,151,224);for(let y=132;y<351;y+=18)for(let xx=x+3;xx<x+149;xx+=18){rect(c,shade(d.floor,.91+r()*.15),xx,y,17,17);if(fish||potions)rect(c,shade(d.wall,.9),xx+6,y+6,2,2)}}
+  if(theme==='weaver'||theme==='rug-shop'||theme==='bazaar'||theme==='reed'){rug(106,171,126,75,d.accent2,0);rug(405,240,116,81,d.accent,2)}else rug(275,325,90,50,d.accent,1);
+ }else if(kind==='study'){rug(96,163,158,186,shade(d.accent,.86),1);rug(386,163,158,186,d.accent2,0);rect(c,d.metal,273,140,94,2);rect(c,d.metal,273,367,94,2)}
+ else{rug(224,143,192,238,d.accent,d.rugPattern%3);for(const x of [102,438])rug(x,208,100,149,d.accent2,2);poly(c,d.metal,[[320,155],[336,173],[320,191],[304,173]])}
+ for(const f of d.fixtures)paintInteriorFixture(c,d,f);
+ rect(c,shade(d.trim,.65),294,397,52,12);rect(c,d.metal,295,395,50,3);rect(c,shade(d.wall,1.1),305,386,30,8);
+ for(const x of [93,547])for(const y of [141,354]){rect(c,shade(d.trim,.7),x-4,y-3,9,5);rect(c,d.metal,x-2,y-7,5,6);rect(c,'#ffdf91',x,y-9,1,3)}
+ // Decorative wall-side ferns/pots, never across the walking/door aisle.
+ for(const x of [96,544]){const y=210+(d.index%3)*48;rect(c,d.trim,x-5,y,12,7);leaf(c,x,y,d.number*101+x,.75,true)}
 }
 // A collision-matched river follows a tiled, natural meander. Different biomes use
 // different bank material and water colors; wooden bridges occupy only the accessible crossing.

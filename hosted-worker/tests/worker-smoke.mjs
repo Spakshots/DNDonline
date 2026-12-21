@@ -288,6 +288,10 @@ assert(late.ack.id);assert.equal(late.snapshot.board.campaign.role,'player');ass
  const rolled=await event(b2,'world-dice',{sides:37,result:9999});assert(rolled.ack.ok);const publicRoll=(await poll(hostAgain)).events.filter(e=>e.event==='world-dice-result').at(-1);assert.equal(publicRoll.data.sides,37);assert.equal(publicRoll.data.suspenseful,true);assert(publicRoll.data.result>=1&&publicRoll.data.result<=37);assert.equal(publicRoll.data.name,'Bela');assert(!(await poll(c)).events.some(e=>e.event==='world-dice-result'));
  assert((await event(b2,'world-dice',{sides:1001})).ack.error);assert((await event(b2,'world-dice',{sides:20})).ack.error);
  assert.equal((await event(hostAgain,'dm-suspenseful-dice',{enabled:false})).ack.enabled,false);assert.equal((await poll(b2)).board.suspensefulDice,false);
+
+ assert((await event(b2,'world-dice',{sides:20,private:true})).ack.error);
+ now+=1300;assert((await event(hostAgain,'world-dice',{sides:20,private:true})).ack.ok);
+ const privateDie=(await poll(hostAgain)).events.filter(x=>x.event==='world-dice-result').at(-1);assert(privateDie.data.private);assert(!(await poll(b2)).events.some(x=>x.seq===privateDie.seq));assert(!(await poll(c)).events.some(x=>x.data?.private&&x.event==='world-dice-result'));
  // Owner-only level down, including health/proficiency and minimum bounds.
  assert((await event(b2,'dm-character',{id:bid,action:'level-down'})).ack.error);
  assert((await event(hostAgain,'dm-character',{id:bid,action:'level'})).ack.message);

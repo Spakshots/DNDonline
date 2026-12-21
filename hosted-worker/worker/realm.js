@@ -240,11 +240,11 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
   const r=rollAbility(p,d?.abilityId,rollInt);if(!r)return no('Ability not available.');p._lastDice=now;appendEvent(s,'ability-dice-result',{...r,suspenseful:!!b.suspensefulDice,character:p.name,id:id});return yes()
  }
  if(event==='world-dice'){
-  if(p.diceLocked)return no('The DM has locked your free dice rolls.');
-  if(p.ghost)return no('Exit ghost mode to roll publicly.');
+  const privateRoll=d?.private===true;if(privateRoll&&!dm)return no('Dungeon Master permission required.');
+  if(p.diceLocked)return no('The DM has locked your free dice rolls.');if(p.ghost&&!privateRoll)return no('Exit ghost mode to roll publicly.');
   if(!Number.isInteger(d?.sides)||d.sides<2||d.sides>1000)return no('Choose 2–1000 sides.');
   if(now-(p._lastDice||0)<1200)return no('Wait a moment before rolling again.');
-  p._lastDice=now;appendEvent(s,'world-dice-result',{suspenseful:!!b.suspensefulDice,id,name:p.name,sides:d.sides,result:rollInt(d.sides)});return yes();
+  p._lastDice=now;appendEvent(s,'world-dice-result',{suspenseful:!!b.suspensefulDice,id,name:privateRoll?'Dungeon Master':p.name,sides:d.sides,result:rollInt(d.sides),private:privateRoll},privateRoll?id:null);return yes();
  }
  if(event==='roll-check'){if(p.diceLocked)return no('The DM has locked your free dice rolls.');const r=characterCheck(p,d,()=> (rollInt(0x1000000)-1)/0x1000000);return r?{changed:false,ack:{message:r.label+': '+r.face+' + ('+r.modifier+') = '+r.total,roll:r}}:no('Select an ability')}
  let r;

@@ -3,6 +3,7 @@
 // against wall-clock time so separate players see the same traveler on a shared trail.
 import {TILE,COLS,ROWS,SPAWN,zoneInfo,interactions,canStand} from './map.js';
 import {lootGear,gearInfo} from './equipment.js';
+import {PRESERVED_INTERIORS} from './interior-preserved.js';
 import {ITEMS,addItem,awardXP,learnNpc} from './rules.js';
 
 const memo=new Map(), WIDTH=COLS*TILE, HEIGHT=ROWS*TILE;
@@ -91,6 +92,7 @@ function chestReward(info,r){
 }
 export function populationFor(zone){
  if(memo.has(zone))return memo.get(zone);
+ if(Object.hasOwn(PRESERVED_INTERIORS,zone)){const value=PRESERVED_INTERIORS[zone];memo.set(zone,value);return value}
  const info=zoneInfo(zone);if(!info)return {npcs:[],caches:[]};
  const r=rng(seedOf(zone)),{nodes,gates}=navigation(zone),all=[...nodes.values()];
  const npcs=[],caches=[];

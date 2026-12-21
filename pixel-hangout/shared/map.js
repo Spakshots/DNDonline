@@ -167,7 +167,7 @@ export function zoneSolid(zone,x,y){
  if(z.biome==='interior'){
    if(x<5||x>34||y<5||y>25)return true;
    // Furniture and fixtures occupy the upper/side part of room; central aisles always open.
-   return inside(interiorFixtures(z.building.kind),x,y);
+   return inside(interiorDesign(z).fixtures,x,y);
  }
  return x===0||x===COLS-1||y===0||y===ROWS-1||((z.water?.length||0)>0&&inside(z.water,x,y)&&!inside(z.bridges,x,y))||z.landmarks?.some(l=>l.blocking&&l.x===x&&l.y===y)||z.trees.some(([a,c])=>a===x&&c===y)||z.props.some(([a,c])=>a===x&&c===y)||z.buildings.some(h=>inside([[h.x,h.y,h.w,h.h]],x,y));
 }
@@ -179,6 +179,43 @@ export function interiorFixtures(kind){
  if(kind==='shop')return [...common,[8,12,5,3],[27,12,5,3],[16,7,8,2]];
  if(kind==='study')return [...common,[7,12,4,5],[29,12,4,5],[17,7,6,3]];
  return [...common,[8,14,5,3],[27,14,5,3],[16,7,8,3]];
+}
+
+// Each building has a stable unique furnishing plan. The new collision footprint
+// is a strict SUBSET of the original furniture grid, so no stored player position
+// or cache is ever covered by a new obstacle. Fixture tags also drive unique art.
+const INTERIOR_PALETTES={
+ emberhaven:{floor:'#a17c55',wall:'#e2c18c',trim:'#614a36',accent:'#ad584a',metal:'#cfaf72',material:'plank'},
+ verdant:{floor:'#62754d',wall:'#a8a76b',trim:'#4e5a37',accent:'#4b7758',metal:'#e0c880',material:'bamboo'},
+ sunstone:{floor:'#c59d64',wall:'#efd2a0',trim:'#8b6343',accent:'#a85b3b',metal:'#d5a64d',material:'mosaic'},
+ frostfall:{floor:'#8a897c',wall:'#c4c9b6',trim:'#505f58',accent:'#637b89',metal:'#c9e3cb',material:'stone'},
+ moonfen:{floor:'#666a56',wall:'#a8ad87',trim:'#3e5146',accent:'#795c83',metal:'#dbbf7d',material:'plank'}
+};
+const INTERIOR_PROFILES={
+ 'Chapel':['chapel','altar','pew','candle','reliquary'], 'The Salty Gull':['tavern','bar','table','barrel','hearth'], 'Town Hall':['council','desk','council','banner','archive'], 'Smithy':['forge','forge','anvil','ore','weapons'], 'Harbor House':['seafarer','bed','chest','map-table','net'], 'Fishmonger':['fishmarket','fish-counter','icebox','crate','barrel'], 'Apothecary':['apothecary','potions','herbs','shelf','table'], 'Seafarer Inn':['inn','bar','bed','table','hearth'],
+ 'Canopy Lodge':['lodge','bar','bed','plants','table'], 'Herbalist':['herbalist','herbs','potions','plants','shelf'], 'Sunken Temple':['ruin','altar','reliquary','pew','plants'], 'Ranger Outpost':['ranger','map-table','weapons','supply','desk'], 'Woven Market':['weaver','loom','fabric','crate','shelf'], 'Jungle Rest':['rest','bed','hearth','table','plants'], 'Explorer Guild':['guild','map-table','archive','desk','weapons'], 'Bamboo Hut':['hut','bed','basket','table','plants'],
+ 'Sunstone Bazaar':['bazaar','fabric','crate','potions','display'], 'Caravanserai':['caravan','bar','bed','supply','table'], 'Palace of Dawn':['palace','throne','banner','council','reliquary'], 'Glassworks':['glassworks','display','forge','glass','shelf'], 'Oasis Tavern':['oasis','bar','table','plants','barrel'], 'Scribe House':['scribe','desk','books','archive','shelf'], 'Sandstone Shrine':['shrine','altar','candle','reliquary','pew'], 'Rug Merchant':['rug-shop','loom','fabric','display','crate'],
+ 'Snowcap Inn':['snowcap','hearth','bar','bed','table'], 'Frostforge':['frostforge','forge','anvil','weapons','ore'], 'Crystal Chapel':['crystal','altar','reliquary','candle','pew'], 'Watchtower':['watch','map-table','weapons','supply','desk'], 'Winter Hearth':['winter','hearth','table','bed','barrel'], 'Trading Post':['trade','crate','supply','display','shelf'], 'Ice Library':['library','books','archive','desk','shelf'], 'Mountain House':['mountain','hearth','bed','chest','table'],
+ 'Lantern Inn':['lantern','bar','hearth','table','bed'], 'Potion House':['potions','potions','herbs','shelf','glass'], 'Moon Shrine':['moon','altar','candle','reliquary','pew'], 'Witch Tower':['witch','potions','books','herbs','desk'], 'Reed Market':['reed','basket','fabric','crate','display'], 'Fen Cottage':['fen','bed','hearth','plants','basket'], 'Marsh Guild':['marsh-guild','map-table','archive','council','supply'], 'Willow House':['willow','bed','plants','chest','table']
+};
+const DESIGN_CACHE=new Map();
+export function interiorDesign(zone){
+ const z=typeof zone==='string'?zoneInfo(zone):zone;if(!z||z.biome!=='interior')return null;
+ if(DESIGN_CACHE.has(z.id))return DESIGN_CACHE.get(z.id);
+ const h=z.building,index=Number(h.id.split(':').at(-1)),region=z.parent,regionIndex=Object.keys(REGIONS).indexOf(region),number=regionIndex*8+index;
+ const palette=INTERIOR_PALETTES[region],profile=INTERIOR_PROFILES[h.name]||['home','table','bed','chest','shelf'],[theme,...types]=profile;
+ const old=interiorFixtures(h.kind);
+ const fixtures=old.map(([x,y,w,ht],i)=>{
+  // Six common slots encode building number as a unique plan: alternate between a
+  // compact fixture and the full footprint, or remove one side shelf on a subset.
+  if(i===4&&(number%5===1))return null;
+  if(i===5&&(number%7===3))return null;
+  const shrink=!!(number&(1<<i%6)),ww=shrink?Math.max(1,w-1):w,hh=i>5&&number%3===0?Math.max(1,ht-1):ht;
+  const offset=shrink&&(index+i)%2===1?w-ww:0;
+  return [x+offset,y,ww,hh,types[(i+Math.floor(index/2))%types.length]];
+ }).filter(Boolean);
+ const out={...palette,theme,region,index,number,fixtures,accent2:h.roof,name:h.name,rugPattern:index%4,wallStyle:(regionIndex+index)%4};
+ DESIGN_CACHE.set(z.id,out);return out
 }
 
 export function surfaceAt(zone,x,y){

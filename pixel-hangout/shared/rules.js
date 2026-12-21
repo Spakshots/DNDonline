@@ -165,8 +165,8 @@ export function servicesFor(kind,zone){
 }
 export function sellPrice(key){const gear=gearInfo(key);return gear?Math.max(1,Math.floor(gear.price*(1+gear.bonus)/2)):Object.hasOwn(ITEMS,key)?Math.max(1,Math.floor(ITEMS[key].price/2)):null}
 export function validPriceMultiplier(value){return typeof value==='number'&&Number.isFinite(value)&&value>=.1&&value<=10&&Math.abs(value*100-Math.round(value*100))<1e-7}
-export function activeBigotTax(p,now=Date.now()){return Number.isFinite(p?.bigotTaxUntil)&&p.bigotTaxUntil>now?1.5:1}
-export function marketPrice(base,multiplier=1,tax=1){if(!Number.isFinite(base)||base<0)return 0;return base===0?0:Math.max(1,Math.round(base*(validPriceMultiplier(multiplier)?multiplier:1)*(tax===1.5?1.5:1)))}
+export function activeBigotTax(p,now=Date.now()){return Number.isFinite(p?.bigotTaxUntil)&&p.bigotTaxUntil>now?2:1}
+export function marketPrice(base,multiplier=1,tax=1){if(!Number.isFinite(base)||base<0)return 0;return base===0?0:Math.max(1,Math.round(base*(validPriceMultiplier(multiplier)?multiplier:1)*(tax===2?2:1)))}
 export function taxQuoteMatches(quoted,p,now=Date.now()){return quoted===undefined||quoted===activeBigotTax(p,now)}
 export function quoteMatches(quoted,multiplier=1){return quoted===undefined||quoted===(validPriceMultiplier(multiplier)?multiplier:1)}
 export function service(p,kind,id,zone,now=Date.now(),multiplier=1){

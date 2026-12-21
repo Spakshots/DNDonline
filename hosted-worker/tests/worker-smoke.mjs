@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
-import {canStand,zoneInfo,interactions,TILE,COLS,ROWS} from '../shared/map.js';
+import {canStand,zoneInfo,interactions,TILE,COLS,ROWS,worldLocations} from '../shared/map.js';
 import {populationFor} from '../shared/population.js';
 import worker from '../dist/server/index.js';
 const db=new DatabaseSync(':memory:');
@@ -477,13 +477,18 @@ assert(late.ack.id);assert.equal(late.snapshot.board.campaign.role,'player');ass
  assert((await event(b2,'building-service',{id:'buy-ration',priceMultiplier:1})).ack.error.includes('Prices changed'));
  assert.equal((await event(hostAgain,'dm-price-multiplier',{value:1})).ack.priceMultiplier,1);
  // Conduct reactions are campaign/local only; ordinary profanities never levy a tax.
+ const emptyTrail=worldLocations().find(z=>z.kind==='Trail'&&!populationFor(z.id).npcs.length).id;
+ assert((await event(hostAgain,'dm-teleport',{zone:emptyTrail,scope:'all'})).ack.message);
  now+=1000;const targetBefore=(await poll(b2)).profile;assert(!targetBefore.bigotTaxUntil);
+ const unheard=await event(b2,'chat','cracker');assert(unheard.ack.ok&&!unheard.ack.taxed);assert(!(await poll(b2)).profile.bigotTaxUntil);assert((await poll(hostAgain)).events.some(e=>e.event==='chat'&&e.data.text==='cracker'));
+ const listener=(await event(hostAgain,'dm-npc',{action:'save',npc:{name:'Test listener',role:'Resident',race:0,zone:emptyTrail,slot:0,dialogue:'Hello',stock:[]}})).ack.npc;assert(listener);const hearer=(await poll(b2)).profile;assert(Math.hypot(listener.x-hearer.x,listener.y-hearer.y)<=130);
+ now+=1000;
  const curse=await event(b2,'chat','shit');assert(curse.ack.ok);assert(!(await poll(b2)).profile.bigotTaxUntil);
  now+=1000;const abusive='n i g g a';const blocked=await event(b2,'chat',abusive);assert(blocked.ack.taxed);const taxed=(await poll(b2)).profile;assert.equal(taxed.bigotTaxUntil,now+20*60*1000);assert.equal(taxed.gold,targetBefore.gold);
  assert((await poll(hostAgain)).events.some(e=>e.event==='chat'&&e.data.text===abusive));assert(!(await poll(c)).events.some(e=>e.event==='chat'&&e.data.text===abusive));assert(!(await poll(c)).events.some(e=>e.event==='conduct-notice'));assert(!(await poll(hostAgain)).events.some(e=>e.event==='conduct-notice'));assert((await poll(b2)).events.some(e=>e.event==='conduct-notice'));
  assert.equal((await poll(hostAgain)).players.find(p=>p.id===bid)?.bigotTaxUntil,undefined);now+=1000;assert((await event(b2,'chat','bullshit')).ack.ok);assert.equal((await poll(b2)).profile.bigotTaxUntil,taxed.bigotTaxUntil);
  assert((await event(b2,'building-service',{id:'buy-ration',priceMultiplier:1,taxFactor:1})).ack.error.includes('Prices changed'));
- now+=20*60*1000+1;assert((await event(b2,'building-service',{id:'buy-ration',priceMultiplier:1,taxFactor:1.5})).ack.error.includes('Prices changed'));
+ now+=20*60*1000+1;assert((await event(b2,'building-service',{id:'buy-ration',priceMultiplier:1,taxFactor:2})).ack.error.includes('Prices changed'));
  now+=31*24*60*60*1000;assert.equal((await req('/api/poll',{cookie:hostAgain})).status,401);
 
  console.log('PASS: invite → personal accounts → host/join, salted peppered password hashes, campaign roles and isolated maps/events/membership, private profiles, CAS concurrent markers/chat, board walk/interior/shop, server collision/travel, logout/relogin persistence beyond gate expiry, account session expiry, legacy database untouched');

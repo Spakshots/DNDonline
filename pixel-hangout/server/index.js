@@ -116,8 +116,9 @@ io.on('connection', (socket) => {
     const player = players.get(socket.id), text = String(raw ?? '').trim().slice(0, 120);
     if(!player||player.ghost||!text||tooSoon())return;
     const slur=abusiveChat(text),profane=slur||profaneChat(text),now=Date.now();
-    if(profane&&now-(player._lastConductReaction||0)>=8000){player._lastConductReaction=now;const npcs=[...populationFor(player.zone).npcs.map(n=>({id:n.id,...npcPosition(n,now)})),...customNpcs.filter(n=>n.zone===player.zone)].filter(n=>Math.hypot(n.x-player.x,n.y-player.y)<=130).map(n=>n.id);if(npcs.length)for(const q of players.values())if(q.zone===player.zone&&Math.hypot(q.x-player.x,q.y-player.y)<=200)io.to(q.id).emit('npc-recoil',{zone:player.zone,x:player.x,y:player.y,npcs,at:now})}
-    if(slur){const until=applyConductTax(player,now);socket.emit('profile',profilePlayer(player));socket.emit('conduct-notice',{message:'Bigot Tax: +50% merchant purchase prices for 20 minutes.',until})}
+    const npcs=profane?[...populationFor(player.zone).npcs.map(n=>({id:n.id,...npcPosition(n,now)})),...customNpcs.filter(n=>n.zone===player.zone)].filter(n=>Math.hypot(n.x-player.x,n.y-player.y)<=130).map(n=>n.id):[];
+    if(npcs.length&&now-(player._lastConductReaction||0)>=8000){player._lastConductReaction=now;for(const q of players.values())if(q.zone===player.zone&&Math.hypot(q.x-player.x,q.y-player.y)<=200)io.to(q.id).emit('npc-recoil',{zone:player.zone,x:player.x,y:player.y,npcs,at:now})}
+    if(slur&&npcs.length){const until=applyConductTax(player,now);socket.emit('profile',profilePlayer(player));socket.emit('conduct-notice',{message:'Bigot Tax: double merchant purchase prices for 20 minutes.',until})}
     io.to('world').emit('chat', { id: socket.id, name: player.name, text });
   });
   socket.on('action', (n) => {

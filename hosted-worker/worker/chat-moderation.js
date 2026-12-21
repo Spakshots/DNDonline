@@ -9,7 +9,7 @@ const abusive=terms.filter(t=>t!=='niger').map(bounded);
 const contextual=/(?:^|[^a-z])(?:dirty|stupid|filthy|fucking|dumb|disgusting|hate|kill)\s+(?:(?:all|the|you|those)\s+)?(?:jews?|crackers?|coons?|niger)(?:$|[^a-z])/i;
 export function abusiveChat(value){
  const s=normalize(value);
- return abusive.some(re=>re.test(s))||contextual.test(s);
+ return abusive.some(re=>re.test(s))||contextual.test(s)||/^\W*cr+a+c+k+e+r+\W*$/.test(s)||/(?:^|[^a-z])(?:you|ur|youre|you're)\s+(?:are\s+|a\s+)?cr+a+c+k+e+r+(?:$|[^a-z])/.test(s);
 }
 const casual=['fuck','fucking','fucker','shit','shitty','bullshit','bitch','bastard','asshole','damn','motherfucker'].map(bounded);
 export function profaneChat(value){const s=normalize(value);return casual.some(re=>re.test(s))}

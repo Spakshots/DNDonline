@@ -49,7 +49,7 @@ setupWorldDice(socket,()=>selfId,log);
 const scene=()=>game?.scene.getScene('world');
 const show=text=>{status.textContent=text;status.hidden=false};
 const online=()=>{};
-let profile=null,priceMultiplier=1;window.realmPriceMultiplier=()=>priceMultiplier;window.realmTaxFactor=()=>activeBigotTax(profile);window.realmTaxNote=()=>activeBigotTax(profile)===1.5?'Bigot Tax · 1.5× · '+Math.max(1,Math.ceil((profile.bigotTaxUntil-Date.now())/60000))+' min remaining':'';
+let profile=null,priceMultiplier=1;window.realmPriceMultiplier=()=>priceMultiplier;window.realmTaxFactor=()=>activeBigotTax(profile);window.realmTaxNote=()=>activeBigotTax(profile)===2?'Bigot Tax · 2× · '+Math.max(1,Math.ceil((profile.bigotTaxUntil-Date.now())/60000))+' min remaining':'';
 const createButton=(text,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=text;b.onclick=fn;return b};
 function refreshPlayer(p){
  if(!p)return;const previous=profile;profile={...profile,...p};p=profile;const max=Math.max(1,p.maxHp||10),hp=Math.max(0,Math.min(max,p.hp??10)),food=Math.max(0,Math.min(100,p.hunger??100));

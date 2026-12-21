@@ -294,12 +294,14 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
   if(p.ghost&&event==='chat')return no('Exit ghost mode to chat publicly.');
   const message=event==='chat'?text(d,120):null;if(event==='chat'&&!message||event==='action'&&d!==0&&d!==1)return no('Invalid action');
   if(event==='chat'&&(abusiveChat(message)||profaneChat(message))){
-   const slur=abusiveChat(message),until=slur?applyConductTax(p,now):null;if(slur){p._lastAct=now;p._updatedAt=now}
-   if(now-(p._lastConductReaction||0)>=8000){p._lastConductReaction=now;
-    const nearby=[...populationFor(p.zone).npcs.map(n=>({id:n.id,...npcPosition(n,now)})),...(s.customNpcs||[]).filter(n=>n.zone===p.zone)].filter(n=>Math.hypot(p.x-n.x,p.y-n.y)<=130).map(n=>n.id);
-    if(nearby.length)for(const q of Object.values(s.players))if(live.has(q.id)&&q.zone===p.zone&&Math.hypot(q.x-p.x,q.y-p.y)<=200)appendEvent(s,'npc-recoil',{zone:p.zone,x:p.x,y:p.y,npcs:nearby,at:now},q.id);
+   const slur=abusiveChat(message);
+   // Server-authoritative hearing: NPC reactions and tax depend on the player's current location, not chat visibility.
+   const explorer=b.explorers[id],nearby=explorer?[]:[...populationFor(p.zone).npcs.map(n=>({id:n.id,...npcPosition(n,now)})),...(s.customNpcs||[]).filter(n=>n.zone===p.zone)].filter(n=>Math.hypot(p.x-n.x,p.y-n.y)<=130).map(n=>n.id);
+   const boardHeard=explorer&&(explorer.inside?Math.hypot(explorer.x-.5,explorer.y-.28)<=.18:b.objects.some(o=>o.type==='npc'&&!o.hidden&&(()=>{const n=boardNpcPosition(o,b.objects,now);return Math.hypot(explorer.x-n.x,explorer.y-n.y)<=.18})()));
+   if(nearby.length&&now-(p._lastConductReaction||0)>=8000){p._lastConductReaction=now;
+    for(const q of Object.values(s.players))if(live.has(q.id)&&!b.explorers[q.id]&&q.zone===p.zone&&Math.hypot(q.x-p.x,q.y-p.y)<=200)appendEvent(s,'npc-recoil',{zone:p.zone,x:p.x,y:p.y,npcs:nearby,at:now},q.id);
    }
-   if(slur){appendEvent(s,'conduct-notice',{message:'Bigot Tax: +50% merchant purchase prices for 20 minutes.',until},id);appendEvent(s,'chat',{id,name:p.name,text:message});return yes({profile:privateProfile(p),taxed:true})}
+   if(slur&&(nearby.length||boardHeard)){const until=applyConductTax(p,now);p._lastAct=now;p._updatedAt=now;appendEvent(s,'conduct-notice',{message:'Bigot Tax: double merchant purchase prices for 20 minutes.',until},id);appendEvent(s,'chat',{id,name:p.name,text:message});return yes({profile:privateProfile(p),taxed:true})}
   }
   p._lastAct=now;appendEvent(s,event,event==='chat'?{id,name:p.name,text:message}:{id,name:p.name,race:p.race,n:d},p.ghost?id:null);return yes();
  }

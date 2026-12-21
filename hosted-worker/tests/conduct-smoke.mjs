@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import {abusiveChat,profaneChat,applyConductTax,TAX_DURATION_MS} from '../worker/chat-moderation.js';
 import {newCharacter,activeBigotTax,marketPrice,taxQuoteMatches,service} from '../shared/rules.js';
 import {customNpcInfo,customNpcAction} from '../shared/custom-npcs.js';
-for(const t of ['nigga','n1gg3r','n i g g a','n.i.g.g.a','chnk','chink','beaner','dirty jew'])assert(abusiveChat(t));
-for(const t of ['Jewish history','Jew','Niger','crackers and cheese','the crack in the wall','bean soup','ordinary chat','Scunthorpe'])assert(!abusiveChat(t));
+for(const t of ['nigga','n1gg3r','n i g g a','n.i.g.g.a','chnk','chink','beaner','dirty jew','cracker','you cracker','cr4cker'])assert(abusiveChat(t));
+for(const t of ['Jewish history','Jew','Niger','crackers and cheese','I ate a cracker','the crack in the wall','bean soup','ordinary chat','Scunthorpe'])assert(!abusiveChat(t));
 for(const t of ['fuck','shit','bullshit','fucking hell']){assert(profaneChat(t));assert(!abusiveChat(t))}
-const p={...newCharacter('Fighter'),gold:100,x:320,y:248,zone:'emberhaven'};const now=1000000;assert.equal(applyConductTax(p,now),now+TAX_DURATION_MS);assert.equal(activeBigotTax(p,now),1.5);assert.equal(activeBigotTax(p,now+TAX_DURATION_MS),1);assert(!taxQuoteMatches(1,p,now));assert.equal(marketPrice(2,2,1.5),6);assert.equal(marketPrice(5,10,1.5),75);
-assert(service(p,'shop','buy-ration','test',now,2).message);assert.equal(p.gold,94);assert(service(p,'shop','sell:ration','test',now,2).message);assert.equal(p.gold,95);
-const n={id:'npc-x',name:'Mara',zone:'emberhaven',role:'Merchant',x:320,y:248,dialogue:'Welcome',stock:[{key:'ration',price:2,count:2}]};assert.equal(customNpcInfo(p,n,2,now).customNpc.stock[0].price,6);assert(customNpcAction(p,n,'buy','ration',2,now).message.includes('6 GP'));assert.equal(p.gold,89);
+const p={...newCharacter('Fighter'),gold:100,x:320,y:248,zone:'emberhaven'};const now=1000000;assert.equal(applyConductTax(p,now),now+TAX_DURATION_MS);assert.equal(activeBigotTax(p,now),2);assert.equal(activeBigotTax(p,now+TAX_DURATION_MS),1);assert(!taxQuoteMatches(1,p,now));assert.equal(marketPrice(2,2,2),8);assert.equal(marketPrice(5,10,2),100);
+assert(service(p,'shop','buy-ration','test',now,2).message);assert.equal(p.gold,92);assert(service(p,'shop','sell:ration','test',now,2).message);assert.equal(p.gold,93);
+const n={id:'npc-x',name:'Mara',zone:'emberhaven',role:'Merchant',x:320,y:248,dialogue:'Welcome',stock:[{key:'ration',price:2,count:2}]};assert.equal(customNpcInfo(p,n,2,now).customNpc.stock[0].price,8);assert(customNpcAction(p,n,'buy','ration',2,now).message.includes('8 GP'));assert.equal(p.gold,85);
 assert.equal(applyConductTax(p,now+60000),now+60000+TAX_DURATION_MS);console.log('PASS: abusive variants, neutral language, swear-only reaction classification, expiring stacked monetary penalty, no sell reward.');

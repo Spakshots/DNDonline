@@ -20,7 +20,7 @@ import {editNpc,publicNpc,customNpcInfo,customNpcAction} from '../shared/custom-
 import {claimLoot,talkToNpc,populationFor,npcPosition,conductAvoidanceTargets,nearbyConductActors,applyNpcConductMotion,livingNpcPosition,normalizeCrowdedPatrols} from '../shared/population.js';
 import { SPAWN, canStand, findInteraction, zoneInfo, worldLocations, teleportSpots, nearInteriorService } from '../shared/map.js';
 import { RACES } from '../shared/races.js';
-import {newCharacter,travel,explore,recordVisit,useItem,service,levelUp,levelDown,selectSubclass,characterCheck,setAbilities,setSkillTraining,validPriceMultiplier,quoteMatches,taxQuoteMatches,activeBigotTax} from '../shared/rules.js';
+import {newCharacter,travel,explore,recordVisit,useItem,service,levelUp,levelDown,selectSubclass,characterCheck,setAbilities,setSkillTraining,validateCharacterTraining,chooseStartingTraining,validPriceMultiplier,quoteMatches,taxQuoteMatches,activeBigotTax} from '../shared/rules.js';
 
 const dir = (p) => fileURLToPath(new URL(p, import.meta.url));
 const app = express();
@@ -48,8 +48,8 @@ const roster=p=>[...players.values()].filter(q=>q.id===p.id||!q.ghost&&!customAc
 
 io.on('connection', (socket) => {
   let creationRoll=null;
-  socket.on('ability-roll',(_,reply)=>{if(typeof reply!=='function')return;if(players.has(socket.id))return reply({error:'Your character already exists.'});creationRoll??=createAbilityRoll(n=>randomInt(1,n+1));reply({roll:creationRoll})});
-  socket.on('ability-status',(_,reply)=>{if(typeof reply==='function')reply({roll:creationRoll})});
+  socket.on('ability-roll',(_,reply)=>{if(typeof reply!=='function')return;if(players.has(socket.id))return reply({error:'Your character already exists.'});creationRoll??=createAbilityRoll(n=>randomInt(1,n+1));reply({roll:creationRoll,startLevel:1})});
+  socket.on('ability-status',(_,reply)=>{if(typeof reply==='function')reply({roll:creationRoll,startLevel:1})});
   socket.on('join', (data, reply) => {
     if (typeof reply !== 'function') return;
     if(players.has(socket.id)){reply({id:socket.id,players:roster(players.get(socket.id))});return;}
@@ -57,6 +57,7 @@ io.on('connection', (socket) => {
     if(creationRoll&&!validateAssignment(creationRoll.scores,data?.abilities))return reply({error:'Assign your six rolled scores exactly once.'});
     const player = { ...newCharacter(data?.className,data?.abilities,undefined,creationRoll?.scores||null), id: socket.id, name, ...SPAWN, facing: 'down', moving: false,
       race: RACES[data?.race] ? Number(data.race) : 0 };
+    if(data?.training!==undefined){const r=validateCharacterTraining(player.className,data.training,player.level);if(r.error)return reply(r);Object.assign(player,r)}
     if(creationRoll){player.abilityRollLuck=creationRoll.luck;player.originalRolls=creationRoll.scores.slice();creationRoll=null}players.set(socket.id, player);
     socket.join('world');socket.emit('world-locations',locationNames);broadcastNpcs();
     reply({id:socket.id,players:roster(player)});
@@ -131,6 +132,7 @@ io.on('connection', (socket) => {
   socket.on('subclass',(data,reply)=>{const p=players.get(socket.id);if(p&&typeof reply==='function'){const r=selectSubclass(p,data?.className);if(!r.error)(p.ghost?socket:io.to('world')).emit('progression-notice',{message:p.name+' · '+r.message});actionResult(p,reply,r)}});
   socket.on('world-dice',(d,reply)=>{const p=players.get(socket.id);if(!p||typeof reply!=='function')return;const privateRoll=d?.private===true;if(privateRoll&&!socket.data.dm)return reply({error:'Dungeon Master permission required'});if(p.ghost&&!socket.data.dm)return reply({error:'Dungeon Master permission required.'});if(p.diceLocked)return reply({error:'The DM has locked your free dice rolls.'});if(!Number.isInteger(d?.sides)||d.sides<2||d.sides>1000)return reply({error:'Choose 2–1000 sides.'});if(Date.now()-(p.lastDice||0)<1200)return reply({error:'Wait a moment before rolling again.'});p.lastDice=Date.now();const r={suspenseful:tabletop.suspensefulDice(),id:p.ghost&&!privateRoll?null:p.id,name:privateRoll||p.ghost?'Dungeon Master':p.name,sides:d.sides,result:randomInt(1,d.sides+1),private:privateRoll};if(privateRoll)socket.emit('world-dice-result',r);else io.to('world').emit('world-dice-result',r);reply({ok:true})});
   function publicCheck(actor,target,data,reply,asDM=false){if(!actor||!target)return reply({error:'Character not found'});if(target.ghost&&target.id!==actor.id||actor.ghost&&!socket.data.dm)return reply({error:'Character is hidden.'});if(!asDM&&actor.diceLocked)return reply({error:'The DM has locked your free dice rolls.'});if(!asDM&&actor.checkLocked)return reply({error:'The DM has locked your character checks.'});if(Date.now()-(actor.lastDice||0)<1000)return reply({error:'Wait a moment before rolling again.'});const r=characterCheck(target,data,()=> (randomInt(1,21)-.5)/20);if(!r)return reply({error:'Select an ability'});actor.lastDice=Date.now();io.to('world').emit('check-result',{...r,id:target.ghost?null:target.id,name:target.ghost?'Dungeon Master':asDM?'DM for '+target.name:target.name,suspenseful:tabletop.suspensefulDice()});reply({roll:r})}
+  socket.on('choose-training',(d,reply)=>{const p=players.get(socket.id);if(!p||typeof reply!=='function')return;actionResult(p,reply,chooseStartingTraining(p,d?.training))});
   socket.on('roll-check',(d,reply)=>{if(typeof reply==='function'){const p=players.get(socket.id);publicCheck(p,p,d,reply)}});
   socket.on('dm-roll-check',(d,reply)=>{if(typeof reply!=='function')return;if(!socket.data.dm)return reply({error:'Dungeon Master permission required'});publicCheck(players.get(socket.id),players.get(d?.id),d,reply,true)});
   let lastJump=0;

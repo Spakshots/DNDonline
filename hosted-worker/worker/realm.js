@@ -12,7 +12,7 @@ import {changeAbility,rollAbility,visibleAbilities} from '../shared/custom-abili
 import {createAbilityRoll,validateAssignment} from '../shared/ability-rolls.js';
 import {SPAWN,canStand,findInteraction,zoneInfo,worldLocations,teleportSpots,nearInteriorService} from '../shared/map.js';
 import {RACES} from '../shared/races.js';
-import {newCharacter,travel,explore,recordVisit,useItem,service,levelUp,levelDown,selectSubclass,characterCheck,setAbilities,setSkillTraining,SERVICES,campaignRules,validPriceMultiplier,quoteMatches,taxQuoteMatches,conductDialogue,activeBigotTax} from '../shared/rules.js';
+import {newCharacter,travel,explore,recordVisit,useItem,service,levelUp,levelDown,selectSubclass,characterCheck,setAbilities,setSkillTraining,validateCharacterTraining,chooseStartingTraining,SERVICES,campaignRules,validPriceMultiplier,quoteMatches,taxQuoteMatches,conductDialogue,activeBigotTax} from '../shared/rules.js';
 import {editNpc,publicNpc,customNpcInfo,customNpcAction} from '../shared/custom-npcs.js';
 import {claimLoot,talkToNpc,populationFor,npcPosition,conductAvoidanceTargets,nearbyConductActors,applyNpcConductMotion,livingNpcPosition,normalizeCrowdedPatrols} from '../shared/population.js';
 import {equipmentFor,equipGear} from '../shared/equipment.js';
@@ -75,9 +75,9 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
  if(event==='ability-roll'||event==='ability-status'){
   if(p)return no('Your character already exists.');
   const existing=s.creationRolls?.[id];
-  if(existing)return {changed:false,ack:{roll:existing}};
-  if(event==='ability-status')return {changed:false,ack:{roll:null}};
-  s.creationRolls??={};const result=createAbilityRoll(rollInt);s.creationRolls[id]=result;return yes({roll:result});
+  if(existing)return {changed:false,ack:{roll:existing,startLevel:campaignRules(s.rules).startLevel}};
+  if(event==='ability-status')return {changed:false,ack:{roll:null,startLevel:campaignRules(s.rules).startLevel}};
+  s.creationRolls??={};const result=createAbilityRoll(rollInt);s.creationRolls[id]=result;return yes({roll:result,startLevel:campaignRules(s.rules).startLevel});
  }
  if(event==='join'){
   if(p)return {changed:false,ack:{id,players:roster(s,id,live)}};
@@ -87,6 +87,7 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
   if(Object.keys(s.players).length>=30)return no('Campaign character limit reached');
   const creation=s.creationRolls?.[id];if(creation&&!validateAssignment(creation.scores,d?.abilities))return no('Assign each of your six rolled scores exactly once.');
   const race=Number(d?.race),character={...newCharacter(d?.className,d?.abilities,s.rules,creation?.scores||null),id,name:text(d?.name,12)||'Player',...SPAWN,facing:'down',moving:false,race:Number.isInteger(race)&&RACES[race]?race:0,_moveAt:now,_updatedAt:now};
+  if(d?.training!==undefined){const trained=validateCharacterTraining(character.className,d.training,character.level);if(trained.error)return no(trained.error);Object.assign(character,trained)}
   if(creation){character.abilityRollLuck=creation.luck;character.originalRolls=creation.scores.slice();delete s.creationRolls[id]}s.players[id]=character;return yes({id,players:roster(s,id,live)});
  }
  // Private in-game DM/player threads. Never publish text in the public chat or peer DTO.
@@ -381,6 +382,7 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
   if(now-(p._lastDice||0)<1200)return no('Wait a moment before rolling again.');
   p._lastDice=now;appendEvent(s,'world-dice-result',{suspenseful:!!b.suspensefulDice,id:p.ghost&&!privateRoll?null:id,name:privateRoll||p.ghost?'Dungeon Master':p.name,sides:d.sides,result:rollInt(d.sides),private:privateRoll},privateRoll?id:null);return yes();
  }
+ if(event==='choose-training'){const r=chooseStartingTraining(p,d?.training);if(r.error)return no(r.error);p._updatedAt=now;return yes({...r,profile:privateProfile(p)})}
  if(event==='roll-check'||event==='dm-roll-check'){
   const asDM=event==='dm-roll-check';if(asDM&&!dm)return no('Dungeon Master permission required.');const target=asDM?(has(s.players,d?.id)?s.players[d.id]:null):p;if(!target)return no('Character not found in this campaign.');
   if(target.ghost&&target.id!==p.id||p.ghost&&!dm)return no('Character is hidden.');if(!asDM&&p.diceLocked)return no('The DM has locked your free dice rolls.');if(!asDM&&p.checkLocked)return no('The DM has locked your character checks.');if(now-(p._lastDice||0)<1000)return no('Wait a moment before rolling again.');

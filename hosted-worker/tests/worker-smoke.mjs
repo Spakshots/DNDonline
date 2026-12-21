@@ -8,6 +8,7 @@ import {canStand,zoneInfo,interactions,TILE,COLS,ROWS,worldLocations} from '../s
 import {populationFor} from '../shared/population.js';
 import {canWalkZone,clearWorldPath} from '../shared/campaign-world.js';
 import {roomWalk,roomPath} from '../shared/campaign-world-session.js';
+import {suggestCharacterTraining} from '../shared/rules.js';
 import worker from '../dist/server/index.js';
 const db=new DatabaseSync(':memory:');
 db.exec(await readFile(new URL('../drizzle/0000_hosted_dnd.sql',import.meta.url),'utf8'));
@@ -78,7 +79,8 @@ const gateA=null,gateB=null;
  assert((await (await review('/api/owner-requests/'+requestId+'/review','POST')).json()).ok);assert.equal(db.prepare('SELECT status FROM dnd_development_requests WHERE id=?').get(requestId).status,'reviewed');
  const asset=await req('/play',{cookie:a});assert.equal(asset.status,200);assert.match(await asset.text(),/socket.io\/socket.io.js/);assert.match(asset.headers.get('Content-Security-Policy'),/script-src 'self'/);
  const js=await req('/socket.io/socket.io.js',{cookie:a});assert.equal(js.status,200);const script=await js.text();assert.match(script,/RealmConnection/);assert(!script.includes(env.DND_INVITE_PASSWORD));assert(!script.includes(env.DM_PASSWORD));
- const A=await event(a,'join',{name:'Aster',race:6}),B=await event(b,'join',{name:'Bela',race:0,className:'Wizard'});
+ const A=await event(a,'join',{name:'Aster',race:6});assert((await event(b,'join',{name:'Bela',race:0,className:'Wizard',training:{background:'Sage',skills:['Arcana','Arcana'],expertise:[]}})).ack.error);
+ const B=await event(b,'join',{name:'Bela',race:0,className:'Wizard',training:suggestCharacterTraining('Wizard','Sage',1)});assert(B.snapshot.profile.skillProficiencies.includes('Arcana'));assert.equal(B.snapshot.profile.skillProficiencies.length,4);assert((await event(b,'choose-training',{training:suggestCharacterTraining('Wizard','Criminal',1)})).ack.error);
  const aid=A.ack.id,bid=B.ack.id;assert.notEqual(aid,bid);
  assert.equal(B.ack.players.find(p=>p.id===aid).inventory,undefined);assert.equal(B.ack.players.find(p=>p.id===aid).visited,undefined);assert(B.snapshot.profile.visited.includes('emberhaven'));assert.equal(B.ack.players.find(p=>p.id===bid).inventory.ration,3);
  assert.equal((await poll(a)).players[0].id,bid);
@@ -98,7 +100,7 @@ const gateA=null,gateB=null;
  assert.equal((await form('/campaign/host',c,{name:'Other campaign',startLevel:'5',maxLevel:'6',subclasses:'off',multiclass:'off',hunger:'off',startingGold:'90',startingRations:'7',progression:'milestone'},'203.0.113.3')).status,303);
  assert.equal((await req('/api/dm-requests/'+requestId+'/pdf',{cookie:c})).status,404);assert(!(await (await req('/dm-requests',{cookie:c})).text()).includes('Fixture feature'));
  const C=await event(c,'join',{name:'Cyrus',race:2});assert.notEqual(C.ack.id,aid);
- const cp=C.ack.players.find(p=>p.id===C.ack.id);assert.equal(cp.level,5);assert.equal(cp.gold,90);assert.equal(cp.inventory.ration,7);assert.equal(cp.rules.hunger,false);assert.equal(cp.rules.progression,'milestone');
+ const cp=C.ack.players.find(p=>p.id===C.ack.id);assert.equal(cp.level,5);assert.equal(cp.gold,90);assert.equal(cp.inventory.ration,7);assert.equal(cp.rules.hunger,false);assert.equal(cp.rules.progression,'milestone');const trainedExisting=(await event(c,'choose-training',{training:suggestCharacterTraining('Fighter','Soldier',5)})).ack.profile;assert(trainedExisting.skillProficiencies.length===4);assert.deepEqual(trainedExisting.abilities,cp.abilities);assert.equal(trainedExisting.gold,cp.gold);assert.equal(trainedExisting.xp,cp.xp);assert((await event(c,'choose-training',{training:suggestCharacterTraining('Fighter','Sage',5)})).ack.error);
  assert((await event(c,'subclass',{className:'Fighter'})).ack.error);
  assert((await event(c,'level-up',{className:'Fighter'})).ack.error);
  assert((await event(a,'dm-character',{id:C.ack.id,action:'health',delta:-5})).ack.error);
@@ -288,7 +290,7 @@ assert(late.ack.id);assert.equal(late.snapshot.board.campaign.role,'player');ass
  assert((await event(d,'roll-check',{kind:'save',ability:'DEX'})).ack.roll);
  now+=1100;const check=(await event(d,'roll-check',{kind:'skill',skill:'Perception'})).ack.roll;assert.equal(check.modifier,5);
  assert((await event(d,'dm-character',{id:late.ack.id,action:'skill-training',skill:'Perception',training:2})).ack.error);
- const trained=(await event(hostAgain,'dm-character',{id:late.ack.id,action:'skill-training',skill:'Perception',training:2})).ack.character;assert(trained.skillExpertise.includes('Perception'));now+=1100;
+ const trained=(await event(hostAgain,'dm-character',{id:late.ack.id,action:'skill-training',skill:'Perception',training:2})).ack.character;assert(trained.skillExpertise.includes('Perception'));assert((await event(d,'choose-training',{training:suggestCharacterTraining(trained.className)})).ack.error);now+=1100;
  const advantage=(await event(d,'roll-check',{kind:'skill',skill:'Perception',mode:'advantage'})).ack.roll;assert.equal(advantage.rolls.length,2);assert.equal(advantage.face,Math.max(...advantage.rolls));assert.equal(advantage.modifier,5+2*trained.proficiency);
  now+=1100;const disadvantage=(await event(d,'roll-check',{kind:'skill',skill:'Perception',mode:'disadvantage'})).ack.roll;assert.equal(disadvantage.face,Math.min(...disadvantage.rolls));assert.equal(disadvantage.total,disadvantage.face+disadvantage.modifier);
  

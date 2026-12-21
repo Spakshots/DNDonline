@@ -207,7 +207,7 @@ export const SAVES=Object.freeze({Barbarian:['STR','CON'],Bard:['DEX','CHA'],Cle
 export const SKILLS=Object.freeze({Acrobatics:'DEX','Animal Handling':'WIS',Arcana:'INT',Athletics:'STR',Deception:'CHA',History:'INT',Insight:'WIS',Intimidation:'CHA',Investigation:'INT',Medicine:'WIS',Nature:'INT',Perception:'WIS',Performance:'CHA',Persuasion:'CHA',Religion:'INT','Sleight of Hand':'DEX',Stealth:'DEX',Survival:'WIS'});
 export function skillTraining(p,skill){return Array.isArray(p.skillProficiencies)&&p.skillProficiencies.includes(skill)?(Array.isArray(p.skillExpertise)&&p.skillExpertise.includes(skill)?2:1):0}
 export function skillTrained(p,skill){return skillTraining(p,skill)>0}
-export function setSkillTraining(p,skill,training){if(!Object.hasOwn(SKILLS,skill)||![0,1,2].includes(training))return {error:'Choose a skill and training level.'};const known=new Set((Array.isArray(p.skillProficiencies)?p.skillProficiencies:[]).filter(k=>Object.hasOwn(SKILLS,k))),expert=new Set((Array.isArray(p.skillExpertise)?p.skillExpertise:[]).filter(k=>known.has(k)));if(training){known.add(skill);if(training===2)expert.add(skill);else expert.delete(skill)}else{known.delete(skill);expert.delete(skill)}p.skillProficiencies=[...known];p.skillExpertise=[...expert];return {message:skill+' · '+['Untrained','Proficient','Expertise'][training]}}
+export function setSkillTraining(p,skill,training){if(!Object.hasOwn(SKILLS,skill)||![0,1,2].includes(training))return {error:'Choose a skill and training level.'};const known=new Set((Array.isArray(p.skillProficiencies)?p.skillProficiencies:[]).filter(k=>Object.hasOwn(SKILLS,k))),expert=new Set((Array.isArray(p.skillExpertise)?p.skillExpertise:[]).filter(k=>known.has(k)));if(training){known.add(skill);if(training===2)expert.add(skill);else expert.delete(skill)}else{known.delete(skill);expert.delete(skill)}p.skillProficiencies=[...known];p.skillExpertise=[...expert];p.skillTrainingCustomized=true;return {message:skill+' · '+['Untrained','Proficient','Expertise'][training]}}
 
 export function checkInfo(p,d){
  if(d?.kind==='skill'){if(!Object.hasOwn(SKILLS,d.skill))return null;return {ability:SKILLS[d.skill],trained:skillTraining(p,d.skill),label:d.skill}}
@@ -216,7 +216,7 @@ export function checkInfo(p,d){
 }
 // 2024 Free Rules: use the higher/lower of two d20s when Advantage/Disadvantage applies.
 // https://www.dndbeyond.com/sources/dnd/br-2024/playing-the-game
-export function characterCheck(p,d,random=Math.random){const q=checkInfo(p,d),mode=d?.mode??'normal';if(!q||!['normal','advantage','disadvantage'].includes(mode))return null;return {...d20(p,q.ability,q.trained,mode==='advantage'?1:mode==='disadvantage'?-1:0,random),label:q.label,mode}}
+export function characterCheck(p,d,random=Math.random){const q=checkInfo(p,d),mode=d?.mode??'normal';if(!q||!['normal','advantage','disadvantage'].includes(mode))return null;const result=d20(p,q.ability,q.trained,mode==='advantage'?1:mode==='disadvantage'?-1:0,random);if(d.kind==='skill'){result.modifier=skillModifier(p,d.skill);result.total=result.face+result.modifier}return {...result,label:q.label,mode}}
 export function setAbilities(p,scores){
  if(!scores||typeof scores!=='object'||!ABILITIES.every(k=>Number.isInteger(scores[k])&&scores[k]>=1&&scores[k]<=20))return {error:'Every ability must be a whole number from 1 to 20.'};
  const oldCon=modifier(p.abilities.CON),newCon=modifier(scores.CON),oldMax=p.maxHp;
@@ -227,3 +227,37 @@ export function setAbilities(p,scores){
 // The lesson is explicitly separate from standard D&D ability-score progression.
 export const NPC_LESSONS=Object.freeze({Priest:{ability:'WIS',label:'Quiet reflection'},Archivist:{ability:'INT',label:'Ancient lore'},Scout:{ability:'DEX',label:'Footwork'},Craftsperson:{ability:'STR',label:'Craftsmanship'},Herbalist:{ability:'CON',label:'Herbal remedy'},Merchant:{ability:'CHA',label:'Art of negotiation'}});
 export function learnNpc(p,role){const lesson=Object.hasOwn(NPC_LESSONS,role)?NPC_LESSONS[role]:null;if(!lesson||!p.abilities||p.earnedLessons?.includes(role)||p.abilities[lesson.ability]>=20)return null;const scores={...p.abilities,[lesson.ability]:p.abilities[lesson.ability]+1};const r=setAbilities(p,scores);if(r.error)return null;p.earnedLessons??=[];p.earnedLessons.push(role);return {ability:lesson.ability,score:scores[lesson.ability],label:lesson.label}}
+
+// Character skill lists and background proficiencies: 2024 Free Rules / SRD 5.2.1.
+// Character creation in this game retains the player's rolled ability scores;
+// these background presets implement the skill component, not every origin feat.
+export const CLASS_SKILLS=Object.freeze({
+ Barbarian:{count:2,skills:['Animal Handling','Athletics','Intimidation','Nature','Perception','Survival'],preferred:['Athletics','Survival']},
+ Bard:{count:3,skills:Object.keys(SKILLS),preferred:['Performance','Persuasion','Insight']},
+ Cleric:{count:2,skills:['History','Insight','Medicine','Persuasion','Religion'],preferred:['Medicine','Insight']},
+ Druid:{count:2,skills:['Animal Handling','Arcana','Insight','Medicine','Nature','Perception','Religion','Survival'],preferred:['Nature','Survival']},
+ Fighter:{count:2,skills:['Acrobatics','Animal Handling','Athletics','History','Insight','Intimidation','Persuasion','Perception','Survival'],preferred:['Athletics','Perception']},
+ Monk:{count:2,skills:['Acrobatics','Athletics','History','Insight','Religion','Stealth'],preferred:['Acrobatics','Insight']},
+ Paladin:{count:2,skills:['Athletics','Insight','Intimidation','Medicine','Persuasion','Religion'],preferred:['Persuasion','Insight']},
+ Ranger:{count:3,skills:['Animal Handling','Athletics','Insight','Investigation','Nature','Perception','Stealth','Survival'],preferred:['Perception','Survival','Stealth']},
+ Rogue:{count:4,skills:['Acrobatics','Athletics','Deception','Insight','Intimidation','Investigation','Perception','Persuasion','Sleight of Hand','Stealth'],preferred:['Stealth','Sleight of Hand','Perception','Acrobatics']},
+ Sorcerer:{count:2,skills:['Arcana','Deception','Insight','Intimidation','Persuasion','Religion'],preferred:['Persuasion','Arcana']},
+ Warlock:{count:2,skills:['Arcana','Deception','History','Intimidation','Investigation','Nature','Religion'],preferred:['Arcana','Deception']},
+ Wizard:{count:2,skills:['Arcana','History','Insight','Investigation','Medicine','Nature','Religion'],preferred:['Arcana','Investigation']}
+});
+export const CHARACTER_BACKGROUNDS=Object.freeze({Acolyte:['Insight','Religion'],Criminal:['Sleight of Hand','Stealth'],Sage:['Arcana','History'],Soldier:['Athletics','Intimidation']});
+export function suggestedBackground(cls){return ['Cleric','Paladin','Monk','Druid'].includes(cls)?'Acolyte':['Bard','Rogue','Warlock'].includes(cls)?'Criminal':['Wizard','Sorcerer'].includes(cls)?'Sage':'Soldier'}
+export function classExpertiseCount(cls,level=1){return cls==='Rogue'?(level>=6?4:2):cls==='Bard'?(level>=9?4:level>=2?2:0):cls==='Ranger'?(level>=9?3:level>=2?1:0):0}
+export function suggestCharacterTraining(cls,background=suggestedBackground(cls),level=1){const spec=CLASS_SKILLS[cls]||CLASS_SKILLS.Fighter,base=CHARACTER_BACKGROUNDS[background]||CHARACTER_BACKGROUNDS.Soldier,skills=[...new Set([...spec.preferred,...spec.skills])].filter(k=>!base.includes(k)).slice(0,spec.count);const expert=[...new Set([...spec.preferred,...skills,...base])].filter(k=>skills.includes(k)||base.includes(k)).slice(0,classExpertiseCount(cls,level));return {background,skills,expertise:expert}}
+export function validateCharacterTraining(cls,selection,level=1){
+ if(!Object.hasOwn(CLASS_SKILLS,cls)||!selection||!Object.hasOwn(CHARACTER_BACKGROUNDS,selection.background))return {error:'Choose a valid class and background.'};
+ const spec=CLASS_SKILLS[cls],base=CHARACTER_BACKGROUNDS[selection.background],skills=selection.skills,expert=selection.expertise;
+ if(!Array.isArray(skills)||skills.length!==spec.count||new Set(skills).size!==skills.length||skills.some(k=>!spec.skills.includes(k)||base.includes(k)))return {error:'Choose '+spec.count+' different class skills, excluding your background proficiencies.'};
+ const all=[...base,...skills],count=classExpertiseCount(cls,level);
+ if(!Array.isArray(expert)||expert.length!==count||new Set(expert).size!==expert.length||expert.some(k=>!all.includes(k)))return {error:'Choose '+count+' trained skills for Expertise.'};
+ return {background:selection.background,skillProficiencies:all,skillExpertise:expert.slice()}
+}
+export function skillModifier(p,skill){const training=skillTraining(p,skill);return modifier(p.abilities[SKILLS[skill]])+training*p.proficiency+(!training&&(p.classes?.Bard||0)>=2?Math.floor(p.proficiency/2):0)}
+
+export function canChooseStartingTraining(p){return !!p&&!p.background&&!p.skillTrainingCustomized&&!(p.skillProficiencies?.length)&&!(p.skillExpertise?.length)}
+export function chooseStartingTraining(p,selection){if(!canChooseStartingTraining(p))return {error:'Starting training has already been set. Ask your Dungeon Master to adjust it.'};const r=validateCharacterTraining(p.className,selection,p.classes?.[p.className]||1);if(r.error)return r;Object.assign(p,r);return {message:'Character training saved.'}}

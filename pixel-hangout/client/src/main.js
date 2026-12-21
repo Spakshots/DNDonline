@@ -13,7 +13,7 @@ import { RACES } from '/shared/races.js';
 import { TILE,COLS,ROWS,interactions,zoneInfo,worldLocations } from '/shared/map.js';
 import { drawCharacter,drawEquipment,paintMysticForest,paintZone,FRAME_W,FRAME_H } from './art.js';
 import {gearInfo,equipmentFor,armorClass,armorEligible,RARITIES,weaponTrained} from '/shared/equipment.js';
-import {CLASSES,ABILITIES,ITEMS,XP_THRESHOLDS,defaultScores,canMulticlass,levelForXP,SERVICES,servicesFor,merchantProfile,modifier,sellPrice,marketPrice,validPriceMultiplier,xpProgress,itemRestriction} from '/shared/rules.js';
+import {CLASSES,ABILITIES,ITEMS,XP_THRESHOLDS,defaultScores,canMulticlass,levelForXP,SERVICES,servicesFor,merchantProfile,modifier,sellPrice,marketPrice,validPriceMultiplier,xpProgress,itemRestriction,activeBigotTax} from '/shared/rules.js';
 import {DEFAULT_ENVIRONMENT,environmentFor} from '/shared/environment.js';
 import { applyLightPeriod,setEnvironment,getEnvironment } from './light-cycle.js';
 import {abilityProfile,listAbilities} from '/shared/custom-abilities.js';
@@ -49,12 +49,12 @@ setupWorldDice(socket,()=>selfId,log);
 const scene=()=>game?.scene.getScene('world');
 const show=text=>{status.textContent=text;status.hidden=false};
 const online=()=>{};
-let profile=null,priceMultiplier=1;window.realmPriceMultiplier=()=>priceMultiplier;
+let profile=null,priceMultiplier=1;window.realmPriceMultiplier=()=>priceMultiplier;window.realmTaxFactor=()=>activeBigotTax(profile);window.realmTaxNote=()=>activeBigotTax(profile)===1.5?'Bigot Tax · 1.5× · '+Math.max(1,Math.ceil((profile.bigotTaxUntil-Date.now())/60000))+' min remaining':'';
 const createButton=(text,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=text;b.onclick=fn;return b};
 function refreshPlayer(p){
  if(!p)return;const previous=profile;profile={...profile,...p};p=profile;const max=Math.max(1,p.maxHp||10),hp=Math.max(0,Math.min(max,p.hp??10)),food=Math.max(0,Math.min(100,p.hunger??100));
  $('health-fill').style.width=(hp/max*100)+'%';$('health-num').textContent=hp+' / '+max;$('health-fill').parentElement.setAttribute('aria-valuemax',String(max));$('health-fill').parentElement.setAttribute('aria-valuenow',String(hp));$('player-level').textContent='Lv. '+(p.level||1);
- renderXP(p,previous);document.querySelector('.hunger-wrap').hidden=p.rules?.hunger===false;
+ renderXP(p,previous);if(previous&&activeBigotTax(previous)!==activeBigotTax(p)){window.refreshCustomNpcPrices?.();tabletop.refreshPrices?.()}document.querySelector('.hunger-wrap').hidden=p.rules?.hunger===false;
  $('hunger-num').textContent=food+' / 100';$('hunger-fill').style.width=food+'%';$('hunger-fill').parentElement.setAttribute('aria-valuenow',String(food));
  const gear=equipmentFor(p);renderCustomMini(p);const w=scene();if(w?.me&&p.id===selfId){w.me.equipment=gear;w.me.ghost=!!p.ghost}
  for(const id of ['dm-ghost-toggle','dm-ghost-quick']){$(id).setAttribute('aria-pressed',String(!!p.ghost));$(id).textContent=p.ghost?'Disable ghost mode':'Enable ghost mode'}const coin=(p.gold||0)+' GP';$('hud-wallet').replaceChildren(itemLabel('gold',coin));$('merchant-gold').replaceChildren(itemLabel('gold','Your gold: '+coin));const boardGold=$('board-service-gold');if(boardGold)boardGold.replaceChildren(itemLabel('gold','Your gold: '+coin));
@@ -66,7 +66,7 @@ function renderXP(p,previous){const x=xpProgress(p),bar=$('xp-hud');$('xp-hud-fi
 $('xp-hud').onclick=()=>{dmSheet=null;modal('sheet-panel');if(!$('sheet-panel').hidden){sheet();$('sheet-progression')?.scrollIntoView({block:'nearest'})}};
 setupCustomNpcs({socket,scene:()=>scene(),onProfile:refreshPlayer,getPosition:()=>scene()?.me,onClose:()=>{$('dm-advanced-panel').hidden=false}});
 function request(event,data){
- if(event==='building-service'){data={...data,priceMultiplier};const me=scene()?.me;if(me)socket.emit('move',{x:me.x,y:me.y,zone:me.zone,facing:me.facing,moving:false})}
+ if(event==='building-service'){data={...data,priceMultiplier,taxFactor:window.realmTaxFactor()};const me=scene()?.me;if(me)socket.emit('move',{x:me.x,y:me.y,zone:me.zone,facing:me.facing,moving:false})}
  if(event==='roll-check'||event==='dm-roll-check'){$('sheet-panel').hidden=true;$('action-dropdown').hidden=true;$('character-toggle').setAttribute('aria-expanded','false');document.activeElement?.blur?.()}
  socket.timeout(4000).emit(event,data,(err,r)=>{if(err||r?.error){show(r?.error||'Action timed out');sound('error');return}if(event==='ability-dice'){$('action-dropdown').hidden=true;$('character-toggle').setAttribute('aria-expanded','false');document.activeElement?.blur?.()}if(r?.profile)refreshPlayer(r.profile);if(r?.message){sound('join');show(r.message);setTimeout(()=>{if(status.textContent===r.message)status.hidden=true},2400)}});
 }
@@ -171,8 +171,8 @@ socket.on('progression-notice',d=>{if(d?.message)log(d.message,true)});
 function drawBuildingService(){
  const z=zoneInfo(scene()?.zone);if(z?.biome!=='interior')return;
  $('service-title').textContent=z.name;const list=$('service-content');list.replaceChildren();
- const merchant=merchantProfile(z.id);if(merchant){const subtitle=document.createElement('small');subtitle.className='merchant-specialty';subtitle.textContent=merchant.role+' · '+merchant.specialty;list.append(subtitle)}
- for(const option of servicesFor(z.building.kind,z.id)){const row=document.createElement('div');row.className='item-row';const label=itemDisclosure(serviceIcon(option.id),option.name,'service:'+option.id,serviceDetails(option));const price=marketPrice(option.price,priceMultiplier),purchase=createButton(price?'Buy · '+price+' GP':'Use · Free',()=>request('building-service',{id:option.id}));purchase.disabled=price>(profile?.gold||0);if(purchase.disabled)purchase.title='Not enough gold';row.append(label,purchase);list.append(row)}
+ const taxNote=window.realmTaxNote();if(taxNote){const tax=document.createElement('p');tax.className='merchant-tax';tax.dataset.taxNote='';tax.textContent=taxNote;list.append(tax)}const merchant=merchantProfile(z.id);if(merchant){const subtitle=document.createElement('small');subtitle.className='merchant-specialty';subtitle.textContent=merchant.role+' · '+merchant.specialty;list.append(subtitle)}
+ for(const option of servicesFor(z.building.kind,z.id)){const row=document.createElement('div');row.className='item-row';const label=itemDisclosure(serviceIcon(option.id),option.name,'service:'+option.id,serviceDetails(option));const price=marketPrice(option.price,priceMultiplier,window.realmTaxFactor()),purchase=createButton(price?'Buy · '+price+' GP':'Use · Free',()=>request('building-service',{id:option.id}));purchase.disabled=price>(profile?.gold||0);if(purchase.disabled)purchase.title='Not enough gold';row.append(label,purchase);list.append(row)}
  if(z.building.kind==='shop'){
   const heading=document.createElement('h3');heading.textContent='Sell items';list.append(heading);
   const inventory=profile?.inventory||{},equipped=equipmentFor(profile);
@@ -193,6 +193,9 @@ socket.on('connect',()=>{$('connection').textContent='Realm connected';$('connec
 socket.on('realm-resume',data=>{if(!selfId&&data?.id){joining=false;enter(data)}});
 socket.on('connect_error',()=>{$('connection').textContent='Waiting for realm…';$('connection').classList.remove('online')});
 socket.on('disconnect',()=>{if(selfId){show('Connection lost. Reload to rejoin.');sound('error')}else{$('connection').textContent='Reconnecting…';$('connection').classList.remove('online')}});
+socket.on('conduct-notice',d=>{if(d?.until&&profile){refreshPlayer({bigotTaxUntil:d.until});window.worldNotice?.(d.message);sound('error')}});
+socket.on('npc-recoil',d=>{const w=scene();if(w?.zone===d?.zone&&w.me&&Math.hypot(w.me.x-d.x,w.me.y-d.y)<190){w.population?.recoil(d);sound('npc-gasp')}});
+let lastTaxFactor=1;setInterval(()=>{const factor=window.realmTaxFactor();if(factor!==lastTaxFactor){lastTaxFactor=factor;if(!$('service-panel').hidden)drawBuildingService();window.refreshCustomNpcPrices?.();tabletop.refreshPrices?.()}for(const line of document.querySelectorAll('[data-tax-note]')){const note=window.realmTaxNote();line.textContent=note;line.hidden=!note}},5000);
 socket.on('chat',m=>{log(m.name+': '+m.text);scene()?.say?.(m.id,m.text);if(m.id===selfId)sound('chat')});
 socket.on('action',m=>{const action=RACES[m.race]?.actions?.[m.n];if(!action)return;scene()?.act?.(m.id,action);sound('spell')});
 let lastAction=0,lastChat=0,lastJump=0;

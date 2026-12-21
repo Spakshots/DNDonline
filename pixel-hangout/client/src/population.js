@@ -2,6 +2,7 @@
 // NPCs deliberately have NO overhead text. The world keeps player labels unchanged.
 import {populationFor,npcPosition,nearbyPopulation} from '/shared/population.js';
 import {npcNearby} from '/shared/custom-npcs.js';
+import {canStand} from '/shared/map.js';
 import {RACES} from '/shared/races.js';
 
 function chestArt(g,style,open){
@@ -31,7 +32,7 @@ function chestArt(g,style,open){
 }
 export class PopulationView {
  constructor(scene,zone,claims=[]){
-  this.scene=scene;this.zone=zone;this.npcs=[];this.custom=[];this.caches=[];
+  this.scene=scene;this.zone=zone;this.npcs=[];this.custom=[];this.caches=[];this.reactions=new Map();
   this.claims=new Set(Array.isArray(claims)?claims:[]);
   const data=populationFor(zone),now=Date.now();
   for(const npc of data.npcs){
@@ -67,18 +68,37 @@ export class PopulationView {
   if(!c.open){c.open=true;chestArt(c.body,c.item.style,true)}
   if(!this.scene.reduced)c.openedAt=Date.now();
  }
+ // Brief visual recoil. Each NPC follows a collision-safe path away from the
+ // speaker, then returns to its original route; no permanent NPC edits or rewards.
+ recoil(event){
+  const ids=new Set(event.npcs||[]),now=Date.now();
+  for(const n of [...this.npcs,...this.custom]){
+   if(!ids.has(n.npc.id))continue;const p={x:n.box.x,y:n.box.y},a=Math.atan2(p.y-event.y,p.x-event.x),options=[0,.55,-.55,1.1,-1.1,Math.PI];
+   let best={x:0,y:0},length=0;
+   for(const off of options){const angle=a+off;let safe=0;for(let d=3;d<=55;d+=3){if(!canStand(p.x+Math.cos(angle)*d,p.y+Math.sin(angle)*d,this.zone))break;safe=d}if(safe>length){length=safe;best={x:Math.cos(angle)*safe,y:Math.sin(angle)*safe}}}
+   const marker=this.scene.add.text(0,-34,'!',{fontFamily:'Pixelify',fontSize:'11px',color:'#ffe6ac',stroke:'#243427',strokeThickness:2}).setOrigin(.5,1);
+   n.box.add(marker);const prior=this.reactions.get(n.npc.id);prior?.marker?.destroy();this.reactions.set(n.npc.id,{at:now,dx:best.x,dy:best.y,marker,anchor:p})
+  }
+ }
+ reacted(n,now){
+  const r=this.reactions.get(n.npc.id);if(!r)return false;
+  const elapsed=now-r.at;if(elapsed>=2800){r.marker.destroy();this.reactions.delete(n.npc.id);return false}
+  const f=elapsed<250?0:elapsed<1000?(elapsed-250)/750:elapsed<1550?1:Math.max(0,1-(elapsed-1550)/1250);
+  const x=r.anchor.x+r.dx*f,y=r.anchor.y+r.dy*f,facing=Math.abs(r.dx)>Math.abs(r.dy)?'side':r.dy>=0?'down':'up';
+  n.box.setPosition(x,y).setDepth(y);n.sprite.setFlipX(r.dx<0);n.sprite.setFrame((elapsed>250&&elapsed<2400?facing+Math.floor(elapsed/95)%4:facing+'Idle0'));r.marker.setVisible(elapsed<750);return true;
+ }
  near(x,y,now=Date.now()){
-  const ordinary=nearbyPopulation(this.zone,x,y,[...this.claims],now),custom=this.custom.map(c=>c.npc).filter(n=>npcNearby({zone:this.zone,x,y},n,39)).map(n=>({id:n.id,x:n.x,y:n.y,kind:'npc',distance:Math.hypot(x-n.x,y-n.y),label:'Talk to '+n.role}));return [ordinary,...custom].filter(Boolean).sort((a,b)=>a.distance-b.distance)[0]||null;
+  const ordinary=nearbyPopulation(this.zone,x,y,[...this.claims],now),custom=this.custom.map(c=>c.npc).filter(n=>npcNearby({zone:this.zone,x,y},n,39)).map(n=>({id:n.id,x:n.x,y:n.y,kind:'npc',distance:Math.hypot(x-n.x,y-n.y),label:'Talk to '+n.role}));return [ordinary,...custom].filter(Boolean).filter(n=>!this.reactions.has(n.id)).sort((a,b)=>a.distance-b.distance)[0]||null;
  }
  update(now=Date.now()){
-  for(const {npc,box,sprite} of this.npcs){
+  for(const n of this.npcs){const {npc,box,sprite}=n;if(this.reacted(n,now))continue;
    const p=npcPosition(npc,now);
    const dir=p.facing==='left'||p.facing==='right'?'side':p.facing,
     phase=p.moving?Math.floor((now+npc.phase)/160)%4:Math.floor((now+npc.phase)/600)%4;
    sprite.setFrame(p.moving?dir+phase:dir+'Idle'+(this.scene.reduced?0:phase)).setFlipX(p.facing==='left');
    box.setPosition(p.x,p.y).setDepth(p.y);
   }
-  for(const {npc,sprite,box} of this.custom){const dir=npc.facing==='left'||npc.facing==='right'?'side':npc.facing||'down',walk=now-(npc.movedAt||0)<400||Math.hypot(box.x-npc.x,box.y-npc.y)>1,phase=this.scene.reduced?0:Math.floor(now/(walk?160:600))%4;sprite.setFrame(walk?dir+phase:dir+'Idle'+phase).setFlipX(npc.facing==='left');if(Math.hypot(box.x-npc.x,box.y-npc.y)>60)box.setPosition(npc.x,npc.y);else box.setPosition(box.x+(npc.x-box.x)*.2,box.y+(npc.y-box.y)*.2);box.setDepth(box.y)}
+  for(const n of this.custom){const {npc,sprite,box}=n;if(this.reacted(n,now))continue;const dir=npc.facing==='left'||npc.facing==='right'?'side':npc.facing||'down',walk=now-(npc.movedAt||0)<400||Math.hypot(box.x-npc.x,box.y-npc.y)>1,phase=this.scene.reduced?0:Math.floor(now/(walk?160:600))%4;sprite.setFrame(walk?dir+phase:dir+'Idle'+phase).setFlipX(npc.facing==='left');if(Math.hypot(box.x-npc.x,box.y-npc.y)>60)box.setPosition(npc.x,npc.y);else box.setPosition(box.x+(npc.x-box.x)*.2,box.y+(npc.y-box.y)*.2);box.setDepth(box.y)}
   for(const c of this.caches){
    const g=c.sparkle;g.clear();if(this.scene.reduced)continue;
    if(c.open){
@@ -101,6 +121,6 @@ export class PopulationView {
  destroy(){
   for(const n of [...this.npcs,...this.custom])n.box.destroy();this.custom.length=0;
   for(const c of this.caches){c.body.destroy();c.sparkle.destroy()}
-  this.npcs.length=0;this.caches.length=0;
+  this.npcs.length=0;this.caches.length=0;this.reactions.clear();
  }
 }

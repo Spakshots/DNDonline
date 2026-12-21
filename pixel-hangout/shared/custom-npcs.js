@@ -3,7 +3,7 @@
 import {worldLocations,zoneInfo,teleportSpots,canStand,interactions} from './map.js';
 import {populationFor,npcPosition} from './population.js';
 import {RACES} from './races.js';
-import {ITEMS,addItem,awardXP,marketPrice} from './rules.js';
+import {ITEMS,addItem,awardXP,marketPrice,activeBigotTax} from './rules.js';
 import {BASE_GEAR,RARITIES,gearInfo,gearKey,equipmentFor} from './equipment.js';
 const own=(o,k)=>Object.hasOwn(o,k),integer=(n,min,max)=>Number.isInteger(n)&&n>=min&&n<=max,point=(p)=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y);
 const clean=(v,n)=>typeof v==='string'?v.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,n):'';
@@ -43,21 +43,21 @@ export function npcNearby(p,n,radius=44){
  if(!p||!n||p.zone!==n.zone||!point(p)||near(p,n)>radius||!canStand(p.x,p.y,p.zone))return false;
  const count=Math.max(1,Math.ceil(near(p,n)/4));for(let i=0;i<=count;i++){if(!canStand(p.x+(n.x-p.x)*i/count,p.y+(n.y-p.y)*i/count,p.zone))return false}return true;
 }
-export function customNpcInfo(p,n,multiplier=1){
+export function customNpcInfo(p,n,multiplier=1,now=Date.now()){
  if(!npcNearby(p,n))return {error:'Move closer to this NPC.'};
  const q=p.customQuests?.[n.id]||null,quest=n.quest?{...n.quest,accepted:!!q,completed:q==='complete'}:null;
- return {customNpc:{...publicNpc(n),name:n.name,dialogue:n.dialogue,stock:n.stock.filter(s=>gearInfo(s.key)?.rarity!=='mythic').map(s=>({...s,basePrice:s.price,price:marketPrice(s.price,multiplier),name:itemName(s.key)})),quest}};
+ return {customNpc:{...publicNpc(n),name:n.name,dialogue:n.dialogue,stock:n.stock.filter(s=>gearInfo(s.key)?.rarity!=='mythic').map(s=>({...s,basePrice:s.price,price:marketPrice(s.price,multiplier,activeBigotTax(p,now)),name:itemName(s.key)})),quest}};
 }
-export function customNpcAction(p,n,action,key,multiplier=1){
+export function customNpcAction(p,n,action,key,multiplier=1,now=Date.now()){
  if(!npcNearby(p,n))return {error:'Move closer to this NPC.'};if(p.ghost)return {error:'Exit ghost mode before trading or accepting quests.'};
- if(action==='buy'){const line=n.stock.find(s=>s.key===key);if(!line||line.count<1||gearInfo(key)?.rarity==='mythic')return {error:'Item unavailable. Mythic gear is earned in major encounters.'};const price=marketPrice(line.price,multiplier);if(p.gold<price)return {error:'Not enough gold.'};if((p.inventory[key]||0)>=999)return {error:'Inventory limit reached.'};p.gold-=price;line.count--;addItem(p,key);return {...customNpcInfo(p,n,multiplier),message:'Purchased '+itemName(key)+' for '+price+' GP.'}}
+ if(action==='buy'){const line=n.stock.find(s=>s.key===key);if(!line||line.count<1||gearInfo(key)?.rarity==='mythic')return {error:'Item unavailable. Mythic gear is earned in major encounters.'};const price=marketPrice(line.price,multiplier,activeBigotTax(p,now));if(p.gold<price)return {error:'Not enough gold.'};if((p.inventory[key]||0)>=999)return {error:'Inventory limit reached.'};p.gold-=price;line.count--;addItem(p,key);return {...customNpcInfo(p,n,multiplier,now),message:'Purchased '+itemName(key)+' for '+price+' GP.'}}
  if(!n.quest)return {error:'No quest available.'};p.customQuests??={};if(p.customQuests[n.id]==='complete')return {error:'Quest already completed.'};
- if(action==='accept'){if(p.customQuests[n.id])return {error:'Quest already accepted.'};p.customQuests[n.id]='accepted';return {...customNpcInfo(p,n,multiplier),message:'Quest accepted: '+n.quest.title}}
+ if(action==='accept'){if(p.customQuests[n.id])return {error:'Quest already accepted.'};p.customQuests[n.id]='accepted';return {...customNpcInfo(p,n,multiplier,now),message:'Quest accepted: '+n.quest.title}}
  if(action!=='complete'||p.customQuests[n.id]!=='accepted')return {error:'Accept the quest first.'};const q=n.quest;
  if(q.requiredItem){if((p.inventory[q.requiredItem]||0)<q.requiredCount)return {error:'Bring '+q.requiredCount+' × '+itemName(q.requiredItem)+'.'};
   if(Object.values(equipmentFor(p)).includes(q.requiredItem)&&(p.inventory[q.requiredItem]||0)<=q.requiredCount)return {error:'Unequip the requested item first.'};
  }
  if(q.rewardItem&&((p.inventory[q.rewardItem]||0)-(q.requiredItem===q.rewardItem?q.requiredCount:0))>=999)return {error:'Inventory limit reached.'};
  if(q.requiredItem){p.inventory[q.requiredItem]-=q.requiredCount;if(p.inventory[q.requiredItem]<=0)delete p.inventory[q.requiredItem]}
- p.gold+=q.gold;awardXP(p,q.xp);if(q.rewardItem)addItem(p,q.rewardItem);p.customQuests[n.id]='complete';return {...customNpcInfo(p,n,multiplier),message:'Quest completed: +'+q.gold+' GP · +'+q.xp+' XP'+(q.rewardItem?' · '+itemName(q.rewardItem):'')}
+ p.gold+=q.gold;awardXP(p,q.xp);if(q.rewardItem)addItem(p,q.rewardItem);p.customQuests[n.id]='complete';return {...customNpcInfo(p,n,multiplier,now),message:'Quest completed: +'+q.gold+' GP · +'+q.xp+' XP'+(q.rewardItem?' · '+itemName(q.rewardItem):'')}
 }

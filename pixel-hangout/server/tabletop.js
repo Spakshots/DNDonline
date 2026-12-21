@@ -3,7 +3,7 @@ import {createHash,randomBytes,randomInt,timingSafeEqual} from 'node:crypto';
 import {snapshotTransition} from '../shared/session-snapshots.js';
 import {controlEnemy} from '../shared/possession.js';
 import {triggerTransition} from '../shared/event-triggers.js';
-import {validPriceMultiplier,quoteMatches} from '../shared/rules.js';
+import {validPriceMultiplier,quoteMatches,taxQuoteMatches} from '../shared/rules.js';
 import {environmentFor} from '../shared/environment.js';
 import {visibleAbilities} from '../shared/custom-abilities.js';
 import {syncTokenGear,tokenRoster,preserveTokenFields,assignToken,setTokenStats,moveToken,setTokenAttack,resolveAttack,tokenAction} from '../shared/tabletop-tokens.js';
@@ -165,7 +165,7 @@ export function attachTabletop(io,{getPlayer=()=>null,getPlayers=()=>[],getWorld
    const n=objects.get(d?.id);if(n?.type==='npc'&&!n.hidden&&Math.hypot(e.x-boardNpcPosition(n,[...objects.values()]).x,e.y-boardNpcPosition(n,[...objects.values()]).y)<.13)return ack({message:(n.label||'Resident')+': Safe travels, adventurer.'});
    ack({error:'Walk closer to the resident.'});
   });
-  s.on('board-service',(d,ack)=>{if(typeof ack==='function'&&!quoteMatches(d?.priceMultiplier,priceMultiplier))return ack({error:'Prices changed. Review the new prices.'});
+  s.on('board-service',(d,ack)=>{if(typeof ack==='function'&&(!quoteMatches(d?.priceMultiplier,priceMultiplier)||!taxQuoteMatches(d?.taxFactor,getPlayer(s.id))))return ack({error:'Prices changed. Review the new prices.'});
    if(typeof ack!=='function')return;const e=explorers.get(s.id),p=getPlayer(s.id),b=e?.inside&&objects.get(e.inside);if(!p||!b||Math.hypot(e.x-.5,e.y-.28)>.18)return ack({error:'Walk closer to the resident.'});
    const r=service(p,kind(b),d?.id,'board:'+b.id,Date.now(),priceMultiplier);if(!r.error){const {visited,studied,quests,travelDistance,lastRest,...profile}=p;s.emit('profile',profile)}ack(r);
   });

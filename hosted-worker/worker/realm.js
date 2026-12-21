@@ -1,3 +1,4 @@
+import {abusiveChat,profaneChat,applyConductTax} from './chat-moderation.js';
 import {giftItems,transferGift,transferGifts} from '../shared/item-transfer.js';
 // Worker-side pure realm/event logic. Used with an optimistic D1 transaction; no Node APIs.
 import {snapshotTransition} from '../shared/session-snapshots.js';
@@ -8,9 +9,9 @@ import {changeAbility,rollAbility,visibleAbilities} from '../shared/custom-abili
 import {createAbilityRoll,validateAssignment} from '../shared/ability-rolls.js';
 import {SPAWN,canStand,findInteraction,zoneInfo,worldLocations,teleportSpots,nearInteriorService} from '../shared/map.js';
 import {RACES} from '../shared/races.js';
-import {newCharacter,travel,explore,recordVisit,useItem,service,levelUp,levelDown,selectSubclass,characterCheck,setAbilities,SERVICES,campaignRules,validPriceMultiplier,quoteMatches} from '../shared/rules.js';
+import {newCharacter,travel,explore,recordVisit,useItem,service,levelUp,levelDown,selectSubclass,characterCheck,setAbilities,SERVICES,campaignRules,validPriceMultiplier,quoteMatches,taxQuoteMatches} from '../shared/rules.js';
 import {editNpc,publicNpc,customNpcInfo,customNpcAction} from '../shared/custom-npcs.js';
-import {claimLoot,talkToNpc} from '../shared/population.js';
+import {claimLoot,talkToNpc,populationFor,npcPosition} from '../shared/population.js';
 import {equipmentFor,equipGear} from '../shared/equipment.js';
 import {syncTokenGear,tokenRoster,preserveTokenFields,assignToken,setTokenStats,moveToken,setTokenAttack,resolveAttack,tokenAction} from '../shared/tabletop-tokens.js';
 import {normalizeTurns,reconcileInitiative,changeTurn,visibleInitiative} from '../shared/initiative.js';
@@ -29,7 +30,7 @@ const obstacle=(b,x,y)=>b.objects.some(o=>['building','wall'].includes(o.type)&&
 const roomBlocked=(x,y)=>x<.085||x>.915||y<.20||y>.94||[.17,.72].some(a=>[.33,.63].some(b=>x>a&&x<a+.11&&y>b&&y<b+.13));
 const buildingKind=b=>/inn|tavern|lodge|hotel/i.test(b?.label)?'inn':/market|shop|trader|smith|merchant/i.test(b?.label)?'shop':/temple|church|shrine|chapel/i.test(b?.label)?'temple':/hall|guild|palace/i.test(b?.label)?'hall':/library|study|school/i.test(b?.label)?'study':'home';
 export const publicPlayer=p=>({id:p.id,name:p.name,race:p.race,x:p.x,y:p.y,zone:p.zone,facing:p.facing,moving:p.moving,level:p.level,equipment:equipmentFor(p)});
-export function privateProfile(p){if(!p)return null;const {studied,quests,travelDistance,lastRest,_moveAt,_updatedAt,_lastAct,_lastJump,_lastDice,_lastWhisper,_lastGift,_giftReceipts,...safe}=p;return {...safe,equipment:equipmentFor(p)}}
+export function privateProfile(p){if(!p)return null;const {studied,quests,travelDistance,lastRest,_moveAt,_updatedAt,_lastAct,_lastJump,_lastDice,_lastWhisper,_lastGift,_giftReceipts,_lastConductReaction,...safe}=p;return {...safe,equipment:equipmentFor(p)}}
 const publicExplorer=e=>({id:e.id,name:e.name,race:e.race,x:e.x,y:e.y,inside:e.inside,moving:e.moving,facing:e.facing,at:e.at});
 export function roster(s,id,live){return Object.values(s.players).filter(p=>p.id===id||live.has(p.id)&&!p.ghost).map(p=>p.id===id?privateProfile(p):publicPlayer(p))}
 const rollInt=n=>{const range=0x100000000,ceil=range-range%n,r=new Uint32Array(1);do{crypto.getRandomValues(r)}while(r[0]>=ceil);return r[0]%n+1};
@@ -277,7 +278,7 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
    if(e.inside&&Math.hypot(e.x-.5,e.y-.28)<.18){const o=b.objects.find(o=>o.id===e.inside);return {changed:false,ack:{message:'Welcome to '+(o?.label||'the house')+'. How can I help?',options:SERVICES[buildingKind(o)]}}}
    const o=b.objects.find(o=>o.id===d?.id&&o.type==='npc'&&!o.hidden);if(o){const n=boardNpcPosition(o,b.objects,now);if(Math.hypot(e.x-n.x,e.y-n.y)<.13)return {changed:false,ack:{message:(o.label||'Resident')+': Safe travels, adventurer.'}}}return no('Walk closer to the resident.')
   }
-  if(event==='board-service'){if(!quoteMatches(d?.priceMultiplier,s.priceMultiplier||1))return no('Prices changed. Review the new prices.');
+  if(event==='board-service'){if((!quoteMatches(d?.priceMultiplier,s.priceMultiplier||1)||!taxQuoteMatches(d?.taxFactor,p,now)))return no('Prices changed. Review the new prices.');
    const o=b.objects.find(o=>o.id===e.inside&&o.type==='building'&&!o.hidden);if(!o||Math.hypot(e.x-.5,e.y-.28)>.18)return no('Walk closer to the resident.');
    const r=service(p,buildingKind(o),d?.id,'board:'+o.id,now,s.priceMultiplier||1);if(r.error)return no(r.error);p._updatedAt=now;return yes({...r,profile:privateProfile(p)});
   }
@@ -292,11 +293,19 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
   if(now-(p._lastAct||0)<550)return no('Wait a moment.');
   if(p.ghost&&event==='chat')return no('Exit ghost mode to chat publicly.');
   const message=event==='chat'?text(d,120):null;if(event==='chat'&&!message||event==='action'&&d!==0&&d!==1)return no('Invalid action');
+  if(event==='chat'&&(abusiveChat(message)||profaneChat(message))){
+   const slur=abusiveChat(message),until=slur?applyConductTax(p,now):null;if(slur){p._lastAct=now;p._updatedAt=now}
+   if(now-(p._lastConductReaction||0)>=8000){p._lastConductReaction=now;
+    const nearby=[...populationFor(p.zone).npcs.map(n=>({id:n.id,...npcPosition(n,now)})),...(s.customNpcs||[]).filter(n=>n.zone===p.zone)].filter(n=>Math.hypot(p.x-n.x,p.y-n.y)<=130).map(n=>n.id);
+    if(nearby.length)for(const q of Object.values(s.players))if(live.has(q.id)&&q.zone===p.zone&&Math.hypot(q.x-p.x,q.y-p.y)<=200)appendEvent(s,'npc-recoil',{zone:p.zone,x:p.x,y:p.y,npcs:nearby,at:now},q.id);
+   }
+   if(slur){appendEvent(s,'conduct-notice',{message:'Abusive chat blocked. Bigot Tax: +50% merchant purchase prices for 20 minutes.',until},id);return yes({profile:privateProfile(p),blocked:true})}
+  }
   p._lastAct=now;appendEvent(s,event,event==='chat'?{id,name:p.name,text:message}:{id,name:p.name,race:p.race,n:d},p.ghost?id:null);return yes();
  }
  if(event==='jump'){if(now-(p._lastJump||0)<500)return no('Wait a moment.');p._lastJump=now;appendEvent(s,event,{id},p.ghost?id:null);return yes()}
- if(event==='talk-npc'){const custom=(s.customNpcs||[]).find(n=>n.id===d?.id);if(custom){const r=customNpcInfo(p,custom,s.priceMultiplier||1);return {changed:false,ack:r}}const r=talkToNpc(p,d?.id,now);if(r.lesson){appendEvent(s,'progression-notice',{message:(p.ghost?'Dungeon Master':p.name)+' · +1 '+r.lesson.ability},p.ghost?id:null);p._updatedAt=now;for(const o of b.objects)syncTokenGear(o,p);b.revision++;return yes({...r,profile:privateProfile(p)})}return {changed:false,ack:r}}
- if(event==='custom-npc-action'){if(d?.action==='buy'&&!quoteMatches(d?.priceMultiplier,s.priceMultiplier||1))return no('Prices changed. Review the new prices.');const n=(s.customNpcs||[]).find(n=>n.id===d?.id);if(!n)return no('NPC not found.');const r=customNpcAction(p,n,d?.action,d?.key,s.priceMultiplier||1);if(r.error)return no(r.error);p._updatedAt=now;return yes({...r,profile:privateProfile(p)})}
+ if(event==='talk-npc'){const custom=(s.customNpcs||[]).find(n=>n.id===d?.id);if(custom){const r=customNpcInfo(p,custom,s.priceMultiplier||1,now);return {changed:false,ack:r}}const r=talkToNpc(p,d?.id,now);if(r.lesson){appendEvent(s,'progression-notice',{message:(p.ghost?'Dungeon Master':p.name)+' · +1 '+r.lesson.ability},p.ghost?id:null);p._updatedAt=now;for(const o of b.objects)syncTokenGear(o,p);b.revision++;return yes({...r,profile:privateProfile(p)})}return {changed:false,ack:r}}
+ if(event==='custom-npc-action'){if(d?.action==='buy'&&(!quoteMatches(d?.priceMultiplier,s.priceMultiplier||1)||!taxQuoteMatches(d?.taxFactor,p,now)))return no('Prices changed. Review the new prices.');const n=(s.customNpcs||[]).find(n=>n.id===d?.id);if(!n)return no('NPC not found.');const r=customNpcAction(p,n,d?.action,d?.key,s.priceMultiplier||1,now);if(r.error)return no(r.error);p._updatedAt=now;return yes({...r,profile:privateProfile(p)})}
  if(event==='gift-options')return {changed:false,ack:{items:giftItems(p,{includeUnavailable:true}),recipients:Object.values(s.players).filter(q=>q.id!==id&&!q.ghost&&live.has(q.id)).map(q=>({id:q.id,name:q.name}))}};
  if(event==='give-item'){
   if(typeof d?.giftId!=='string'||!/^[-a-zA-Z0-9]{12,80}$/.test(d.giftId))return no('Invalid gift identifier.');
@@ -333,7 +342,7 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
  else if(event==='use-item')r=useItem(p,d?.id,()=> (rollInt(0x1000000)-1)/0x1000000);
  else if(event==='level-up')r=levelUp(p,d?.className);
  else if(event==='subclass')r=selectSubclass(p,d?.className);
- else if(event==='building-service'){if(!quoteMatches(d?.priceMultiplier,s.priceMultiplier||1))return no('Prices changed. Review the new prices.');const z=zoneInfo(p.zone);if(z?.biome!=='interior'||!nearInteriorService(p.zone,p.x,p.y))return no('Move closer to the service desk');r=service(p,z.building.kind,d?.id,p.zone,now,s.priceMultiplier||1)}
+ else if(event==='building-service'){if((!quoteMatches(d?.priceMultiplier,s.priceMultiplier||1)||!taxQuoteMatches(d?.taxFactor,p,now)))return no('Prices changed. Review the new prices.');const z=zoneInfo(p.zone);if(z?.biome!=='interior'||!nearInteriorService(p.zone,p.x,p.y))return no('Move closer to the service desk');r=service(p,z.building.kind,d?.id,p.zone,now,s.priceMultiplier||1)}
  else return no('Unknown action');
  if(r.error)return no(r.error);if(event==='level-up'||event==='subclass')appendEvent(s,'progression-notice',{message:(p.ghost?'Dungeon Master':p.name)+' · '+r.message},p.ghost?id:null);p._updatedAt=now;return yes({...r,profile:privateProfile(p)});
 }

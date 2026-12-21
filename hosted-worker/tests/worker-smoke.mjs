@@ -117,6 +117,12 @@ try{
  assert((await event(b,'board-token-move',{id:'turn_a',x:.65,y:.5})).ack.error);
  const owned=(await poll(b)).board.objects.find(o=>o.id==='turn_a');assert.equal(owned.hp,8);assert.equal(owned.ownerId,bid);assert.equal(owned.x,.625);
  assert((await event(a,'board-update',{action:'turn-step',step:'reset'})).ack.ok);
+ assert((await event(a,'board-update',{action:'turn-step',step:'next'})).ack.ok);
+ assert((await event(b,'board-action',{id:'turn_b',action:'dash'})).ack.error);
+ const actions=await Promise.all([event(b,'board-action',{id:'turn_a',action:'dash'}),event(b,'board-action',{id:'turn_a',action:'dodge'})]);assert.equal(actions.filter(x=>x.ack.ok).length,1);
+ const used=(await poll(b)).board.objects.find(o=>o.id==='turn_a');assert.equal(used.attackRound,1);assert(['dash','dodge'].includes(used.lastAction));
+ assert((await event(b,'board-attack',{attackerId:'turn_a',targetId:'turn_b'})).ack.error);
+ assert((await event(a,'board-update',{action:'turn-step',step:'reset'})).ack.ok);
 
 
  const opened=await poll(b);assert(opened.board.objects.some(o=>o.id==='marker_a'));assert(opened.board.objects.some(o=>o.id==='marker_b'));assert(!opened.board.objects.some(o=>o.id===privateId));assert.equal(opened.board.notes,undefined);assert.equal(opened.map,url);assert.equal((await req(url,{cookie:b})).status,200);

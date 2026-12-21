@@ -3,7 +3,7 @@ import {SPAWN,canStand,findInteraction,zoneInfo} from '../shared/map.js';
 import {RACES} from '../shared/races.js';
 import {newCharacter,travel,explore,useItem,service,levelUp,selectSubclass,d20,SERVICES} from '../shared/rules.js';
 import {claimLoot,talkToNpc} from '../shared/population.js';
-import {tokenRoster,preserveTokenFields,assignToken,setTokenStats,moveToken,setTokenAttack,resolveAttack} from '../shared/tabletop-tokens.js';
+import {tokenRoster,preserveTokenFields,assignToken,setTokenStats,moveToken,setTokenAttack,resolveAttack,tokenAction} from '../shared/tabletop-tokens.js';
 import {normalizeTurns,reconcileInitiative,changeTurn,visibleInitiative} from '../shared/initiative.js';
 import {boardNpcPosition} from '../shared/board-npc.js';
 
@@ -89,7 +89,7 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
   else if(a==='assign-token'){const error=assignToken(b.objects.find(o=>o.id===d.id),has(s.players,d.ownerId)?s.players[d.ownerId]:null,d.ownerId,b.objects);if(error)return no(error)}
   else if(a==='token-stats'){const error=setTokenStats(b.objects.find(o=>o.id===d.id),d);if(error)return no(error)}
   else if(a==='token-attack-config'){const error=setTokenAttack(b.objects.find(o=>o.id===d.id),d);if(error)return no(error)}
-  else if(a==='turn-step'&&['next','previous','reset'].includes(d.step)){if(!changeTurn(b,d.step))return no('No turn in that direction');if(d.step==='reset')for(const o of b.objects){delete o.moveRound;delete o.moveSpent;delete o.attackRound}}
+  else if(a==='turn-step'&&['next','previous','reset'].includes(d.step)){if(!changeTurn(b,d.step))return no('No turn in that direction');if(d.step==='reset')for(const o of b.objects){delete o.moveRound;delete o.moveSpent;delete o.attackRound;delete o.dashRound;delete o.dodgeRound;delete o.lastAction}}
   else return no('Invalid board action');
   reconcileInitiative(b);b.revision++;purgeBoardDoors(b);return yes();
  }
@@ -101,6 +101,10 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
   appendEvent(s,event,r,r.private?id:null);return yes();
  }
  if(!p)return no('Join the realm first');
+ if(event==='board-action'){
+  const a=b.objects.find(o=>o.id===d?.id),result=tokenAction(b,a,id,dm,d?.action);if(result.error)return no(result.error);
+  b.revision++;appendEvent(s,'board-action-result',result,a.hidden?id:null);return yes();
+ }
  if(event==='board-attack'){
   const a=b.objects.find(o=>o.id===d?.attackerId),t=b.objects.find(o=>o.id===d?.targetId);
   const result=resolveAttack(b,a,t,id,dm,a?.ownerId?s.players[a.ownerId]:null,rollInt);if(result.error)return no(result.error);

@@ -1,8 +1,10 @@
 // Board token controls, separate from exploration avatars. Server passes authoritative roster/board.
 export const tokenRoster=players=>players.map(p=>({id:p.id,name:p.name,race:p.race,level:p.level,className:p.className}));
+export function movementLimit(o,round){return Math.floor((o.speed??30)/(o.condition==='Prone'?10:5))*(round&&o.dashRound===round?2:1)}
+export function remainingMovement(o,round){return Math.max(0,movementLimit(o,round)-(o.moveRound===round?(o.moveSpent||0):0))*5}
 const integer=(x,a,b)=>Number.isInteger(x)&&x>=a&&x<=b;
 export function preserveTokenFields(item,previous){
- if(item.type==='token'&&previous?.type==='token')for(const key of ['ownerId','race','hp','maxHp','ac','speed','condition','moveRound','moveSpent','attackRound','attackDie','attackRange','attackBonus','attackDamage'])if(previous[key]!==undefined)item[key]=previous[key];
+ if(item.type==='token'&&previous?.type==='token')for(const key of ['ownerId','race','hp','maxHp','ac','speed','condition','moveRound','moveSpent','attackRound','attackDie','attackRange','attackBonus','attackDamage','dashRound','dodgeRound','lastAction'])if(previous[key]!==undefined)item[key]=previous[key];
  return item;
 }
 export function assignToken(o,p,ownerId,objects){
@@ -27,8 +29,8 @@ export function moveToken(b,o,ownerId,d){
  const n=b.grid||24,x=Math.round(d.x*n)/n,y=Math.round(d.y*n)/n;
  const cells=Math.max(Math.abs(Math.round(o.x*n)-Math.round(x*n)),Math.abs(Math.round(o.y*n)-Math.round(y*n)));
  if(b.round){
-  const spent=o.moveRound===b.round?(o.moveSpent||0):0,limit=Math.floor((o.speed??30)/(o.condition==='Prone'?10:5));
-  if(spent+cells>limit)return 'Movement budget exceeded. Ask your DM if you Dash.';
+  const spent=o.moveRound===b.round?(o.moveSpent||0):0,limit=movementLimit(o,b.round);
+  if(spent+cells>limit)return 'Movement budget exceeded. Use Dash if your action is available.';
   o.moveRound=b.round;o.moveSpent=spent+cells;
  }
  o.x=x;o.y=y;return null;
@@ -56,18 +58,35 @@ export function setTokenAttack(o,d){
  Object.assign(o,{attackDie:d.die,attackRange:d.range,attackBonus:d.bonus,attackDamage:d.damage});return null;
 }
 const unable=['Incapacitated','Paralyzed','Petrified','Stunned','Unconscious'];
+export function tokenAction(b,a,actor,dm,action){
+ if(!b.active||!b.round||a?.type!=='token'||a.id!==b.activeTurn)return {error:'Wait for your turn.'};
+ if(!dm&&(a.hidden||a.ownerId!==actor))return {error:'You can only act with your own visible token.'};
+ if(a.hp===0||unable.includes(a.condition))return {error:'This token cannot act.'};
+ if((a.attackRound||0)>=b.round)return {error:'This token already used its action.'};
+ if(!['dash','dodge'].includes(action))return {error:'Unknown action.'};
+ a.attackRound=b.round;a.lastAction=action;
+ if(action==='dash')a.dashRound=b.round;else a.dodgeRound=b.round;
+ return {id:a.id,name:a.label||'Token',action};
+}
+function dodging(b,t){
+ if(!t.dodgeRound||t.hp===0||unable.includes(t.condition)||['Grappled','Restrained'].includes(t.condition)||t.speed===0)return false;
+ if(t.dodgeRound===b.round)return true;
+ if(t.dodgeRound!==b.round-1)return false;
+ const order=b.turns||[],i=order.findIndex(q=>q.id===b.activeTurn),j=order.findIndex(q=>q.id===t.id);
+ return i>=0&&j>i;
+}
 export function resolveAttack(b,a,t,actor,dm,owner,roll){
  if(!b.active||!b.round||!a||a.type!=='token'||a.id!==b.activeTurn)return {error:'Wait for the attacking token’s turn.'};
  if(!dm&&(a.hidden||a.ownerId!==actor))return {error:'You can only attack with your own visible token.'};
  if(!t||t.type!=='token'||t.id===a.id||(!dm&&t.hidden))return {error:'Choose a valid target.'};
  if(a.hp===0||unable.includes(a.condition))return {error:'This token cannot act.'};
  if(t.hp===0)return {error:'That target is already at zero HP.'};
- if((a.attackRound||0)>=b.round)return {error:'This token already attacked this round.'};
+ if((a.attackRound||0)>=b.round)return {error:'This token already used its action.'};
  const profile=attackProfile(a,owner),n=b.grid||24;
  const distance=Math.max(Math.abs(Math.round(a.x*n)-Math.round(t.x*n)),Math.abs(Math.round(a.y*n)-Math.round(t.y*n)))*5;
  if(distance>profile.range)return {error:'Target is out of range ('+distance+' ft).'};
  const advantage=(['Blinded','Paralyzed','Petrified','Stunned','Unconscious','Restrained'].includes(t.condition)||a.condition==='Invisible'||(t.condition==='Prone'&&distance<=5));
- const disadvantage=(['Blinded','Poisoned','Prone','Restrained','Frightened'].includes(a.condition)||t.condition==='Invisible'||(t.condition==='Prone'&&distance>5));
+ const disadvantage=(['Blinded','Poisoned','Prone','Restrained','Frightened'].includes(a.condition)||t.condition==='Invisible'||(t.condition==='Prone'&&distance>5)||dodging(b,t));
  const mode=advantage===disadvantage?'normal':advantage?'advantage':'disadvantage';
  const rolls=mode==='normal'?[roll(20)]:[roll(20),roll(20)],natural=mode==='advantage'?Math.max(...rolls):mode==='disadvantage'?Math.min(...rolls):rolls[0];
  const ac=t.ac??10,total=natural+profile.bonus,hit=natural!==1&&(natural===20||total>=ac);
@@ -75,7 +94,7 @@ export function resolveAttack(b,a,t,actor,dm,owner,roll){
  const damageDice=hit?Array.from({length:critical?2:1},()=>roll(profile.die)):[];
  const damage=hit?Math.max(0,damageDice.reduce((s,x)=>s+x,profile.damage)):0;
  const previous=t.hp??10;
- a.attackRound=b.round;
+ a.attackRound=b.round;a.lastAction='attack';
  if(hit){t.maxHp=t.maxHp??10;t.ac=ac;t.hp=Math.max(0,previous-damage)}
- return {attack:a.label||'Token',target:t.label||'Token',weapon:profile.name,rolls,natural,mode,bonus:profile.bonus,total,ac,hit,critical,damage,damageDice,remaining:t.hp??previous};
+ return {attackerId:a.id,targetId:t.id,attack:a.label||'Token',target:t.label||'Token',weapon:profile.name,rolls,natural,mode,bonus:profile.bonus,total,ac,hit,critical,damage,damageDice,remaining:t.hp??previous};
 }

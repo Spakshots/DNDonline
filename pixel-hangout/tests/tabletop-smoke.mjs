@@ -50,6 +50,11 @@ try{
  assert((await req(player,'board-token-move',{id:'visible_one',x:.65,y:.5})).error);
  const token=(await req(player,'board-open',{})).objects.find(o=>o.id==='visible_one');assert.equal(token.hp,8);assert.equal(token.ownerId,player.id);assert.equal(token.x,.625);
  assert((await turn({action:'turn-step',step:'reset'})).ok);
+ assert((await turn({action:'turn-step',step:'next'})).ok);
+ const actionEvent=once(dm,'board-action-result');assert((await req(player,'board-action',{id:'visible_one',action:'dash'})).ok);assert.equal((await actionEvent).action,'dash');
+ assert((await req(player,'board-action',{id:'visible_one',action:'dodge'})).error);
+ assert((await req(player,'board-token-move',{id:'visible_one',x:1,y:.5})).ok);
+ assert((await turn({action:'turn-step',step:'reset'})).ok);
 
 
  assert((await req(player,'board-enter',{})).ok);

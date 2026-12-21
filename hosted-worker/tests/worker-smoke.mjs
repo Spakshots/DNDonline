@@ -392,6 +392,27 @@ assert(late.ack.id);assert.equal(late.snapshot.board.campaign.role,'player');ass
  for(const cookie of [hostAgain,b2,d]){const state=await poll(cookie);assert.equal(state.profile.zone,'verdant');assert(state.profile.seenLocations.includes('verdant'));assert(canStand(state.profile.x,state.profile.y,'verdant'));assert(state.events.some(e=>e.event==='world-teleport'&&e.data.zone==='verdant'));assert.equal(state.events.filter(e=>e.event==='world-teleport').length,1)}
  assert.equal((await poll(c)).profile.zone,otherZone);
  assert((await event(hostAgain,'dm-location-name',{zone:'verdant',name:''})).ack.message);assert.equal((await poll(b2)).locations.verdant,undefined);
+ // Host-owned event scenes; private narration and trap hits never leak across players/realms.
+ const sceneCall=(cookie,action,data)=>event(cookie,'dm-trigger',{action,data});
+ assert((await sceneCall(b2,'list',{})).ack.error);
+ const noteScene=(await sceneCall(hostAgain,'save',{trigger:{kind:'dialogue',name:'Secret passage',message:'The blue door is unlocked.',scope:'player',once:true}})).ack.triggers.at(-1);
+ assert(!JSON.stringify(await poll(b2)).includes('The blue door is unlocked.'));
+ assert((await sceneCall(hostAgain,'fire',{id:noteScene.id,playerId:C.ack.id,confirm:true})).ack.error);
+ assert((await sceneCall(hostAgain,'fire',{id:noteScene.id,playerId:bid,confirm:true})).ack.message);
+ assert((await poll(b2)).events.some(e=>e.event==='scene-cue'&&e.data.message==='The blue door is unlocked.'));
+ assert(!JSON.stringify(await poll(d)).includes('The blue door is unlocked.'));assert(!JSON.stringify(await poll(c)).includes('The blue door is unlocked.'));
+ assert((await sceneCall(hostAgain,'fire',{id:noteScene.id,playerId:bid,confirm:true})).ack.error);
+ const oldHp=(await poll(b2)).profile.hp,otherHp=(await poll(d)).profile.hp;
+ const trapScene=(await sceneCall(hostAgain,'save',{trigger:{kind:'trap',name:'Tripwire',message:'A wire snaps.',scope:'player',damage:2,once:true}})).ack.triggers.at(-1);
+ assert((await sceneCall(hostAgain,'fire',{id:trapScene.id,playerId:bid,confirm:true})).ack.message);
+ assert.equal((await poll(b2)).profile.hp,Math.max(0,oldHp-2));assert.equal((await poll(d)).profile.hp,otherHp);
+ assert((await poll(b2)).events.some(e=>e.event==='scene-cue'&&e.data.name==='Tripwire'&&e.data.damage===Math.min(oldHp,2)));
+ const windScene=(await sceneCall(hostAgain,'save',{trigger:{kind:'weather',name:'Snowfall',message:'Snow drifts down.',weather:'snow',intensity:40}})).ack.triggers.at(-1);
+ assert((await sceneCall(hostAgain,'fire',{id:windScene.id,confirm:true})).ack.message);
+ assert.equal((await poll(b2)).board.environment.weather,'snow');assert.equal((await poll(b2)).board.environment.time,'night');assert.equal((await poll(c)).board.environment.weather,'clear');
+ const ambush=(await sceneCall(hostAgain,'save',{trigger:{kind:'ambush',name:'Forest encounter',message:'Scouts approach.',preset:'scout',count:2,difficulty:3}})).ack.triggers.at(-1);
+ const activated=await sceneCall(hostAgain,'fire',{id:ambush.id,confirm:true});assert(activated.ack.message);assert.equal((await poll(b2)).board.encounter.phase,'joining');assert.equal((await poll(c)).board.encounter.phase,'idle');
+ const activeEncounter=(await poll(hostAgain)).board.encounter;assert.equal((await event(hostAgain,'encounter',{action:'end',data:{id:activeEncounter.id}})).ack.ok,true);
  now+=31*24*60*60*1000;assert.equal((await req('/api/poll',{cookie:hostAgain})).status,401);
 
  console.log('PASS: invite → personal accounts → host/join, salted peppered password hashes, campaign roles and isolated maps/events/membership, private profiles, CAS concurrent markers/chat, board walk/interior/shop, server collision/travel, logout/relogin persistence beyond gate expiry, account session expiry, legacy database untouched');

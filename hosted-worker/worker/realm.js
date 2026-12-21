@@ -1,4 +1,5 @@
 // Worker-side pure realm/event logic. Used with an optimistic D1 transaction; no Node APIs.
+import {triggerTransition} from '../shared/event-triggers.js';
 import {environmentFor,validateEnvironment} from '../shared/environment.js';
 import {changeAbility,rollAbility,visibleAbilities} from '../shared/custom-abilities.js';
 import {createAbilityRoll,validateAssignment} from '../shared/ability-rolls.js';
@@ -94,6 +95,12 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
   p._lastWhisper=now;const entry={key:uuid(),playerId,playerName:target.name,fromDM:dm,message,at:now};s.whispers??={};s.whispers[playerId]=[...history,entry].slice(-40);
   appendEvent(s,'whisper-message',entry,playerId);appendEvent(s,'whisper-message',entry,hostId);
   return yes({entry})
+ }
+ if(event==='dm-trigger'){
+  const r=triggerTransition(s,b,s.players,id,dm,live,d?.action,d?.data,uuid,rollInt,now);
+  if(r.error)return no(r.error);if(!r.changed)return {changed:false,ack:{triggers:r.triggers}};
+  if(r.cue){if(r.cue.kind==='weather')appendEvent(s,'scene-cue',r.cue);else for(const e of r.effects)appendEvent(s,'scene-cue',{...r.cue,damage:e.damage},e.playerId);if(r.encounter)appendEvent(s,'encounter-notice',{message:'Encounter ready: '+r.encounter});b.revision++;}
+  return yes({triggers:r.triggers,message:r.message});
  }
  if(event==='dm-npcs-list')return dm?{changed:false,ack:{editor:s.customNpcs||[]}}:no('Dungeon Master permission required.');
  if(event==='dm-npc'){

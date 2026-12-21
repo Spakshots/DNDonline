@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {triggerTransition,validateTrigger} from '../shared/event-triggers.js';
+const board={objects:[],round:0,turns:[],active:false,environment:{time:'night',weather:'rain',intensity:70,light:85,ambient:'rain',volume:40}},state={},players={host:{id:'host',hp:10,zone:'emberhaven'},a:{id:'a',hp:9,zone:'emberhaven'},b:{id:'b',hp:7,zone:'verdant'},ghost:{id:'ghost',hp:15,zone:'emberhaven',ghost:true},offline:{id:'offline',hp:20,zone:'emberhaven'}};
+const online=new Set(['host','a','b','ghost']);let n=0;
+const call=(action,data,dm=true)=>triggerTransition(state,board,players,'host',dm,online,action,data,()=>String(++n),()=>10);
+assert(validateTrigger({kind:'trap',name:'Bad',message:'Bad',scope:'party',damage:999}).error);
+const trap={kind:'trap',name:'Falling stones',message:'Stone chips rain down.',scope:'location',zone:'emberhaven',damage:5,once:true};
+assert(call('save',{trigger:trap},false).error);
+const saved=call('save',{trigger:trap}).triggers[0];
+assert.deepEqual(players.a.hp,9);assert(call('fire',{id:saved.id}).error);
+let fired=call('fire',{id:saved.id,confirm:true});assert.equal(players.a.hp,4);assert.equal(players.b.hp,7);assert.equal(players.host.hp,10);assert.equal(players.ghost.hp,15);assert.equal(players.offline.hp,20);assert.deepEqual(fired.effects,[{playerId:'a',damage:5}]);assert(call('fire',{id:saved.id,confirm:true}).error);
+const dialogue=call('save',{trigger:{kind:'dialogue',name:'Secret clue',message:'Look under the bridge.',scope:'player'}}).triggers.at(-1);
+assert(call('fire',{id:dialogue.id,confirm:true,playerId:'offline'}).error);assert.deepEqual(call('fire',{id:dialogue.id,confirm:true,playerId:'b'}).effects,[{playerId:'b',damage:0}]);
+const weather=call('save',{trigger:{kind:'weather',name:'Winter',message:'Snow begins falling.',weather:'snow',intensity:34}}).triggers.at(-1);call('fire',{id:weather.id,confirm:true});assert.equal(board.environment.weather,'snow');assert.equal(board.environment.time,'night');assert.equal(board.environment.light,85);
+board.encounterDraft={id:'prior',name:'Prior encounter'};
+const ambush=call('save',{trigger:{kind:'ambush',name:'Bandit ambush',message:'Scouts block the trail.',preset:'scout',count:3,difficulty:5}}).triggers.at(-1);
+assert(call('fire',{id:ambush.id,confirm:true}).encounter);assert.equal(board.encounter.enemies.length,3);assert.equal(board.encounterDraft.id,'prior');assert(call('fire',{id:ambush.id,confirm:true}).error);assert(call('delete',{id:ambush.id}).changed);
+console.log('PASS: scoped trigger validation, role, confirmation, online player filters, ghost exclusion, damage clamp, one-time lock, weather merge, ambush queue preserves prior draft');

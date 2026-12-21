@@ -1,5 +1,6 @@
 // Shared virtual tabletop. All privileged actions require authenticated server-side role.
 import {createHash,randomBytes,randomInt,timingSafeEqual} from 'node:crypto';
+import {triggerTransition} from '../shared/event-triggers.js';
 import {environmentFor} from '../shared/environment.js';
 import {visibleAbilities} from '../shared/custom-abilities.js';
 import {syncTokenGear,tokenRoster,preserveTokenFields,assignToken,setTokenStats,moveToken,setTokenAttack,resolveAttack,tokenAction} from '../shared/tabletop-tokens.js';
@@ -17,6 +18,7 @@ export function attachTabletop(io,{getPlayer=()=>null,getPlayers=()=>[]}={}){
  const secret=process.env.DM_PASSWORD||randomBytes(12).toString('hex');
  if(!process.env.DM_PASSWORD)console.log('Dungeon Master password (server terminal only): '+secret);
  const expected=hash(secret),attempts=new Map(),objects=new Map();let globalAttempts=[];
+ const sceneStore={triggers:[]};
  let image=null,grid=24,active=false,revision=0,turns=[],activeTurn=null,round=0,notes='',explorers=new Map(),encounterDraft=null,encounter=null,suspensefulDice=false,environment=environmentFor();
  const publicExplorer=e=>({id:e.id,name:e.name,race:e.race,x:e.x,y:e.y,inside:e.inside,moving:e.moving,facing:e.facing,at:e.at});
  const explorerSync=()=>{for(const s of io.sockets.sockets.values())s.emit('board-explorers',[...explorers.values()].filter(e=>e.id===s.id||!getPlayer(e.id)?.ghost).map(publicExplorer))};
@@ -50,6 +52,15 @@ export function attachTabletop(io,{getPlayer=()=>null,getPlayers=()=>[]}={}){
    attempts.delete(key);s.data.dm=true;ack({ok:true});s.emit('board-state',snapshot(true,s.id));s.emit('board-map',image);
   });
   s.on('board-open',(_,ack)=>{if(typeof ack==='function')ack(snapshot(!!s.data.dm,s.id));s.emit('board-map',image)});
+  s.on('dm-trigger',(d,ack)=>{
+   if(typeof ack!=='function'||!requireDM(s,ack))return;
+   const board={active,grid,round,activeTurn,turns,objects:[...objects.values()],encounter,encounterDraft,environment};
+   const players=Object.fromEntries(getPlayers().map(p=>[p.id,p])),online=new Set(getPlayers().map(p=>p.id));
+   const r=triggerTransition(sceneStore,board,players,s.id,true,online,d?.action,d?.data,()=>randomBytes(12).toString('hex'),n=>randomInt(1,n+1));
+   if(r.error||!r.changed)return ack(r);({environment,encounter,encounterDraft}=board);
+   if(r.cue){if(r.cue.kind==='weather')io.emit('scene-cue',r.cue);else for(const e of r.effects){io.to(e.playerId).emit('scene-cue',{...r.cue,damage:e.damage});if(r.cue.kind==='trap'){const p=players[e.playerId],{studied,quests,travelDistance,lastRest,lastDice,lastWhisper,_updatedAt,...safe}=p;io.to(e.playerId).emit('profile',safe)}}if(r.encounter)io.emit('encounter-notice',{message:'Encounter ready: '+r.encounter});sync()}
+   ack({triggers:r.triggers,message:r.message})
+  });
   s.on('encounter',(d,ack)=>{
    if(typeof ack!=='function')return;
    const board={active,grid,round,activeTurn,turns,objects:[...objects.values()],encounter,encounterDraft};

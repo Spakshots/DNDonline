@@ -1,6 +1,6 @@
 // Pixel-art residents, travelers and discoverable containers.
 // NPCs deliberately have NO overhead text. The world keeps player labels unchanged.
-import {populationFor,npcPosition,nearbyPopulation,livingNpcPosition,motionPosition} from '/shared/population.js';
+import {populationFor,npcPosition,nearbyPopulation,livingNpcPosition,motionPosition,crowdSafeStep} from '/shared/population.js';
 import {npcNearby} from '/shared/custom-npcs.js';
 import {canStand} from '/shared/map.js';
 import {RACES} from '/shared/races.js';
@@ -78,6 +78,9 @@ export class PopulationView {
   }
  }
  avoid(){}
+ // Drawn actors yield even between server route updates. Fixed service residents
+ // remain in place while walkers steer to either side.
+ separate(n,target,maxStep){return crowdSafeStep(this.zone,n.box,target,[...this.npcs,...this.custom].filter(o=>o!==n).map(o=>o.box),maxStep)}
  motionPose(n,now,dt){
   const motion=this.motions[n.npc.id];if(!motion&&!n.motionClock)return false;
   const box=n.box,sprite=n.sprite;
@@ -86,9 +89,9 @@ export class PopulationView {
    const clock=n.motionClock,delay=now-110,advance=Math.min(Math.max(0,delay-clock.t),dt*(clock.t<delay-300?1.35:1));
    const p=motionPosition(motion,clock.t+advance),dx=p.x-box.x,dy=p.y-box.y,d=Math.hypot(dx,dy);
    // Catch up at walking speed rather than snapping on receipt of a new route.
-   const step=Math.min(d,dt*.14),x=d?box.x+dx*step/d:box.x,y=d?box.y+dy*step/d:box.y;
-   if(canStand(x,y,this.zone)){box.setPosition(x,y).setDepth(y);if(d<Math.max(3,dt*.15))clock.t+=advance}
-   const dir=d>1?(Math.abs(dx)>Math.abs(dy)?'side':dy<0?'up':'down'):(p.facing==='left'||p.facing==='right'?'side':p.facing);sprite.setFlipX(d>1?dx<0:p.facing==='left');sprite.setFrame(d>1||p.moving?dir+Math.floor(now/Math.max(75,170-step/Math.max(1,dt)*600))%4:dir+'Idle0');
+   const before={x:box.x,y:box.y},next=this.separate(n,p,dt*.14),vx=next.x-before.x,vy=next.y-before.y,step=Math.hypot(vx,vy);
+   box.setPosition(next.x,next.y).setDepth(next.y);if(Math.hypot(p.x-next.x,p.y-next.y)<Math.max(2,dt*.10))clock.t+=advance;
+   const dir=step>.05?(Math.abs(vx)>Math.abs(vy)?'side':vy<0?'up':'down'):(p.facing==='left'||p.facing==='right'?'side':p.facing);sprite.setFlipX(step>.05?vx<0:p.facing==='left');sprite.setFrame(step>.05?dir+Math.floor(now/Math.max(75,170-step/Math.max(1,dt)*600))%4:dir+'Idle0');
    return true
   }
   n.motionClock=null;return false
@@ -100,12 +103,12 @@ export class PopulationView {
   const dt=Math.min(60,Math.max(1,now-this.frameAt));this.frameAt=now;for(const [id,r] of this.reactions)if(now-r.at>1100){r.marker.destroy();this.reactions.delete(id)}
   for(const n of this.npcs){const {npc,box,sprite}=n;if(this.motionPose(n,now,dt))continue;
    const p=npcPosition(npc,now);
-   const dir=p.facing==='left'||p.facing==='right'?'side':p.facing,
-    phase=p.moving?Math.floor((now+npc.phase)/160)%4:Math.floor((now+npc.phase)/600)%4;
-   sprite.setFrame(p.moving?dir+phase:dir+'Idle'+(this.scene.reduced?0:phase)).setFlipX(p.facing==='left');
-   box.setPosition(p.x,p.y).setDepth(p.y);
+   const next=npc.resident?{x:box.x,y:box.y}:this.separate(n,p,dt*.06),dx=next.x-box.x,dy=next.y-box.y,moving=Math.hypot(dx,dy)>.035,dir=moving?(Math.abs(dx)>Math.abs(dy)?'side':dy>0?'down':'up'):(p.facing==='left'||p.facing==='right'?'side':p.facing),
+    phase=moving?Math.floor((now+npc.phase)/160)%4:Math.floor((now+npc.phase)/600)%4;
+   sprite.setFrame(moving?dir+phase:dir+'Idle'+(this.scene.reduced?0:phase)).setFlipX(moving?dx<0:p.facing==='left');
+   box.setPosition(next.x,next.y).setDepth(next.y);
   }
-  for(const n of this.custom){const {npc,sprite,box}=n;if(this.motionPose(n,now,dt))continue;const dir=npc.facing==='left'||npc.facing==='right'?'side':npc.facing||'down',walk=now-(npc.movedAt||0)<400||Math.hypot(box.x-npc.x,box.y-npc.y)>1,phase=this.scene.reduced?0:Math.floor(now/(walk?160:600))%4;sprite.setFrame(walk?dir+phase:dir+'Idle'+phase).setFlipX(npc.facing==='left');if(Math.hypot(box.x-npc.x,box.y-npc.y)>60)box.setPosition(npc.x,npc.y);else box.setPosition(box.x+(npc.x-box.x)*.2,box.y+(npc.y-box.y)*.2);box.setDepth(box.y)}
+  for(const n of this.custom){const {npc,sprite,box}=n;if(this.motionPose(n,now,dt))continue;const dir=npc.facing==='left'||npc.facing==='right'?'side':npc.facing||'down',walk=now-(npc.movedAt||0)<400||Math.hypot(box.x-npc.x,box.y-npc.y)>1,phase=this.scene.reduced?0:Math.floor(now/(walk?160:600))%4;sprite.setFrame(walk?dir+phase:dir+'Idle'+phase).setFlipX(npc.facing==='left');if(walk){const next=this.separate(n,npc,dt*.085);box.setPosition(next.x,next.y)}box.setDepth(box.y)}
   for(const c of this.caches){
    const g=c.sparkle;g.clear();if(this.scene.reduced)continue;
    if(c.open){

@@ -3,7 +3,7 @@ import {createHash,randomBytes,randomInt,timingSafeEqual} from 'node:crypto';
 import {snapshotTransition} from '../shared/session-snapshots.js';
 import {controlEnemy} from '../shared/possession.js';
 import {triggerTransition} from '../shared/event-triggers.js';
-import {validPriceMultiplier,quoteMatches,taxQuoteMatches,conductDialogue} from '../shared/rules.js';
+import {validPriceMultiplier,quoteMatches,taxQuoteMatches,conductDialogue,activeBigotTax} from '../shared/rules.js';
 import {environmentFor} from '../shared/environment.js';
 import {visibleAbilities} from '../shared/custom-abilities.js';
 import {syncTokenGear,tokenRoster,preserveTokenFields,assignToken,setTokenStats,moveToken,setTokenAttack,resolveAttack,tokenAction} from '../shared/tabletop-tokens.js';
@@ -32,7 +32,7 @@ export function attachTabletop(io,{getPlayer=()=>null,getPlayers=()=>[],getWorld
  function spawn(){for(let i=0;i<30;i++){const x=.1+(i%6)*.14,y=.86-Math.floor(i/6)*.15;if(!occupied(x,y))return{x,y}}return{x:.5,y:.9}}
  const initiative=()=>({turns,objects:[...objects.values()],activeTurn,round});
  function syncInitiative(b=initiative()){reconcileInitiative(b);({turns,activeTurn,round}=b)}
- function snapshot(dm,id){const visible=[...objects.values()].filter(o=>dm||!o.hidden&&!getPlayer(o.ownerId)?.ghost);return {active,grid,revision,dm,suspensefulDice,priceMultiplier,environment,characterActions:visibleAbilities(getPlayers(),dm,id),encounter:encounterView({encounter,encounterDraft},dm,id),objects:visible,...visibleInitiative({...initiative(),objects:visible},dm),...(dm?{notes,roster:tokenRoster(getPlayers()),partyRoster:getPlayers().map(p=>({id:p.id,name:p.name,className:p.className,classes:p.classes,level:p.level,hp:p.hp,maxHp:p.maxHp,active:true,diceLocked:!!p.diceLocked,checkLocked:!!p.checkLocked}))}:{})}}
+ function snapshot(dm,id){const visible=[...objects.values()].filter(o=>dm||!o.hidden&&!getPlayer(o.ownerId)?.ghost);return {active,grid,revision,dm,suspensefulDice,priceMultiplier,environment,characterActions:visibleAbilities(getPlayers(),dm,id),encounter:encounterView({encounter,encounterDraft},dm,id),objects:visible,...visibleInitiative({...initiative(),objects:visible},dm),...(dm?{notes,roster:tokenRoster(getPlayers()),partyRoster:getPlayers().map(p=>({id:p.id,name:p.name,className:p.className,classes:p.classes,level:p.level,hp:p.hp,maxHp:p.maxHp,active:true,diceLocked:!!p.diceLocked,checkLocked:!!p.checkLocked,...(activeBigotTax(p)!==1?{bigotTaxUntil:p.bigotTaxUntil}:{})}))}:{})}}
  function sync(){revision++;for(const s of io.sockets.sockets.values())s.emit('board-state',snapshot(!!s.data.dm,s.id))}
  function mapSync(){io.emit('board-map',image)}
  function requireDM(s,ack){if(!s.data.dm){ack?.({error:'Dungeon Master permission required'});return false}return true}

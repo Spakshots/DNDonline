@@ -1,0 +1,6 @@
+import assert from 'node:assert/strict';
+import {CLASSES,ITEMS,SERVICES} from '../shared/rules.js';
+import {ICON_KEYS,serviceIcon} from '../client/src/item-icons.js';
+for(const key of [...Object.keys(ITEMS),...Object.values(CLASSES).map(c=>c.gear),'gold','xp'])assert(ICON_KEYS.includes(key),key);
+for(const s of Object.values(SERVICES).flat()){assert.notEqual(serviceIcon(s.id),'pouch',s.id);assert(ICON_KEYS.includes(serviceIcon(s.id)))}
+console.log('PASS: pixel icon coverage across all current inventory, currency, rewards and town service types');

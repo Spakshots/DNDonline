@@ -6,6 +6,8 @@ import { drawCharacter,paintMysticForest,paintZone,FRAME_W,FRAME_H } from './art
 import {CLASSES,ABILITIES,ITEMS,XP_THRESHOLDS,defaultScores,canMulticlass,levelForXP,SERVICES,modifier} from '/shared/rules.js';
 import { applyLightPeriod } from './light-cycle.js';
 import {setupTabletop} from './tabletop.js';
+import {itemLabel,serviceIcon} from './item-icons.js';
+import {DEFAULT_KEYS,KEY_LABELS,ALLOWED_KEYS,labelKey,getBindings,setBindings,isBinding} from './keybindings.js';
 import { installFeedback,sound,isMuted,toggleMuted } from './audio.js';
 const $=id=>document.getElementById(id), form=$('join'), status=$('status');
 const socket=io(),players=new Map();let selfId=null, game=null,joining=false;
@@ -43,13 +45,19 @@ function refreshPlayer(p){
 function request(event,data){
  socket.timeout(4000).emit(event,data,(err,r)=>{if(err||r?.error){show(r?.error||'Action timed out');sound('error');return}if(r?.profile)refreshPlayer(r.profile);if(r?.message){log(r.message,true);sound('join');show(r.message);setTimeout(()=>{if(status.textContent===r.message)status.hidden=true},2400)}});
 }
+function updateKeyLabels(){const bindings=getBindings();document.querySelectorAll('[data-binding]').forEach(e=>e.textContent=labelKey(bindings[e.dataset.binding]));document.querySelectorAll('.action-key').forEach((e,i)=>e.textContent=labelKey(bindings['ability'+(i+1)])+'.')}
+function drawKeybinds(){const el=$('keybind-list');el.replaceChildren();const current=getBindings();for(const [key,label] of Object.entries(KEY_LABELS)){const row=document.createElement('label');row.className='keybind-row';row.textContent=label;const select=document.createElement('select');select.name=key;for(const item of ALLOWED_KEYS)select.add(new Option(labelKey(item),item));select.value=current[key];row.append(select);el.append(row)}}
+$('settings-open').onclick=()=>{$('dm-dropdown').hidden=true;$('dm-menu').setAttribute('aria-expanded','false');drawKeybinds();$('settings-message').textContent='';$('settings-panel').hidden=false};
+$('settings-close').onclick=()=>{$('settings-panel').hidden=true};
+$('keybind-form').onsubmit=e=>{e.preventDefault();if(!setBindings(Object.fromEntries(new FormData(e.target)))){$('settings-message').textContent='Each action needs a different key.';sound('error');return}updateKeyLabels();$('settings-message').textContent='Keybinds saved on this device.';sound('join')};
+$('keybind-reset').onclick=()=>{setBindings(DEFAULT_KEYS);drawKeybinds();updateKeyLabels();$('settings-message').textContent='Default controls restored.';sound('join')};updateKeyLabels();
 function modal(id){for(const m of ['inventory-panel','sheet-panel','service-panel','dm-party-panel'])$(m).hidden=m!==id?true:!$(m).hidden}
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>{ $(b.dataset.close).hidden=true;if(b.dataset.close==='dm-party-panel')$('dm-party-toggle').setAttribute('aria-expanded','false') });
 $('inventory-toggle').onclick=()=>{modal('inventory-panel');inventory()};
 $('sheet-toggle').onclick=()=>{modal('sheet-panel');sheet()};
 function inventory(){
- const p=profile;if(!p)return;const list=$('inventory-list');list.replaceChildren();$('gold').textContent='Gold: '+(p.gold||0)+' GP';
- for(const [key,n] of Object.entries(p.inventory||{})){const row=document.createElement('div');row.className='item-row';const info=document.createElement('span');info.textContent=(ITEMS[key]?.name||key)+' × '+n;row.append(info);
+ const p=profile;if(!p)return;const list=$('inventory-list');list.replaceChildren();$('gold').replaceChildren(itemLabel('gold',(p.gold||0)+' GP'));
+ for(const [key,n] of Object.entries(p.inventory||{})){const row=document.createElement('div');row.className='item-row';const info=itemLabel(key,(ITEMS[key]?.name||key)+' × '+n);row.append(info);
  if(ITEMS[key])row.append(createButton('Use',()=>request('use-item',{id:key})));list.append(row)}
  if(!list.children.length)list.textContent='Your pack is empty.';
 }
@@ -83,10 +91,11 @@ socket.on('dm-character-notice',d=>{if(d?.message)log(d.message,true)});
 function buildingService(){
  const z=zoneInfo(scene()?.zone);if(z?.biome!=='interior')return;
  $('service-title').textContent=z.name;const list=$('service-content');list.replaceChildren();
- for(const option of SERVICES[z.building.kind]||[]){const row=document.createElement('div');row.className='item-row';const label=document.createElement('span');label.textContent=option.name+' · '+option.desc;row.append(label,createButton(option.price?option.price+' GP':'Use',()=>request('building-service',{id:option.id})));list.append(row)}
+ for(const option of SERVICES[z.building.kind]||[]){const row=document.createElement('div');row.className='item-row';const label=itemLabel(serviceIcon(option.id),option.name+' · '+option.desc);row.append(label,createButton(option.price?option.price+' GP':'Use',()=>request('building-service',{id:option.id})));list.append(row)}
  modal('service-panel');
 }
 window.openBuildingService=buildingService;window.refreshProfile=refreshPlayer;
+window.worldLoot=(rewards,message)=>{log(message,true);status.replaceChildren(document.createTextNode('Found '));for(const [key,n] of Object.entries(rewards||{})){if(n>0)status.append(itemLabel(key,key==='gold'?n+' GP':key==='xp'?n+' XP':n+' × '+(ITEMS[key]?.name||key)))}status.hidden=false;const value=status.textContent;setTimeout(()=>{if(status.textContent===value)status.hidden=true},3200)};
 window.worldNotice=message=>{log(message,true);show(message);setTimeout(()=>{if(status.textContent===message)status.hidden=true},3000)};
 socket.on('profile',p=>{refreshPlayer(p);const w=scene();if(w?.me&&Array.isArray(p.claimedLoot)){w.me.claimedLoot=p.claimedLoot;w.population?.setClaims(p.claimedLoot)}});
 
@@ -105,9 +114,9 @@ function cast(n){if(!selfId||Date.now()-lastAction<600)return;lastAction=Date.no
 $('chat').addEventListener('submit',e=>{e.preventDefault();const s=$('message').value.trim();if(!s)return;if(Date.now()-lastChat<600){sound('error');return}lastChat=Date.now();socket.emit('chat',s);$('message').value='';$('message').blur()});
 $('chat-toggle').onclick=()=>{const v=$('chat-body').hidden=!$('chat-body').hidden;$('chat-toggle').setAttribute('aria-expanded',String(!v))};
 document.addEventListener('keydown',e=>{
- if(!selfId||e.repeat||tabletop.isOpen())return;if(['inventory-panel','sheet-panel','service-panel','dm-party-panel'].some(id=>!$(id).hidden)){if(e.key==='Escape')for(const id of ['inventory-panel','sheet-panel','service-panel','dm-party-panel'])$(id).hidden=true;return;}if(document.activeElement?.matches('input,select,textarea')){if(e.key==='Escape')document.activeElement.blur();return}
- if(e.key==='Enter'){e.preventDefault();$('chat-body').hidden=false;$('chat-toggle').setAttribute('aria-expanded','true');$('message').focus()}
- if(e.key==='1'||e.key==='2')cast(Number(e.key)-1);if(e.key.toLowerCase()==='e')scene()?.interact();if(e.code==='Space'){e.preventDefault();jump()}
+ if(!$('settings-panel').hidden){if(e.key==='Escape')$('settings-panel').hidden=true;return}if(!selfId||e.repeat||tabletop.isOpen()||e.ctrlKey||e.metaKey||e.altKey||e.isComposing)return;if(['inventory-panel','sheet-panel','service-panel','dm-party-panel'].some(id=>!$(id).hidden)){if(e.key==='Escape'||(!$('inventory-panel').hidden&&isBinding(e,'inventory')))for(const id of ['inventory-panel','sheet-panel','service-panel','dm-party-panel'])$(id).hidden=true;return;}if(document.activeElement?.matches('input,select,textarea')){if(e.key==='Escape')document.activeElement.blur();return}
+ if(e.key==='Enter'||isBinding(e,'chat')){e.preventDefault();$('chat-body').hidden=false;$('chat-toggle').setAttribute('aria-expanded','true');$('message').focus()}
+ if(isBinding(e,'inventory')){e.preventDefault();modal('inventory-panel');inventory();return}if(isBinding(e,'ability1')||isBinding(e,'ability2')){e.preventDefault();cast(isBinding(e,'ability1')?0:1)}if(isBinding(e,'interact')){e.preventDefault();scene()?.interact()}if(isBinding(e,'jump')){e.preventDefault();jump()}
 });
 socket.on('player',p=>{if(!players.has(p.id)&&selfId&&p.id!==selfId)log(p.name+' arrived in town.',true);players.set(p.id,p);if(p.id===selfId)refreshPlayer(p);online()});
 socket.on('left',id=>{if(players.has(id))log(players.get(id).name+' left town.',true);players.delete(id);online()});
@@ -119,7 +128,7 @@ function enter(data){
  selfId=data.id;tabletop.setJoined();data.players.forEach(p=>players.set(p.id,p));const me=players.get(selfId),race=RACES[me.race];
  $('lobby').hidden=true;document.body.classList.add('playing');$('hud').hidden=false;$('player-name').textContent=me.name;$('player-race').textContent=race.name;
  drawCharacter($('portrait').getContext('2d'),race,'down',0);
- race.actions.forEach((label,n)=>{const button=document.createElement('button');const key=document.createElement('span');key.className='action-key';key.textContent=(n+1)+'.';button.append(key,document.createTextNode(label));button.onclick=()=>{cast(n);button.blur()};$('actions').append(button)});
+ race.actions.forEach((label,n)=>{const button=document.createElement('button');const key=document.createElement('span');key.className='action-key';key.textContent=labelKey(getBindings()['ability'+(n+1)])+'.';button.append(key,document.createTextNode(label));button.onclick=()=>{cast(n);button.blur()};$('actions').append(button)});
  refreshPlayer(me);online();log('Welcome to Emberhaven, '+me.name+'.',true);status.hidden=true;sound('join');
  game=new Phaser.Game({type:Phaser.AUTO,parent:'game',pixelArt:true,backgroundColor:'#25544c',scale:{mode:Phaser.Scale.RESIZE}});
  game.scene.add('world',World,true,{socket,players,selfId,held,reduced});window.game=game

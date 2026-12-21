@@ -2,6 +2,8 @@ import {prepareUpload} from './map-builder.js';
 import {drawCharacter,paintZone,FRAME_W,FRAME_H} from './art.js';
 import {RACES} from '/shared/races.js';
 import {BUILDINGS,TILE,COLS,ROWS} from '/shared/map.js';
+import {itemLabel,serviceIcon} from './item-icons.js';
+import {isBinding} from './keybindings.js';
 import {sound} from './audio.js';
 import {CONDITIONS,remainingMovement} from '/shared/tabletop-tokens.js';
 import {boardNpcPosition} from '/shared/board-npc.js';
@@ -112,9 +114,9 @@ export function setupTabletop(socket,getSelf){
  let a=e.shiftKey?snap(p):p,b=e.shiftKey?snap(q):q;if(rectTypes.includes(tool)&&tool!=='line'){[a,b]=[{x:Math.min(a.x,b.x),y:Math.min(a.y,b.y)},{x:Math.max(a.x,b.x),y:Math.max(a.y,b.y)}];if(b.x-a.x<.012||b.y-a.y<.012)return}
  if(dm&&['token','marker','text','npc',...rectTypes].includes(tool)){const o=object(a,b);selected=o.id;update({action:'upsert',object:o},r=>{if(r)editToken()})}});
  canvas.addEventListener('pointercancel',()=>{drag=null});
- document.addEventListener('keydown',e=>{if(!open||e.target.matches('input,textarea,select'))return;if(e.key==='Escape'){hide();return}if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(e.key.toLowerCase())){e.preventDefault();keys.add(e.key.toLowerCase())}if(e.key.toLowerCase()==='e'&&exploring){e.preventDefault();if(local?.inside){request('board-door',{},r=>{if(r)sound('travel')})}else{const b=nearestDoor();if(b)request('board-door',{id:b.id},r=>{if(r)sound('travel')})}}});
+ document.addEventListener('keydown',e=>{if(!open||!$('settings-panel').hidden||e.target.matches('input,textarea,select')||e.ctrlKey||e.metaKey||e.altKey||e.isComposing)return;if(e.key==='Escape'){hide();return}if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(e.key.toLowerCase())){e.preventDefault();keys.add(e.key.toLowerCase())}if(!e.repeat&&isBinding(e,'interact')&&exploring){e.preventDefault();if(local?.inside){request('board-door',{},r=>{if(r)sound('travel')})}else{const b=nearestDoor();if(b)request('board-door',{id:b.id},r=>{if(r)sound('travel')})}}});
  document.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));window.addEventListener('blur',()=>keys.clear());
- function showServices(options){const box=$('board-services');box.replaceChildren();if(!options?.length){box.hidden=true;return}box.hidden=false;for(const o of options){const b=document.createElement('button');b.textContent=o.name+(o.price?' · '+o.price+' GP':'');b.onclick=()=>request('board-service',{id:o.id},r=>{if(r){tell(r.message);sound('join')}});box.append(b)}}
+ function showServices(options){const box=$('board-services');box.replaceChildren();if(!options?.length){box.hidden=true;return}box.hidden=false;for(const o of options){const b=document.createElement('button');b.append(itemLabel(serviceIcon(o.id),o.name+(o.price?' · '+o.price+' GP':'')));b.onclick=()=>request('board-service',{id:o.id},r=>{if(r){tell(r.message);sound('join')}});box.append(b)}}
  function nearestDoor(){return local&&state.objects.filter(o=>o.type==='building'&&!o.hidden).find(b=>Math.hypot(local.x-(b.x+b.x2)/2,local.y-Math.max(b.y,b.y2))<.07)}
  $('board-door').onclick=()=>{const b=nearestDoor();if(local?.inside||b)request('board-door',{id:b?.id},r=>{if(r)sound('travel')})};
  $('board-talk').onclick=()=>{const n=local&&state.objects.find(o=>o.type==='npc'&&!o.hidden&&Math.hypot(local.x-o.x,local.y-o.y)<.12);request('board-npc',{id:n?.id},r=>{if(r){tell(r.message);showServices(r.options)}})};

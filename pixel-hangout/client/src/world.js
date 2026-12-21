@@ -20,10 +20,20 @@ export class World extends Phaser.Scene {
     this.zoneObjects=[];this.renderZone(this.me.zone);this.lastStep=0;
   }
   renderZone(zone) {
-    this.zone=zone; const info=zoneInfo(zone);if(!info)return;
+    const info=zoneInfo(zone);if(!info)return;
+    const previous=this.zone;
+    // Build new textures before clearing the previous view.
+    ensureZoneArt(this.textures,zone);
+    this.cameras.main.stopFollow();
+    this.zone=zone;document.body.dataset.indoor=String(info.biome==='interior');
     for(const o of this.zoneObjects||[])o.destroy();this.zoneObjects=[];
     for(const a of this.avatars.values())a.box.destroy();this.avatars.clear();
-    ensureZoneArt(this.textures,zone);
+    // Old world textures are no longer visible; keep memory bounded during long sessions.
+    if(previous&&previous!==zone){
+      const oldInfo=zoneInfo(previous);
+      this.textures.remove('map:'+previous);
+      oldInfo?.trees.forEach((_,i)=>this.textures.remove('tree:'+previous+':'+i));
+    }
     const add=o=>(this.zoneObjects.push(o),o);
     add(this.add.image(0,0,'map:'+zone).setOrigin(0).setDepth(-100));
     info.trees.forEach(([tx,ty],i)=>{const y=ty*TILE+12;add(this.add.image(tx*TILE+8,y,'tree:'+zone+':'+i).setOrigin(.5,50/58).setDepth(y+1))});
@@ -87,7 +97,7 @@ export class World extends Phaser.Scene {
       backgroundColor: '#142e2c', padding: { x: 3, y: 2 }, wordWrap: { width: 110, useAdvancedWrap: true }, resolution: ZOOM * 2 }).setOrigin(0.5, 1);
     a.box.add(bubble);
     a.bubble = bubble;
-    this.time.delayedCall(5000, () => bubble.destroy());
+    this.time.delayedCall(5000, () => {if(bubble.scene)bubble.destroy();});
   }
 
   act(id, action) {

@@ -87,6 +87,9 @@ h1{font-size:clamp(54px,7.6vw,114px);letter-spacing:-.045em;text-shadow:0 4px 0 
 .rules-credit a{color:var(--dim);text-decoration:underline}
 #game::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:2;transition:background 2s ease;background:transparent}
 body[data-light="morning"] #game::after{background:linear-gradient(0deg,#263c4a14,#f5b67a24)}
-body[data-light="evening"] #game::after{background:linear-gradient(155deg,#ce6a4055,#402b6244 72%,#24375844)}
-body[data-light="night"] #game::after{background:linear-gradient(135deg,#0b244d6a,#0a183c84)}
+body[data-light="evening"] #game::after{background:linear-gradient(155deg,#c2874823,#29221e1a 72%,#171a1820)}
+body[data-light="night"] #game::after{background:linear-gradient(155deg,#171b1926,#12181438)}
 /* HUD stays crisp over the world lighting. */
+
+/* Beds, taverns and torch-lit halls retain their warm interior colors after sunset. */
+body[data-indoor="true"] #game::after{background:transparent}

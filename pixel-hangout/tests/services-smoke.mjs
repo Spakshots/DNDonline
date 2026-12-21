@@ -26,6 +26,10 @@ try{
  for(const y of [350,320,290,260,230,200,185])await move(320,y);
  const purchase=await req('building-service',{id:'buy-ration'});assert.equal(purchase.profile.inventory.ration,4);assert.equal(purchase.profile.gold,11);
  const consumed=await req('use-item',{id:'ration'});assert.equal(consumed.profile.inventory.ration,3);assert.equal(consumed.profile.hunger,100);
+ await door('exit');await door('door:emberhaven:2');assert.equal(zone,'interior:emberhaven:2');
+ for(const y of [350,320,290,260,230,200,185])await move(320,y);
+ const commission=await req('building-service',{id:'quest'});assert.equal(commission.profile.xp,100);assert.equal(commission.profile.gold,14);
+ assert((await req('building-service',{id:'quest'})).error);
  await door('exit');await door('gate:north');await door('gate:north');
  const replay=await req('roll-check',{ability:'INT'});assert(replay.roll.face>=1&&replay.roll.face<=20);assert(replay.roll.total===replay.roll.face+replay.roll.modifier);
  console.log('PASS: two genuine multiplayer sessions with independent profiles; class HP, proximity, hunger, ration purchase/use, gold, level/subclass locks and d20 check');

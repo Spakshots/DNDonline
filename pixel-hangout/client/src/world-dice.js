@@ -12,30 +12,25 @@ export function setupWorldDice(socket,getSelf,log){
  $('world-dice-form').onsubmit=e=>{e.preventDefault();const n=Number(input.value);if(!getSelf()||busy||!Number.isInteger(n)||n<2||n>1000)return;busy=true;update();$('world-dice-error').textContent='';
   socket.timeout(5000).emit('world-dice',{sides:n},(err,r)=>{busy=false;update();if(err||r?.error){$('world-dice-error').textContent=r?.error||'Roll timed out';sound('error')}else hide()})
  };
+ function rollToast({titleText,result,description,rollingText='Rolling…',min=1,max=20,suspenseful=false,report=()=>{}}){
+  const card=document.createElement('div');card.className='dice-toast panel'+(suspenseful?' suspenseful':'');
+  const title=document.createElement('strong');title.textContent=titleText;const die=document.createElement('div');die.className='dice-visual';const face=document.createElement('span');face.textContent=reduce?result:'?';die.append(face);
+  const caption=document.createElement('small');caption.textContent=rollingText;const sparks=document.createElement('span');sparks.className='dice-sparks';sparks.textContent='✦  ✧  ✦';card.append(title,die,caption);if(suspenseful)card.append(sparks);toasts.prepend(card);while(toasts.children.length>4)toasts.lastChild.remove();
+  const duration=suspenseful?2500:720,start=performance.now();let ended=false;
+  function reveal(){if(ended)return;ended=true;face.textContent=result;die.classList.remove('rolling','slow');caption.textContent=description;if(suspenseful){card.classList.add('revealed');die.classList.add('landing')}report();sound(suspenseful?'dice-grand-land':'dice-land');setTimeout(()=>{card.classList.add('dice-out');setTimeout(()=>card.remove(),220)},suspenseful?3500:3200)}
+  if(reduce){reveal();return}
+  die.classList.add('rolling');sound(suspenseful?'dice-suspense':'dice-roll');
+  function flicker(){if(ended)return;const progress=Math.min(1,(performance.now()-start)/duration);if(progress>=1){reveal();return}face.textContent=String(min+Math.floor(Math.random()*(max-min+1)));if(suspenseful&&progress>.66)die.classList.add('slow');setTimeout(flicker,suspenseful?Math.min(duration*(1-progress),55+330*progress*progress*progress):75)}
+  flicker();setTimeout(reveal,duration);
+ }
  socket.on('world-dice-result',r=>{
   if(!r||!Number.isInteger(r.sides)||r.sides<2||r.sides>1000||!Number.isInteger(r.result)||r.result<1||r.result>r.sides)return;
-  const name=String(r.name||'Adventurer').slice(0,80);const report=()=>log(name+' rolled '+r.result+' on d'+r.sides,true);
-  const card=document.createElement('div');card.className='dice-toast panel';
-  const title=document.createElement('strong');title.textContent=name+' · d'+r.sides;const die=document.createElement('div');die.className='dice-visual';const face=document.createElement('span');face.textContent=reduce?r.result:'?';die.append(face);
-  const caption=document.createElement('small');caption.textContent=reduce?'Rolled '+r.result:'Rolling…';card.append(title,die,caption);toasts.prepend(card);
-  // Every result goes in chat. Cap visible cards to keep the playfield usable.
-  while(toasts.children.length>4)toasts.lastChild.remove();
-  if(!reduce){
-   die.classList.add('rolling');sound('dice-roll');const start=performance.now();
-   const flicker=setInterval(()=>{face.textContent=String(1+Math.floor(Math.random()*r.sides));if(performance.now()-start>=720){clearInterval(flicker);face.textContent=r.result;die.classList.remove('rolling');caption.textContent='Rolled '+r.result;report();sound('dice-land')}},75)
-  }else{report();sound('dice-land')};
-  setTimeout(()=>{card.classList.add('dice-out');setTimeout(()=>card.remove(),220)},3900)
+  const name=String(r.name||'Adventurer').slice(0,80);rollToast({titleText:name+' · d'+r.sides,result:r.result,description:'Rolled '+r.result,min:1,max:r.sides,suspenseful:r.suspenseful===true,report:()=>log(name+' rolled '+r.result+' on d'+r.sides,true)});
  });
  socket.on('ability-dice-result',r=>{
   if(!r||!Array.isArray(r.dice)||!r.dice.length||r.dice.length>12||!Number.isInteger(r.sides)||!Number.isFinite(r.total))return;
-  const card=document.createElement('div');card.className='dice-toast panel ability-dice-toast';
-  const title=document.createElement('strong');title.textContent=String(r.character)+' · '+String(r.name);
-  const die=document.createElement('div');die.className='dice-visual';const face=document.createElement('span');face.textContent=reduce?r.total:'?';die.append(face);
-  const caption=document.createElement('small');caption.textContent='Rolling '+r.dice.length+'d'+r.sides+'…';
-  card.append(title,die,caption);toasts.prepend(card);while(toasts.children.length>4)toasts.lastChild.remove();
-  const reveal=()=>{face.textContent=r.total;die.classList.remove('rolling');caption.textContent='['+r.dice.join(', ')+'] '+(r.bonus>=0?'+':'')+r.bonus+' · '+r.damageType+' · roll only';log(r.character+' · '+r.name+' rolled '+r.total+' '+r.damageType+' (no target)',true);sound('dice-land')};
-  if(reduce)reveal();else{die.classList.add('rolling');sound('dice-roll');const start=performance.now(),flicker=setInterval(()=>{face.textContent=String(r.dice.length+Math.floor(Math.random()*(r.dice.length*r.sides-r.dice.length+1)));if(performance.now()-start>=720){clearInterval(flicker);reveal()}},75)}
-  setTimeout(()=>{card.classList.add('dice-out');setTimeout(()=>card.remove(),220)},4200)
+  rollToast({titleText:String(r.character)+' · '+String(r.name),result:r.total,description:'['+r.dice.join(', ')+'] '+(r.bonus>=0?'+':'')+r.bonus+' · '+r.damageType+' · roll only',rollingText:'Rolling '+r.dice.length+'d'+r.sides+'…',min:r.dice.length,max:r.dice.length*r.sides,suspenseful:r.suspenseful===true,report:()=>log(r.character+' · '+r.name+' rolled '+r.total+' '+r.damageType+' (no target)',true)});
  });
+ socket.on('board-roll',r=>{if(r?.suspenseful&&Array.isArray(r.dice)&&r.dice.length&&Number.isFinite(r.total))rollToast({titleText:(r.private?'Private DM':'Dungeon Master')+' · '+r.dice.length+'d'+r.sides,result:r.total,description:'['+r.dice.join(', ')+'] '+(r.modifier>=0?'+':'')+r.modifier,min:r.dice.length,max:r.dice.length*r.sides,suspenseful:true})});
  update();
 }

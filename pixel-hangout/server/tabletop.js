@@ -16,7 +16,7 @@ export function attachTabletop(io,{getPlayer=()=>null,getPlayers=()=>[]}={}){
  const secret=process.env.DM_PASSWORD||randomBytes(12).toString('hex');
  if(!process.env.DM_PASSWORD)console.log('Dungeon Master password (server terminal only): '+secret);
  const expected=hash(secret),attempts=new Map(),objects=new Map();let globalAttempts=[];
- let image=null,grid=24,active=false,revision=0,turns=[],activeTurn=null,round=0,notes='',explorers=new Map(),encounterDraft=null,encounter=null;
+ let image=null,grid=24,active=false,revision=0,turns=[],activeTurn=null,round=0,notes='',explorers=new Map(),encounterDraft=null,encounter=null,suspensefulDice=false;
  const publicExplorer=e=>({id:e.id,name:e.name,race:e.race,x:e.x,y:e.y,inside:e.inside,moving:e.moving,facing:e.facing,at:e.at});
  const explorerSync=()=>{for(const s of io.sockets.sockets.values())s.emit('board-explorers',[...explorers.values()].filter(e=>e.id===s.id||!getPlayer(e.id)?.ghost).map(publicExplorer))};
  const box=(o,x,y)=>x>=Math.min(o.x,o.x2)&&x<=Math.max(o.x,o.x2)&&y>=Math.min(o.y,o.y2)&&y<=Math.max(o.y,o.y2);
@@ -26,7 +26,7 @@ export function attachTabletop(io,{getPlayer=()=>null,getPlayers=()=>[]}={}){
  function spawn(){for(let i=0;i<30;i++){const x=.1+(i%6)*.14,y=.86-Math.floor(i/6)*.15;if(!occupied(x,y))return{x,y}}return{x:.5,y:.9}}
  const initiative=()=>({turns,objects:[...objects.values()],activeTurn,round});
  function syncInitiative(b=initiative()){reconcileInitiative(b);({turns,activeTurn,round}=b)}
- function snapshot(dm,id){const visible=[...objects.values()].filter(o=>dm||!o.hidden&&!getPlayer(o.ownerId)?.ghost);return {active,grid,revision,dm,characterActions:visibleAbilities(getPlayers(),dm,id),encounter:encounterView({encounter,encounterDraft},dm,id),objects:visible,...visibleInitiative({...initiative(),objects:visible},dm),...(dm?{notes,roster:tokenRoster(getPlayers()),partyRoster:getPlayers().map(p=>({id:p.id,name:p.name,className:p.className,classes:p.classes,level:p.level,hp:p.hp,maxHp:p.maxHp,active:true,diceLocked:!!p.diceLocked}))}:{})}}
+ function snapshot(dm,id){const visible=[...objects.values()].filter(o=>dm||!o.hidden&&!getPlayer(o.ownerId)?.ghost);return {active,grid,revision,dm,suspensefulDice,characterActions:visibleAbilities(getPlayers(),dm,id),encounter:encounterView({encounter,encounterDraft},dm,id),objects:visible,...visibleInitiative({...initiative(),objects:visible},dm),...(dm?{notes,roster:tokenRoster(getPlayers()),partyRoster:getPlayers().map(p=>({id:p.id,name:p.name,className:p.className,classes:p.classes,level:p.level,hp:p.hp,maxHp:p.maxHp,active:true,diceLocked:!!p.diceLocked}))}:{})}}
  function sync(){revision++;for(const s of io.sockets.sockets.values())s.emit('board-state',snapshot(!!s.data.dm,s.id))}
  function mapSync(){io.emit('board-map',image)}
  function requireDM(s,ack){if(!s.data.dm){ack?.({error:'Dungeon Master permission required'});return false}return true}
@@ -149,10 +149,10 @@ export function attachTabletop(io,{getPlayer=()=>null,getPlayers=()=>[]}={}){
    if(typeof ack!=='function'||!requireDM(s,ack))return;
    const sides=Number(d?.sides),count=Number(d?.count),modifier=Number(d?.modifier||0);
    if(![4,6,8,10,12,20,100].includes(sides)||!Number.isInteger(count)||!bounded(count,1,20)||!Number.isInteger(modifier)||!bounded(modifier,-100,100))return ack({error:'Invalid dice'});
-   const dice=Array.from({length:count},()=>randomInt(1,sides+1)),roll={dice,sides,modifier,total:dice.reduce((a,b)=>a+b,modifier),private:!!d.private};
+   const dice=Array.from({length:count},()=>randomInt(1,sides+1)),roll={dice,sides,modifier,total:dice.reduce((a,b)=>a+b,modifier),private:!!d.private,suspenseful:suspensefulDice};
    if(roll.private)s.emit('board-roll',roll);else io.emit('board-roll',roll);ack({ok:true});
   });
   s.emit('board-state',snapshot(false,s.id));s.emit('board-explorers',[...explorers.values()].filter(e=>e.id===s.id||!getPlayer(e.id)?.ghost).map(publicExplorer));
  });
- return {canEquip(id){return !round||![...objects.values()].some(o=>o.ownerId===id&&(encounter?.phase!=='active'||encounter.tokenIds.includes(o.id)))},refreshGear(p){for(const o of objects.values())syncTokenGear(o,p);sync()},canGhost(id){return !round&&!encounter?.members.includes(id)},canTeleport(){return !round&&!encounter},refreshPresence(){sync();explorerSync()},clearExplorers(ids){for(const id of ids)explorers.delete(id);explorerSync()}};
+ return {suspensefulDice:()=>suspensefulDice,setSuspensefulDice(value){suspensefulDice=value;sync()},canEquip(id){return !round||![...objects.values()].some(o=>o.ownerId===id&&(encounter?.phase!=='active'||encounter.tokenIds.includes(o.id)))},refreshGear(p){for(const o of objects.values())syncTokenGear(o,p);sync()},canGhost(id){return !round&&!encounter?.members.includes(id)},canTeleport(){return !round&&!encounter},refreshPresence(){sync();explorerSync()},clearExplorers(ids){for(const id of ids)explorers.delete(id);explorerSync()}};
 }

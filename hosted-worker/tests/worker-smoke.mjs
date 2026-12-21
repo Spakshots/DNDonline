@@ -279,9 +279,15 @@ assert(late.ack.id);assert.equal(late.snapshot.board.campaign.role,'player');ass
  assert.equal(brandSignIn.headers.get('location'),'/play');const bBrand=ck(brandSignIn);
  const brandState=await (await worker.fetch(new Request(brand+'/api/poll',{headers:{cookie:bBrand}}),env)).json();assert.equal(brandState.profile.id,bid);assert.equal(brandState.profile.inventory.ration,4);assert.equal(brandState.board.campaign.role,'player');
 
+
+ // Campaign-wide suspense flag is host-only and accompanies each authoritative roll.
+ assert((await event(b2,'dm-suspenseful-dice',{enabled:true})).ack.error);
+ assert((await event(hostAgain,'dm-suspenseful-dice',{enabled:true})).ack.enabled);
+ assert((await poll(b2)).board.suspensefulDice);assert.equal((await poll(c)).board.suspensefulDice,false);
  // Any character can roll server-authoritative public dice, campaign-scoped and rate-limited.
- const rolled=await event(b2,'world-dice',{sides:37,result:9999});assert(rolled.ack.ok);const publicRoll=(await poll(hostAgain)).events.filter(e=>e.event==='world-dice-result').at(-1);assert.equal(publicRoll.data.sides,37);assert(publicRoll.data.result>=1&&publicRoll.data.result<=37);assert.equal(publicRoll.data.name,'Bela');assert(!(await poll(c)).events.some(e=>e.event==='world-dice-result'));
+ const rolled=await event(b2,'world-dice',{sides:37,result:9999});assert(rolled.ack.ok);const publicRoll=(await poll(hostAgain)).events.filter(e=>e.event==='world-dice-result').at(-1);assert.equal(publicRoll.data.sides,37);assert.equal(publicRoll.data.suspenseful,true);assert(publicRoll.data.result>=1&&publicRoll.data.result<=37);assert.equal(publicRoll.data.name,'Bela');assert(!(await poll(c)).events.some(e=>e.event==='world-dice-result'));
  assert((await event(b2,'world-dice',{sides:1001})).ack.error);assert((await event(b2,'world-dice',{sides:20})).ack.error);
+ assert.equal((await event(hostAgain,'dm-suspenseful-dice',{enabled:false})).ack.enabled,false);assert.equal((await poll(b2)).board.suspensefulDice,false);
  // Owner-only level down, including health/proficiency and minimum bounds.
  assert((await event(b2,'dm-character',{id:bid,action:'level-down'})).ack.error);
  assert((await event(hostAgain,'dm-character',{id:bid,action:'level'})).ack.message);

@@ -63,7 +63,7 @@ function refreshPlayer(p){
 }
 let xpTimer=null;
 function renderXP(p,previous){const x=xpProgress(p),bar=$('xp-hud');$('xp-hud-fill').style.width=(x.fraction*100)+'%';bar.classList.toggle('xp-ready',x.ready);$('xp-hud-label').textContent=x.milestone?'Milestone':x.level>=x.cap?'Max level':x.ready?'Level up available':'XP';$('xp-hud-count').textContent=x.milestone?x.xp+' XP':x.level>=x.cap?x.xp+' XP':x.xp+' / '+x.next;bar.title=x.milestone?'Your DM grants level ups':x.ready?'Open character sheet to level up':x.remaining+' XP until level '+(x.level+1);if(previous&&previous.id===p.id&&Number.isFinite(previous.xp)&&x.xp>previous.xp){const gain=$('xp-gain');gain.textContent='+'+(x.xp-previous.xp)+' XP'+(x.ready&&!xpProgress(previous).ready?' · Level up!':'');gain.hidden=false;gain.classList.remove('xp-gain-animation');void gain.offsetWidth;gain.classList.add('xp-gain-animation');clearTimeout(xpTimer);xpTimer=setTimeout(()=>gain.hidden=true,2800);if(x.ready&&!xpProgress(previous).ready)sound('discover')}}
-$('xp-hud').onclick=()=>{dmSheet=null;if($('sheet-panel').hidden)modal('sheet-panel');sheet();$('sheet-progression')?.scrollIntoView({block:'nearest'})};
+$('xp-hud').onclick=()=>{dmSheet=null;modal('sheet-panel');if(!$('sheet-panel').hidden){sheet();$('sheet-progression')?.scrollIntoView({block:'nearest'})}};
 setupCustomNpcs({socket,scene:()=>scene(),onProfile:refreshPlayer,getPosition:()=>scene()?.me,onClose:()=>{$('dm-advanced-panel').hidden=false}});
 function request(event,data){
  if(event==='building-service'){data={...data,priceMultiplier};const me=scene()?.me;if(me)socket.emit('move',{x:me.x,y:me.y,zone:me.zone,facing:me.facing,moving:false})}
@@ -210,6 +210,13 @@ $('interact').onclick=()=>scene()?.interact();
 function cast(n){if(spectator.isOpen()||possession.isOpen())return;if(!selfId||Date.now()-lastAction<600)return;lastAction=Date.now();socket.emit('action',n)}
 $('chat').addEventListener('submit',e=>{e.preventDefault();const s=$('message').value.trim();if(!s)return;if(Date.now()-lastChat<600){sound('error');return}lastChat=Date.now();socket.emit('chat',s);$('message').value='';$('message').blur()});
 $('chat-toggle').onclick=()=>{const v=$('chat-body').hidden=!$('chat-body').hidden;$('chat-toggle').setAttribute('aria-expanded',String(!v))};
+// E exits game menus without changing the current realm, combat state or text being typed.
+function dismissGameMenus(){
+ const ids=['inventory-panel','sheet-panel','service-panel','dm-party-panel','exploration-panel','settings-panel','dm-advanced-panel','encounter-editor','trigger-panel','whisper-panel','npc-editor-panel','custom-npc-panel','world-snapshot-panel','spectator-panel','possession-panel','world-draft-panel','world-dice-menu','dm-dropdown','dm-auth','action-dropdown'],shown=id=>$(id)&&!$(id).hidden;if(!ids.some(shown)&&!tabletop.isOpen())return false;
+ jumpHold.stop();if(gift.isOpen())gift.close();if(worldSnapshots.isOpen())worldSnapshots.close();if(possession.isOpen())possession.close();if(spectator.isOpen())spectator.close();if(tabletop.isOpen())tabletop.close();
+ for(const id of ids)if($(id))$(id).hidden=true;for(const id of ['character-toggle','world-dice-toggle','dm-menu','dm-party-toggle'])$(id)?.setAttribute('aria-expanded','false');$('world-check-toggle')?.setAttribute('aria-expanded','false');if($('world-check-options'))$('world-check-options').hidden=true;document.activeElement?.blur?.();sound('click');return true
+}
+document.addEventListener('keydown',e=>{if(selfId&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.isComposing&&!document.activeElement?.matches('input,select,textarea,[contenteditable=true]')&&(e.key.toLowerCase()==='e'||isBinding(e,'inventory'))&&dismissGameMenus()){e.preventDefault();e.stopImmediatePropagation()}},true);
 document.addEventListener('keydown',e=>{
  if(e.repeat&&jumpHold.matches(e.code||e.key)){e.preventDefault();return}
  if(e.ctrlKey||e.metaKey||e.altKey||e.isComposing)jumpHold.stop();

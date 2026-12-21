@@ -282,3 +282,5 @@ body:has(#trigger-panel:not([hidden])) .scene-cue{top:55px}
 
 .item-detail .item-restriction{color:#ff9b98;font-size:12px;line-height:1.35;font-weight:600;margin:6px 0 1px}
 .gift-mode #equipment-panel>h3,.gift-mode #equipment-preview,.gift-mode #equipment-ac,.gift-mode #equipment-slots,.gift-mode #give-item-open{display:none!important}.gift-mode #gift-panel{margin:0;padding:9px;background:transparent;border:none}.gift-mode #gift-panel header{margin-bottom:8px}.gift-mode #gift-panel h3{display:block}.gift-mode #gift-recipient{grid-template-columns:1fr;max-height:160px}.gift-mode #gift-send{margin-top:6px}.gift-mode #equipment-panel{align-self:start}
+
+#xp-hud,#xp-hud:hover,#xp-hud.xp-ready{background:transparent!important;border:0!important;box-shadow:none!important;padding:2px 4px 3px}#xp-hud:focus:not(:focus-visible){outline:0}#xp-hud:focus-visible{outline:1px dashed #d6c990;outline-offset:2px}

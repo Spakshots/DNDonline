@@ -485,6 +485,8 @@ assert(late.ack.id);assert.equal(late.snapshot.board.campaign.role,'player');ass
  now+=1000;
  const curse=await event(b2,'chat','shit');assert(curse.ack.ok);assert(!(await poll(b2)).profile.bigotTaxUntil);
  now+=1000;const abusive='n i g g a';const blocked=await event(b2,'chat',abusive);assert(blocked.ack.taxed);const taxed=(await poll(b2)).profile;assert.equal(taxed.bigotTaxUntil,now+20*60*1000);assert.equal(taxed.gold,targetBefore.gold);
+ now+=1300;assert((await event(b2,'move',{x:taxed.x,y:taxed.y,zone:taxed.zone,facing:'down',moving:false})).ack.ok);
+ assert((await poll(b2)).events.some(e=>e.event==='npc-avoid'&&e.data.npcs.includes(listener.id)));assert(!(await poll(c)).events.some(e=>e.event==='npc-avoid'));
  assert((await poll(hostAgain)).events.some(e=>e.event==='chat'&&e.data.text===abusive));assert(!(await poll(c)).events.some(e=>e.event==='chat'&&e.data.text===abusive));assert(!(await poll(c)).events.some(e=>e.event==='conduct-notice'));assert(!(await poll(hostAgain)).events.some(e=>e.event==='conduct-notice'));assert((await poll(b2)).events.some(e=>e.event==='conduct-notice'));
  assert.equal((await poll(hostAgain)).players.find(p=>p.id===bid)?.bigotTaxUntil,undefined);now+=1000;assert((await event(b2,'chat','bullshit')).ack.ok);assert.equal((await poll(b2)).profile.bigotTaxUntil,taxed.bigotTaxUntil);
  assert((await event(b2,'building-service',{id:'buy-ration',priceMultiplier:1,taxFactor:1})).ack.error.includes('Prices changed'));

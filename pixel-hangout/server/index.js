@@ -13,7 +13,7 @@ import {createAbilityRoll,validateAssignment} from '../shared/ability-rolls.js';
 import {equipmentFor,equipGear} from '../shared/equipment.js';
 import {attachTabletop} from './tabletop.js';
 import {editNpc,publicNpc,customNpcInfo,customNpcAction} from '../shared/custom-npcs.js';
-import {claimLoot,talkToNpc,populationFor,npcPosition} from '../shared/population.js';
+import {claimLoot,talkToNpc,populationFor,npcPosition,conductAvoidanceTargets} from '../shared/population.js';
 import { SPAWN, canStand, findInteraction, zoneInfo, worldLocations, teleportSpots, nearInteriorService } from '../shared/map.js';
 import { RACES } from '../shared/races.js';
 import {newCharacter,travel,explore,recordVisit,useItem,service,levelUp,levelDown,selectSubclass,characterCheck,setAbilities,validPriceMultiplier,quoteMatches,taxQuoteMatches} from '../shared/rules.js';
@@ -31,7 +31,7 @@ const tabletop=attachTabletop(io,{getPlayer:id=>players.get(id),getPlayers:()=>[
 const FACING = ['up', 'down', 'left', 'right'];
 function broadcastNpcs(){for(const socket of io.of('/').sockets.values())socket.emit('custom-npcs',{public:customNpcs.map(publicNpc),...(socket.data.dm?{editor:customNpcs}:{})})}
 const publicPlayer=p=>({id:p.id,name:p.name,race:p.race,x:p.x,y:p.y,zone:p.zone,facing:p.facing,moving:p.moving,level:p.level,equipment:equipmentFor(p)});
-const profilePlayer=p=>{const {studied,quests,travelDistance,lastRest,lastDice,lastWhisper,_lastConductReaction,...pub}=p;return pub};
+const profilePlayer=p=>{const {studied,quests,travelDistance,lastRest,lastDice,lastWhisper,_lastConductReaction,_lastAvoidance,...pub}=p;return pub};
 const roster=p=>[...players.values()].filter(q=>q.id===p.id||!q.ghost).map(q=>q.id===p.id?profilePlayer(q):publicPlayer(q));
 
 
@@ -49,6 +49,7 @@ io.on('connection', (socket) => {
     if(creationRoll){player.abilityRollLuck=creationRoll.luck;player.originalRolls=creationRoll.scores.slice();creationRoll=null}players.set(socket.id, player);
     socket.join('world');socket.emit('world-locations',locationNames);broadcastNpcs();
     reply({id:socket.id,players:roster(player)});
+    const now=Date.now();if(now-(player._lastAvoidance||0)>=1200){const npcs=conductAvoidanceTargets(player,customNpcs,now);if(npcs.length){player._lastAvoidance=now;for(const q of players.values())if(q.zone===player.zone&&Math.hypot(q.x-x,q.y-y)<=200)io.to(q.id).emit('npc-avoid',{zone:player.zone,x,y,npcs,at:now})}}
     if(!player.ghost)socket.to('world').emit('player', publicPlayer(player));
   });
 

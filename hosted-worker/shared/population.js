@@ -4,7 +4,7 @@
 import {TILE,COLS,ROWS,SPAWN,zoneInfo,interactions,canStand,interiorServicePoint,nearInteriorService} from './map.js';
 import {lootGear,gearInfo} from './equipment.js';
 import {PRESERVED_INTERIORS} from './interior-preserved.js';
-import {ITEMS,addItem,awardXP,learnNpc,merchantProfile,conductDialogue} from './rules.js';
+import {ITEMS,addItem,awardXP,learnNpc,merchantProfile,conductDialogue,activeBigotTax} from './rules.js';
 
 const memo=new Map(), WIDTH=COLS*TILE, HEIGHT=ROWS*TILE;
 const names=['Mira','Alden','Tamsin','Neri','Ilyan','Bryn','Selene','Kellan','Vara','Fen','Nadia','Corin','Oren','Leona','Carys','Toren','Dara','Maris','Edda','Sable','Rook','Elin','Rowan','Iskra','Leto','Ansel','Vesper','Vela','Nox','Soren','Ash','Ione','Neris','Calla','Rhea','Seda','Tala','Perrin'];
@@ -144,6 +144,16 @@ export function npcPosition(npc,now=Date.now()){
   t-=s.ms;
  }
  const s=npc.segments.at(-1);return {...s.b,facing:s.dir,moving:false};
+}
+// Roaming actors only; named shops and all interior service residents stay put.
+export function conductAvoidanceTargets(p,custom=[],now=Date.now()){
+ if(!p||p.ghost||activeBigotTax(p,now)===1)return [];
+ return [...populationFor(p.zone).npcs.filter(n=>!n.resident&&n.role!=='Merchant').map(n=>({id:n.id,...npcPosition(n,now)})),...custom.filter(n=>n.zone===p.zone&&!['Merchant','Innkeeper','Priest','Craftsperson'].includes(n.role))].filter(n=>Math.hypot(n.x-p.x,n.y-p.y)<=72).map(n=>n.id)
+}
+export function avoidanceStep(zone,start,speaker,max=78){
+ const a=Math.atan2(start.y-speaker.y,start.x-speaker.x),initial=Math.hypot(start.x-speaker.x,start.y-speaker.y);let best={x:0,y:0},gain=0;
+ for(const off of [0,.45,-.45,.9,-.9,1.4,-1.4]){const angle=a+off;let safe=0;for(let d=3;d<=max;d+=3){if(!canStand(start.x+Math.cos(angle)*d,start.y+Math.sin(angle)*d,zone))break;safe=d}const dx=Math.cos(angle)*safe,dy=Math.sin(angle)*safe,value=Math.hypot(start.x+dx-speaker.x,start.y+dy-speaker.y)-initial;if(value>gain){gain=value;best={x:dx,y:dy}}}
+ return best
 }
 const REACH=30, TALK_REACH=39;
 const claimed=(claims,id)=>Array.isArray(claims)?claims.includes(id):false;

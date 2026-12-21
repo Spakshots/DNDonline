@@ -1,6 +1,6 @@
 // Pixel-art residents, travelers and discoverable containers.
 // NPCs deliberately have NO overhead text. The world keeps player labels unchanged.
-import {populationFor,npcPosition,nearbyPopulation} from '/shared/population.js';
+import {populationFor,npcPosition,nearbyPopulation,avoidanceStep} from '/shared/population.js';
 import {npcNearby} from '/shared/custom-npcs.js';
 import {canStand} from '/shared/map.js';
 import {RACES} from '/shared/races.js';
@@ -80,15 +80,34 @@ export class PopulationView {
    n.box.add(marker);const prior=this.reactions.get(n.npc.id);prior?.marker?.destroy();this.reactions.set(n.npc.id,{at:now,dx:best.x,dy:best.y,marker,anchor:p})
   }
  }
+ avoid(event){
+  const ids=new Set(event.npcs||[]),now=Date.now();
+  for(const n of [...this.npcs,...this.custom]){
+   if(!ids.has(n.npc.id)||n.npc.resident||['Merchant','Innkeeper','Priest','Craftsperson'].includes(n.npc.role))continue;
+   const existing=this.reactions.get(n.npc.id),p={x:n.box.x,y:n.box.y};if(existing&&!existing.avoid)continue;
+   if(existing&&now<existing.holdUntil&&Math.hypot(p.x-event.x,p.y-event.y)>70){existing.holdUntil=Math.max(existing.holdUntil||0,now+1800);continue}
+   if(Math.hypot(p.x-event.x,p.y-event.y)>72||existing&&now-existing.at<900)continue;
+   const d=avoidanceStep(this.zone,p,event);if(Math.hypot(d.x,d.y)<5)continue;
+   this.reactions.set(n.npc.id,{avoid:true,at:now,holdUntil:now+3000,dx:d.x,dy:d.y,anchor:p});
+  }
+ }
  reacted(n,now){
   const r=this.reactions.get(n.npc.id);if(!r)return false;
+  if(r.avoid){
+   const t=now-r.at,walking=t<1700,returning=now>r.holdUntil;
+   const home=n.npc.segments?npcPosition(n.npc,now):n.npc;
+   let x,y,dx=r.dx,dy=r.dy;
+   if(returning){const f=Math.min(1,(now-r.holdUntil)/2000),from={x:r.anchor.x+r.dx,y:r.anchor.y+r.dy};dx=home.x-from.x;dy=home.y-from.y;x=from.x+dx*f;y=from.y+dy*f;if(f>=1||!canStand(x,y,this.zone)){this.reactions.delete(n.npc.id);return false}}
+   else {const f=Math.min(1,t/1700);x=r.anchor.x+r.dx*f;y=r.anchor.y+r.dy*f}
+   const facing=Math.abs(dx)>Math.abs(dy)?'side':dy>=0?'down':'up';n.box.setPosition(x,y).setDepth(y);n.sprite.setFlipX(dx<0);n.sprite.setFrame(walking||returning?facing+Math.floor(t/150)%4:facing+'Idle0');return true
+  }
   const elapsed=now-r.at;if(elapsed>=6500){r.marker.destroy();this.reactions.delete(n.npc.id);return false}
   const f=elapsed<250?0:elapsed<2300?(elapsed-250)/2050:elapsed<4200?1:Math.max(0,1-(elapsed-4200)/2300);
   const x=r.anchor.x+r.dx*f,y=r.anchor.y+r.dy*f,back=elapsed>4200?-1:1,facing=Math.abs(r.dx)>Math.abs(r.dy)?'side':r.dy*back>=0?'down':'up';
   n.box.setPosition(x,y).setDepth(y);n.sprite.setFlipX(r.dx*back<0);n.sprite.setFrame(((elapsed>250&&elapsed<2300||elapsed>4200&&elapsed<6500)?facing+Math.floor(elapsed/95)%4:facing+'Idle0'));r.marker.setVisible(elapsed<1100);return true;
  }
  near(x,y,now=Date.now()){
-  const ordinary=nearbyPopulation(this.zone,x,y,[...this.claims],now),custom=this.custom.map(c=>c.npc).filter(n=>npcNearby({zone:this.zone,x,y},n,39)).map(n=>({id:n.id,x:n.x,y:n.y,kind:'npc',distance:Math.hypot(x-n.x,y-n.y),label:'Talk to '+n.role}));return [ordinary,...custom].filter(Boolean).filter(n=>!this.reactions.has(n.id)).sort((a,b)=>a.distance-b.distance)[0]||null;
+  const ordinary=nearbyPopulation(this.zone,x,y,[...this.claims],now),custom=this.custom.map(c=>c.npc).filter(n=>npcNearby({zone:this.zone,x,y},n,39)).map(n=>({id:n.id,x:n.x,y:n.y,kind:'npc',distance:Math.hypot(x-n.x,y-n.y),label:'Talk to '+n.role}));return [ordinary,...custom].filter(Boolean).filter(n=>!this.reactions.has(n.id)||this.reactions.get(n.id)?.avoid).sort((a,b)=>a.distance-b.distance)[0]||null;
  }
  update(now=Date.now()){
   for(const n of this.npcs){const {npc,box,sprite}=n;if(this.reacted(n,now))continue;

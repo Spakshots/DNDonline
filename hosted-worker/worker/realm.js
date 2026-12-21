@@ -11,7 +11,7 @@ import {SPAWN,canStand,findInteraction,zoneInfo,worldLocations,teleportSpots,nea
 import {RACES} from '../shared/races.js';
 import {newCharacter,travel,explore,recordVisit,useItem,service,levelUp,levelDown,selectSubclass,characterCheck,setAbilities,SERVICES,campaignRules,validPriceMultiplier,quoteMatches,taxQuoteMatches,conductDialogue} from '../shared/rules.js';
 import {editNpc,publicNpc,customNpcInfo,customNpcAction} from '../shared/custom-npcs.js';
-import {claimLoot,talkToNpc,populationFor,npcPosition} from '../shared/population.js';
+import {claimLoot,talkToNpc,populationFor,npcPosition,conductAvoidanceTargets} from '../shared/population.js';
 import {equipmentFor,equipGear} from '../shared/equipment.js';
 import {syncTokenGear,tokenRoster,preserveTokenFields,assignToken,setTokenStats,moveToken,setTokenAttack,resolveAttack,tokenAction} from '../shared/tabletop-tokens.js';
 import {normalizeTurns,reconcileInitiative,changeTurn,visibleInitiative} from '../shared/initiative.js';
@@ -30,7 +30,7 @@ const obstacle=(b,x,y)=>b.objects.some(o=>['building','wall'].includes(o.type)&&
 const roomBlocked=(x,y)=>x<.085||x>.915||y<.20||y>.94||[.17,.72].some(a=>[.33,.63].some(b=>x>a&&x<a+.11&&y>b&&y<b+.13));
 const buildingKind=b=>/inn|tavern|lodge|hotel/i.test(b?.label)?'inn':/market|shop|trader|smith|merchant/i.test(b?.label)?'shop':/temple|church|shrine|chapel/i.test(b?.label)?'temple':/hall|guild|palace/i.test(b?.label)?'hall':/library|study|school/i.test(b?.label)?'study':'home';
 export const publicPlayer=p=>({id:p.id,name:p.name,race:p.race,x:p.x,y:p.y,zone:p.zone,facing:p.facing,moving:p.moving,level:p.level,equipment:equipmentFor(p)});
-export function privateProfile(p){if(!p)return null;const {studied,quests,travelDistance,lastRest,_moveAt,_updatedAt,_lastAct,_lastJump,_lastDice,_lastWhisper,_lastGift,_giftReceipts,_lastConductReaction,...safe}=p;return {...safe,equipment:equipmentFor(p)}}
+export function privateProfile(p){if(!p)return null;const {studied,quests,travelDistance,lastRest,_moveAt,_updatedAt,_lastAct,_lastJump,_lastDice,_lastWhisper,_lastGift,_giftReceipts,_lastConductReaction,_lastAvoidance,...safe}=p;return {...safe,equipment:equipmentFor(p)}}
 const publicExplorer=e=>({id:e.id,name:e.name,race:e.race,x:e.x,y:e.y,inside:e.inside,moving:e.moving,facing:e.facing,at:e.at});
 export function roster(s,id,live){return Object.values(s.players).filter(p=>p.id===id||live.has(p.id)&&!p.ghost).map(p=>p.id===id?privateProfile(p):publicPlayer(p))}
 const rollInt=n=>{const range=0x100000000,ceil=range-range%n,r=new Uint32Array(1);do{crypto.getRandomValues(r)}while(r[0]>=ceil);return r[0]%n+1};
@@ -286,7 +286,9 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
  }
  if(event==='move'){
   if(!dir.has(d?.facing)||d.zone&&d.zone!==p.zone||!Number.isFinite(d.x)||!Number.isFinite(d.y)||!legalMove(p,d.x,d.y,now))return no('Invalid movement',{correction:publicPlayer(p)});
-  travel(p,Math.hypot(d.x-p.x,d.y-p.y));Object.assign(p,{x:d.x,y:d.y,facing:d.facing,moving:!!d.moving,_moveAt:now,_updatedAt:now});return yes();
+  travel(p,Math.hypot(d.x-p.x,d.y-p.y));Object.assign(p,{x:d.x,y:d.y,facing:d.facing,moving:!!d.moving,_moveAt:now,_updatedAt:now});
+  if(!b.explorers[id]&&now-(p._lastAvoidance||0)>=1200){const npcs=conductAvoidanceTargets(p,s.customNpcs||[],now);if(npcs.length){p._lastAvoidance=now;for(const q of Object.values(s.players))if(live.has(q.id)&&!b.explorers[q.id]&&q.zone===p.zone&&Math.hypot(q.x-p.x,q.y-p.y)<=200)appendEvent(s,'npc-avoid',{zone:p.zone,x:p.x,y:p.y,npcs,at:now},q.id)}}
+  return yes();
  }
  if(event==='interact'){const q=findInteraction(p.zone,d?.id,p.x,p.y);if(!q||!canStand(...q.arrival,q.destination))return no('Move closer');Object.assign(p,{zone:q.destination,x:q.arrival[0],y:q.arrival[1],moving:false,facing:'down',_moveAt:now,_updatedAt:now});const notice=explore(p,p.zone);return yes({player:privateProfile(p),notice})}
  if(event==='chat'||event==='action'){

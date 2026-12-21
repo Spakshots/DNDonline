@@ -194,6 +194,7 @@ socket.on('realm-resume',data=>{if(!selfId&&data?.id){joining=false;enter(data)}
 socket.on('connect_error',()=>{$('connection').textContent='Waiting for realm…';$('connection').classList.remove('online')});
 socket.on('disconnect',()=>{if(selfId){show('Connection lost. Reload to rejoin.');sound('error')}else{$('connection').textContent='Reconnecting…';$('connection').classList.remove('online')}});
 socket.on('conduct-notice',d=>{if(d?.until&&profile){refreshPlayer({bigotTaxUntil:d.until});window.worldNotice?.(d.message);sound('error')}});
+socket.on('npc-avoid',d=>{const w=scene();if(w?.zone===d?.zone&&w.me&&Math.hypot(w.me.x-d.x,w.me.y-d.y)<200)w.population?.avoid(d)});
 socket.on('npc-recoil',d=>{const w=scene();if(w?.zone===d?.zone&&w.me&&Math.hypot(w.me.x-d.x,w.me.y-d.y)<190){w.population?.recoil(d);npcScaredVoices(d.npcs?.length||1)}});
 let lastTaxFactor=1;setInterval(()=>{const factor=window.realmTaxFactor();if(factor!==lastTaxFactor){lastTaxFactor=factor;if(!$('service-panel').hidden)drawBuildingService();window.refreshCustomNpcPrices?.();tabletop.refreshPrices?.()}for(const line of document.querySelectorAll('[data-tax-note]')){const note=window.realmTaxNote();line.textContent=note;line.hidden=!note}},5000);
 socket.on('chat',m=>{log(m.name+': '+m.text);scene()?.say?.(m.id,m.text);if(m.id===selfId)sound('chat')});

@@ -65,5 +65,18 @@ try{
  const leaves=once(player,'board-explorers',rs=>rs.some(x=>x.id===player.id&&!x.inside));assert((await req(player,'board-door',{})).ok);await leaves;
  const rollEvent=once(player,'board-roll');assert((await req(dm,'board-roll',{sides:20,count:3,modifier:2})).ok);const roll=await rollEvent;assert(roll.dice.length===3&&roll.dice.every(n=>n>=1&&n<=20));assert.equal(roll.total,roll.dice.reduce((a,b)=>a+b,2));
  let leak=false;player.once('board-roll',()=>leak=true);const privateRoll=once(dm,'board-roll',r=>r.private);assert((await req(dm,'board-roll',{sides:6,count:2,private:true})).ok);await privateRoll;await new Promise(r=>setTimeout(r,100));assert(!leak);
+ const plan={name:'Forest watch',difficulty:6,enemies:[{name:'Hidden scout',hp:12,ac:13,attack:3,damage:1,die:6,range:30,speed:30}]};
+ assert((await req(player,'encounter',{action:'save',data:plan})).error);
+ assert((await req(dm,'encounter',{action:'save',data:plan})).ok);
+ const saved=(await req(dm,'board-open',{})).encounter.draft;
+ assert(!(await req(player,'board-open',{})).encounter.draft);
+ assert((await req(dm,'encounter',{action:'queue',data:{draftId:saved.id}})).ok);
+ const enc=(await req(player,'board-open',{})).encounter;
+ assert.equal(enc.phase,'joining');assert((await req(player,'encounter',{action:'join',data:{id:enc.id}})).ok);
+ assert((await req(player,'encounter',{action:'begin',data:{id:enc.id}})).error);
+ assert((await req(dm,'encounter',{action:'begin',data:{id:enc.id}})).ok);
+ const launched=await req(player,'board-open',{});assert.equal(launched.round,1);assert(launched.objects.some(o=>o.label==='Hidden scout'));assert(launched.objects.some(o=>o.id==='visible_one'&&o.ownerId===player.id));
+ assert((await req(dm,'encounter',{action:'end',data:{id:enc.id}})).ok);
+ assert.equal((await req(player,'board-open',{})).encounter.phase,'idle');
  console.log('PASS: real multiplayer DM auth, unauthorized edit and dice rejection, PNG upload, auto-generated structures/NPCs, private notes/objects/rolls, public dice, map exploration and proximity.');
 }finally{sockets.forEach(s=>s.disconnect());server.kill()}

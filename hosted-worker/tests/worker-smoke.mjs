@@ -174,6 +174,26 @@ try{
  // Presence and private state remain durable across stateless Worker requests.
  assert.equal((await poll(a)).profile.zone,'trail:0');
  assert.equal((await poll(b)).profile.inventory.ration,4);
+ // Encounter preparation is private, queue is opt-in, begin is host-only and atomic.
+ const checklist={name:'Ruined temple',difficulty:7,enemies:[{name:'Private Sentinel',preset:'guardian',hp:28,ac:14,attack:5,damage:3,die:8,range:5,speed:25}]};
+ assert((await event(b,'encounter',{action:'save',data:checklist})).ack.error);
+ const prepared=await event(a,'encounter',{action:'save',data:checklist});assert(prepared.ack.ok);
+ assert.equal(prepared.snapshot.board.encounter.draft.enemies[0].name,'Private Sentinel');
+ assert(!(await poll(b)).board.encounter.draft);assert(!JSON.stringify(await poll(b)).includes('Private Sentinel'));
+ assert((await event(a,'encounter',{action:'queue',data:{draftId:'wrong'}})).ack.error);
+ const queued=await event(a,'encounter',{action:'queue',data:{draftId:prepared.snapshot.board.encounter.draft.id}});assert(queued.ack.ok);
+ const enc=queued.snapshot.board.encounter.id;assert.equal((await poll(b)).board.encounter.phase,'joining');assert.equal((await poll(c)).board.encounter.phase,'idle');
+ assert((await event(b,'encounter',{action:'begin',data:{id:enc}})).ack.error);
+ assert((await event(a,'encounter',{action:'begin',data:{id:enc}})).ack.error);
+ assert((await event(a,'board-update',{action:'clear'})).ack.error);
+ const joinTwo=await Promise.all([event(b,'encounter',{action:'join',data:{id:enc}}),event(b,'encounter',{action:'join',data:{id:enc}})]);assert(joinTwo.every(x=>x.ack.ok));assert.equal((await poll(a)).board.encounter.count,1);
+ const begin=await event(a,'encounter',{action:'begin',data:{id:enc}});assert(begin.ack.ok,JSON.stringify(begin.ack));
+ assert.equal(begin.snapshot.board.round,1);assert.equal(begin.snapshot.board.encounter.phase,'active');assert(begin.snapshot.board.objects.some(o=>o.id==='marker_a'));const enemy=begin.snapshot.board.objects.find(o=>o.label==='Private Sentinel');assert.equal(enemy.hp,28);assert.equal(enemy.attackBonus,5);
+ assert((await poll(b)).board.encounter.joined);assert((await event(a,'encounter',{action:'begin',data:{id:enc}})).ack.error);
+ assert((await event(a,'board-update',{action:'turn-step',step:'reset'})).ack.error);
+ assert((await event(b,'encounter',{action:'end',data:{id:enc}})).ack.error);
+ assert((await event(a,'encounter',{action:'end',data:{id:enc}})).ack.ok);
+ assert.equal((await poll(b)).board.encounter.phase,'idle');assert.equal((await poll(a)).board.round,0);assert((await poll(a)).board.objects.some(o=>o.id==='marker_a'));
  // Closing maps hides assets even if URL is known. Gate session expires naturally.
  await event(a,'board-update',{action:'active',value:false});assert.equal((await req(url,{cookie:b})).status,404);assert.equal((await poll(b)).board.objects.length,0);
  // Logout and relogin after 2 days (past gate TTL) keeps account character, campaign, role and inventory.

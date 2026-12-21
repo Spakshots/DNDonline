@@ -1,8 +1,9 @@
+import {setupEncounters} from './encounter-ui.js';
 import {prepareUpload} from './map-builder.js';
 import {drawCharacter,paintZone,FRAME_W,FRAME_H} from './art.js';
 import {RACES} from '/shared/races.js';
 import {BUILDINGS,TILE,COLS,ROWS} from '/shared/map.js';
-import {itemLabel,serviceIcon} from './item-icons.js';
+import {itemLabel,itemDisclosure,serviceDetails,serviceIcon} from './item-icons.js';
 import {isBinding} from './keybindings.js';
 import {sound} from './audio.js';
 import {CONDITIONS,remainingMovement} from '/shared/tabletop-tokens.js';
@@ -17,6 +18,8 @@ export function setupTabletop(socket,getSelf){
  const tell=(s,error=false)=>{$('board-hint').textContent=s;if(error)sound('error')};
  const request=(event,data,done)=>socket.timeout(7000).emit(event,data,(err,r)=>{if(err||r?.error){tell(r?.error||'Connection timeout',true);done?.(null);return}done?.(r)});
  const update=(data,done)=>request('board-update',data,done);
+ const encounters=setupEncounters(socket,getSelf,show);
+ $('dm-encounter-open').onclick=()=>{$('dm-party-panel').hidden=true;encounters.openEditor()};$('board-encounter-open').onclick=()=>encounters.openEditor();
  function dropdown(){const p=$('dm-dropdown');p.hidden=!p.hidden;$('dm-menu').setAttribute('aria-expanded',String(!p.hidden))}
  $('dm-menu').onclick=dropdown;
  document.addEventListener('click',e=>{if(!e.target.closest('#dm-dropdown,#dm-menu')){$('dm-dropdown').hidden=true;$('dm-menu').setAttribute('aria-expanded','false')}});
@@ -31,7 +34,7 @@ export function setupTabletop(socket,getSelf){
  let attackPending=false,attackKey='',effects=[];const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
  function combatControls(){
   const a=state.objects.find(o=>o.type==='token'&&o.id===state.activeTurn&&(dm||o.ownerId===getSelf()));
-  const targets=state.objects.filter(o=>o.type==='token'&&o.id!==a?.id&&(dm||!o.hidden)&&o.hp!==0);
+  const targets=state.objects.filter(o=>(state.encounter?.phase!=='active'||state.encounter.participants.includes(o.id))&&o.type==='token'&&o.id!==a?.id&&(dm||!o.hidden)&&o.hp!==0);
   const section=$('combat-action'),hidden=!open||exploring||!state.active||!state.round||!a;
   if(section.hidden!==hidden){section.hidden=hidden;if(open)requestAnimationFrame(resize)}
   if(hidden)return;
@@ -54,13 +57,17 @@ export function setupTabletop(socket,getSelf){
   addEffect(r.targetId,r.critical?'critical':r.hit?'hit':'miss',r.damage);sound(r.critical?'critical':r.hit?'impact':'miss')
  });
  function receive(s){const was=state.active;state=s;if(!state.objects)state.objects=[];$('board-open').hidden=!(dm||s.active);$('board-explore').hidden=!s.active||!getSelf();$('board-share').textContent=s.active?'Close map to players':'Open map to players';$('board-grid').value=s.grid||24;if(dm&&typeof s.notes==='string'&&document.activeElement!==$('map-notes'))$('map-notes').value=s.notes;
+ encounters.receive(s.encounter,typeof s.dm==='boolean'?s.dm:dm);
+ const encounterBusy=['joining','active'].includes(s.encounter?.phase);
+ for(const id of ['board-clear','board-share','board-generate','board-delete','board-init','assign-token'])$(id).disabled=encounterBusy;
+
  if(!s.active&&!dm&&open)hide();if(s.active&&!was&&!dm&&getSelf())tell('The DM opened a battle map. Use Menu → Open battle map.');if(selected&&!s.objects.some(o=>o.id===selected))selected=null;
  const active=s.activeTurn,round=s.round||0,order=s.turns||[];
  const tracker=$('turn-tracker'),nextHidden=!order.length&&!round;
  if(tracker.hidden!==nextHidden){tracker.hidden=nextHidden;if(open)requestAnimationFrame(resize)}
  $('turn-round').textContent=round?'Round '+round:'Initiative';
  $('turn-next').textContent=round?'Next turn':'Start combat';
- $('turn-next').disabled=!order.length;$('turn-reset').disabled=!round;
+ $('turn-next').disabled=!order.length||s.encounter?.phase==='joining';$('turn-reset').disabled=!round||s.encounter?.phase==='active';
  $('turn-prev').disabled=!round||(round===1&&order[0]?.id===active);
  $('turn-list').replaceChildren();for(const t of order){const row=document.createElement('div');row.className='initiative-chip';row.classList.toggle('current',t.id===active);if(t.id===active)row.setAttribute('aria-current','step');row.textContent=(state.objects.find(o=>o.id===t.id)?.label||'Token')+' · '+t.initiative;$('turn-list').append(row)}
  const own=state.objects.find(o=>o.type==='token'&&!o.hidden&&o.ownerId===getSelf());if(!dm&&own&&open&&!exploring&&s.active){const turn=round?(active===own.id?'Your turn · '+remainingMovement(own,round)+' ft remaining':'Waiting for your turn'):'Drag your token to move';tell(turn)}
@@ -114,9 +121,9 @@ export function setupTabletop(socket,getSelf){
  let a=e.shiftKey?snap(p):p,b=e.shiftKey?snap(q):q;if(rectTypes.includes(tool)&&tool!=='line'){[a,b]=[{x:Math.min(a.x,b.x),y:Math.min(a.y,b.y)},{x:Math.max(a.x,b.x),y:Math.max(a.y,b.y)}];if(b.x-a.x<.012||b.y-a.y<.012)return}
  if(dm&&['token','marker','text','npc',...rectTypes].includes(tool)){const o=object(a,b);selected=o.id;update({action:'upsert',object:o},r=>{if(r)editToken()})}});
  canvas.addEventListener('pointercancel',()=>{drag=null});
- document.addEventListener('keydown',e=>{if(!open||!$('settings-panel').hidden||e.target.matches('input,textarea,select')||e.ctrlKey||e.metaKey||e.altKey||e.isComposing)return;if(e.key==='Escape'){hide();return}if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(e.key.toLowerCase())){e.preventDefault();keys.add(e.key.toLowerCase())}if(!e.repeat&&isBinding(e,'interact')&&exploring){e.preventDefault();if(local?.inside){request('board-door',{},r=>{if(r)sound('travel')})}else{const b=nearestDoor();if(b)request('board-door',{id:b.id},r=>{if(r)sound('travel')})}}});
+ document.addEventListener('keydown',e=>{if(!open||encounters.isOpen()||!$('settings-panel').hidden||e.target.matches('input,textarea,select')||e.ctrlKey||e.metaKey||e.altKey||e.isComposing)return;if(e.key==='Escape'){hide();return}if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(e.key.toLowerCase())){e.preventDefault();keys.add(e.key.toLowerCase())}if(!e.repeat&&isBinding(e,'interact')&&exploring){e.preventDefault();if(local?.inside){request('board-door',{},r=>{if(r)sound('travel')})}else{const b=nearestDoor();if(b)request('board-door',{id:b.id},r=>{if(r)sound('travel')})}}});
  document.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));window.addEventListener('blur',()=>keys.clear());
- function showServices(options){const box=$('board-services');box.replaceChildren();if(!options?.length){box.hidden=true;return}box.hidden=false;for(const o of options){const b=document.createElement('button');b.append(itemLabel(serviceIcon(o.id),o.name+(o.price?' · '+o.price+' GP':'')));b.onclick=()=>request('board-service',{id:o.id},r=>{if(r){tell(r.message);sound('join')}});box.append(b)}}
+ function showServices(options){const box=$('board-services');box.replaceChildren();if(!options?.length){box.hidden=true;return}box.hidden=false;for(const o of options){const row=document.createElement('div');row.className='item-row board-service-row';row.append(itemDisclosure(serviceIcon(o.id),o.name,'board-service:'+o.id,serviceDetails(o)));const b=document.createElement('button');b.textContent=o.price?o.price+' GP':'Use';b.onclick=()=>request('board-service',{id:o.id},r=>{if(r){tell(r.message);sound('join')}});row.append(b);box.append(row)}}
  function nearestDoor(){return local&&state.objects.filter(o=>o.type==='building'&&!o.hidden).find(b=>Math.hypot(local.x-(b.x+b.x2)/2,local.y-Math.max(b.y,b.y2))<.07)}
  $('board-door').onclick=()=>{const b=nearestDoor();if(local?.inside||b)request('board-door',{id:b?.id},r=>{if(r)sound('travel')})};
  $('board-talk').onclick=()=>{const n=local&&state.objects.find(o=>o.type==='npc'&&!o.hidden&&Math.hypot(local.x-o.x,local.y-o.y)<.12);request('board-npc',{id:n?.id},r=>{if(r){tell(r.message);showServices(r.options)}})};
@@ -158,5 +165,5 @@ export function setupTabletop(socket,getSelf){
  if(exploring&&local){const dt=Math.min(45,t-(lastFrame||t));const dx=+(keys.has('d')||keys.has('arrowright'))-+(keys.has('a')||keys.has('arrowleft')),dy=+(keys.has('s')||keys.has('arrowdown'))-+(keys.has('w')||keys.has('arrowup'));if((dx||dy)&&t-lastSend>60){const d=.00014*Math.max(60,t-lastSend>150?60:t-lastSend)/(Math.hypot(dx,dy)||1);socket.emit('board-walk',{x:clamp(local.x+dx*d),y:clamp(local.y+dy*d),facing:dx?dx>0?'right':'left':dy>0?'down':'up'});lastSend=t}$('board-door').hidden=!(inside||nearestDoor());$('board-door').textContent=inside?'Leave building':'Enter building';$('board-talk').hidden=inside?Math.hypot(local.x-.5,local.y-.28)>.18:!state.objects.some(o=>o.type==='npc'&&Math.hypot(local.x-o.x,local.y-o.y)<.12)}
  else {$('board-door').hidden=true;$('board-talk').hidden=true}if($('board-talk').hidden)$('board-services').hidden=true;lastFrame=t;frame=requestAnimationFrame(render);
  }
- return {setJoined(){if(state.active)$('board-open').hidden=false;if(open)$('board-explore').hidden=!state.active},isOpen:()=>open};
+ return {setJoined(){encounters.refresh();if(state.active)$('board-open').hidden=false;if(open)$('board-explore').hidden=!state.active},isOpen:()=>open};
 }

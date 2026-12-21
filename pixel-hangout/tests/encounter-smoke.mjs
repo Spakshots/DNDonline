@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import {difficultyStats,validateEncounter,ENEMY_PRESETS} from '../shared/encounter.js';
+for(const preset of Object.keys(ENEMY_PRESETS)){
+ const low=difficultyStats(preset,1,1,1,1),high=difficultyStats(preset,10,10,10,10),base=difficultyStats(preset);
+ assert(high.hp>low.hp);assert(high.ac>low.ac);assert(high.attack>low.attack);
+ assert.equal(base.hp,ENEMY_PRESETS[preset].hp);assert.equal(base.ac,ENEMY_PRESETS[preset].ac);
+ assert(!validateEncounter({name:'Camp',difficulty:5,enemies:[{name:'Scout',...base}]}).error);
+}
+const sample={name:'Camp',difficulty:5,enemies:[{name:'Scout',...difficultyStats()}]};
+assert(validateEncounter({...sample,difficulty:11}).error);
+assert(validateEncounter({...sample,enemies:[{...sample.enemies[0],hp:1000}]}).error);
+assert(validateEncounter({...sample,enemies:[{...sample.enemies[0],range:6}]}).error);
+assert(validateEncounter({...sample,name:' '} ).error);
+console.log('PASS: encounter difficulty scaling, preset baselines, enemy bounds, names and validation');
+import {encounterTransition,encounterView} from '../shared/encounter.js';
+let serial=0;const id=()=>String(++serial),roll=()=>12;
+const board={objects:[{id:'original',type:'marker',x:.4,y:.4}],round:0,turns:[],active:false};
+const p={id:'p',name:'Aster',race:0,hp:10,maxHp:10,abilities:{DEX:12}},players={p};
+const test=(actor,dm,action,data)=>encounterTransition(board,players,actor,dm,action,data,id,roll);
+assert(test('p',false,'save',sample).error);assert(test('host',true,'save',sample).ok);
+assert.equal(encounterView(board,false,'p').draft,undefined);
+const draft=board.encounterDraft.id;
+assert(test('host',true,'queue',{draftId:'stale'}).error);
+assert(test('host',true,'queue',{draftId:draft}).ok);
+const e=board.encounter.id;
+assert.equal(board.objects.length,1);assert(test('host',true,'begin',{id:e}).error);
+assert(test('p',false,'begin',{id:e}).error);
+assert(test('p',false,'join',{id:e}).ok);assert(test('p',false,'join',{id:e}).ok);assert.equal(board.encounter.members.length,1);
+assert(test('host',true,'begin',{id:e}).ok);assert.equal(board.encounter.phase,'active');assert.equal(board.turns.length,2);assert.equal(board.objects.length,3);assert.equal(board.objects[0].id,'original');assert(board.objects.some(o=>o.ownerId==='p'&&o.hp===10));
+assert(test('host',true,'begin',{id:e}).error);assert(test('p',false,'end',{id:e}).error);
+assert(test('host',true,'end',{id:e}).ok);assert.equal(board.objects.length,3);assert.equal(board.turns.length,0);
+console.log('PASS: draft privacy, queue, idempotent join, host-only start/end, token preservation and initiative');

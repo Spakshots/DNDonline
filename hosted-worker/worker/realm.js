@@ -5,6 +5,7 @@ import {newCharacter,travel,explore,useItem,service,levelUp,selectSubclass,d20,S
 import {claimLoot,talkToNpc} from '../shared/population.js';
 import {tokenRoster,preserveTokenFields,assignToken,setTokenStats,moveToken,setTokenAttack,resolveAttack,tokenAction} from '../shared/tabletop-tokens.js';
 import {normalizeTurns,reconcileInitiative,changeTurn,visibleInitiative} from '../shared/initiative.js';
+import {encounterView,encounterTransition} from '../shared/encounter.js';
 import {boardNpcPosition} from '../shared/board-npc.js';
 
 export const freshRealm=(rules)=>({rules:campaignRules(rules),players:{},board:{active:false,grid:24,revision:0,objects:[],turns:[],activeTurn:null,round:0,notes:'',mapId:null,explorers:{}},events:[],seq:0,receipts:{}});
@@ -26,7 +27,7 @@ const rollInt=n=>{const range=0x100000000,ceil=range-range%n,r=new Uint32Array(1
 function appendEvent(s,event,data,target=null){s.events.push({seq:++s.seq,event,data,target});if(s.events.length>160)s.events.splice(0,s.events.length-160)}
 function spawn(b,unique=false){return Array.from({length:30},(_,i)=>({x:.1+(i%6)*.14,y:.86-Math.floor(i/6)*.15})).find(p=>!obstacle(b,p.x,p.y)&&(!unique||!b.objects.some(o=>o.type==='npc'&&Math.hypot(o.x-p.x,o.y-p.y)<.1)))||{x:.5,y:.95}}
 function visibleBoard(b,dm){const allowed=dm||b.active;return {active:b.active,grid:b.grid,revision:b.revision,objects:allowed?b.objects.filter(o=>dm||!o.hidden):[],...visibleInitiative(b,dm,allowed),...(dm?{notes:b.notes}:{})}}
-const boardFor=(b,session,players={},live=new Set())=>({...visibleBoard(b,!!session.dm),dm:!!session.dm,...(session.dm?{roster:tokenRoster(Object.values(players)),partyRoster:Object.values(players).map(p=>({id:p.id,name:p.name,className:p.className,level:p.level,hp:p.hp,maxHp:p.maxHp,active:live.has(p.id)}))}:{}),campaign:{name:session.campaign_name,role:session.dm?'host':'player',...(session.dm?{code:session.campaign_code}:{})}});
+const boardFor=(b,session,players={},live=new Set())=>({...visibleBoard(b,!!session.dm),dm:!!session.dm,encounter:encounterView(b,!!session.dm,session.client_id),...(session.dm?{roster:tokenRoster(Object.values(players)),partyRoster:Object.values(players).map(p=>({id:p.id,name:p.name,className:p.className,level:p.level,hp:p.hp,maxHp:p.maxHp,active:live.has(p.id)}))}:{}),campaign:{name:session.campaign_name,role:session.dm?'host':'player',...(session.dm?{code:session.campaign_code}:{})}});
 export function snapshot(s,session,live,since,version){const id=session.client_id,dm=!!session.dm,b=s.board,allowed=dm||b.active;
  return {id,dm,version,seq:s.seq,players:Object.values(s.players).filter(p=>live.has(p.id)&&p.id!==id).map(publicPlayer),profile:privateProfile(s.players[id]),board:boardFor(b,session,s.players,live),map:allowed&&b.mapId?'/api/map/'+b.mapId:null,explorers:allowed?Object.values(b.explorers).filter(e=>live.has(e.id)&&(!e.inside||dm||!b.objects.find(o=>o.id===e.inside)?.hidden)).map(publicExplorer):[],events:s.events.filter(e=>e.seq>since&&(!e.target||e.target===id)).map(({target,...e})=>e)}
 }
@@ -76,10 +77,22 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
   else return no('Invalid DM character adjustment');
   target._updatedAt=now;appendEvent(s,'dm-character-notice',{message});return yes({message});
  }
+ if(event==='encounter'){
+  const r=encounterTransition(b,s.players,id,dm,d?.action,d?.data,uuid,rollInt);
+  if(r.error)return no(r.error);
+  if(d.action==='begin'){changeTurn(b,'next');appendEvent(s,'encounter-notice',{message:b.encounter.name+' has begun.'})}
+  if(d.action==='queue')appendEvent(s,'encounter-notice',{message:'Encounter ready: '+b.encounter.name});
+  b.revision++;return yes();
+ }
  if(event==='board-open')return {changed:false,ack:boardFor(b,session,s.players,live)};
  if(event==='board-update'){
   if(!dm)return no('Dungeon Master permission required');
   const a=d?.action;
+  if(b.encounter&&['clear','build-map','map','turns','assign-token','delete'].includes(a))return no('Finish the encounter first.');
+  if(b.encounter&&a==='active'&&d.value!==true)return no('End the encounter before closing the map.');
+  if(b.encounter?.phase==='joining'&&a==='turn-step')return no('Start the encounter from its queue.');
+  if(b.encounter?.phase==='active'&&a==='turn-step'&&d.step==='reset')return no('Use End encounter to finish.');
+  if(b.encounter?.phase==='active'&&a==='upsert'&&d.object?.type==='token'&&(!b.objects.some(o=>o.id===d.object.id)||d.object.hidden))return no('Avoid adding or hiding combat tokens during an encounter.');
   if(a==='active'){b.active=d.value===true;if(!b.active)b.explorers={}}
   else if(a==='grid'&&Number.isInteger(d.value)&&bound(d.value,4,80)){b.grid=d.value}
   else if(a==='map'){if(mapId===undefined)return no('Invalid image');b.mapId=mapId}
@@ -111,10 +124,12 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
  }
  if(!p)return no('Join the realm first');
  if(event==='board-action'){
+  if(b.encounter&&(b.encounter.phase!=='active'||!b.encounter.tokenIds.includes(d?.id)))return no('Choose a participant in the active encounter.');
   const a=b.objects.find(o=>o.id===d?.id),result=tokenAction(b,a,id,dm,d?.action);if(result.error)return no(result.error);
   b.revision++;appendEvent(s,'board-action-result',result,a.hidden?id:null);return yes();
  }
  if(event==='board-attack'){
+  if(b.encounter&&(b.encounter.phase!=='active'||!b.encounter.tokenIds.includes(d?.attackerId)||!b.encounter.tokenIds.includes(d?.targetId)))return no('Choose a participant in the active encounter.');
   const a=b.objects.find(o=>o.id===d?.attackerId),t=b.objects.find(o=>o.id===d?.targetId);
   const result=resolveAttack(b,a,t,id,dm,a?.ownerId?s.players[a.ownerId]:null,rollInt);if(result.error)return no(result.error);
   b.revision++;appendEvent(s,'board-attack-result',result,a.hidden||t.hidden?id:null);return yes();

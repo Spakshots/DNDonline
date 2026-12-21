@@ -2,6 +2,7 @@
 import {createHash,randomBytes,randomInt,timingSafeEqual} from 'node:crypto';
 import {tokenRoster,preserveTokenFields,assignToken,setTokenStats,moveToken,setTokenAttack,resolveAttack,tokenAction} from '../shared/tabletop-tokens.js';
 import {normalizeTurns,reconcileInitiative,changeTurn,visibleInitiative} from '../shared/initiative.js';
+import {encounterView,encounterTransition} from '../shared/encounter.js';
 import {boardNpcPosition} from '../shared/board-npc.js';
 import {SERVICES,service} from '../shared/rules.js';
 const hash=x=>createHash('sha256').update(x).digest();
@@ -14,7 +15,7 @@ export function attachTabletop(io,{getPlayer=()=>null,getPlayers=()=>[]}={}){
  const secret=process.env.DM_PASSWORD||randomBytes(12).toString('hex');
  if(!process.env.DM_PASSWORD)console.log('Dungeon Master password (server terminal only): '+secret);
  const expected=hash(secret),attempts=new Map(),objects=new Map();let globalAttempts=[];
- let image=null,grid=24,active=false,revision=0,turns=[],activeTurn=null,round=0,notes='',explorers=new Map();
+ let image=null,grid=24,active=false,revision=0,turns=[],activeTurn=null,round=0,notes='',explorers=new Map(),encounterDraft=null,encounter=null;
  const publicExplorer=e=>({id:e.id,name:e.name,race:e.race,x:e.x,y:e.y,inside:e.inside,moving:e.moving,facing:e.facing,at:e.at});
  const explorerSync=()=>io.emit('board-explorers',[...explorers.values()].map(publicExplorer));
  const box=(o,x,y)=>x>=Math.min(o.x,o.x2)&&x<=Math.max(o.x,o.x2)&&y>=Math.min(o.y,o.y2)&&y<=Math.max(o.y,o.y2);
@@ -24,8 +25,8 @@ export function attachTabletop(io,{getPlayer=()=>null,getPlayers=()=>[]}={}){
  function spawn(){for(let i=0;i<30;i++){const x=.1+(i%6)*.14,y=.86-Math.floor(i/6)*.15;if(!occupied(x,y))return{x,y}}return{x:.5,y:.9}}
  const initiative=()=>({turns,objects:[...objects.values()],activeTurn,round});
  function syncInitiative(b=initiative()){reconcileInitiative(b);({turns,activeTurn,round}=b)}
- function snapshot(dm){return {active,grid,revision,objects:[...objects.values()].filter(o=>dm||!o.hidden),...visibleInitiative(initiative(),dm),...(dm?{notes,roster:tokenRoster(getPlayers())}:{})}}
- function sync(){revision++;for(const s of io.sockets.sockets.values())s.emit('board-state',snapshot(!!s.data.dm))}
+ function snapshot(dm,id){return {active,grid,revision,dm,encounter:encounterView({encounter,encounterDraft},dm,id),objects:[...objects.values()].filter(o=>dm||!o.hidden),...visibleInitiative(initiative(),dm),...(dm?{notes,roster:tokenRoster(getPlayers())}:{})}}
+ function sync(){revision++;for(const s of io.sockets.sockets.values())s.emit('board-state',snapshot(!!s.data.dm,s.id))}
  function mapSync(){io.emit('board-map',image)}
  function requireDM(s,ack){if(!s.data.dm){ack?.({error:'Dungeon Master permission required'});return false}return true}
  function imageOK(v){
@@ -44,11 +45,26 @@ export function attachTabletop(io,{getPlayer=()=>null,getPlayers=()=>[]}={}){
     if(attempts.size>1000)for(const [k,v] of attempts)if(v.until<now)attempts.delete(k);
     globalAttempts.push(now);attempts.set(key,{count:a&&a.until>now?a.count+1:1,until:now+60000});return ack({error:'Incorrect password'});
    }
-   attempts.delete(key);s.data.dm=true;ack({ok:true});s.emit('board-state',snapshot(true));s.emit('board-map',image);
+   attempts.delete(key);s.data.dm=true;ack({ok:true});s.emit('board-state',snapshot(true,s.id));s.emit('board-map',image);
   });
-  s.on('board-open',(_,ack)=>{if(typeof ack==='function')ack(snapshot(!!s.data.dm));s.emit('board-map',image)});
+  s.on('board-open',(_,ack)=>{if(typeof ack==='function')ack(snapshot(!!s.data.dm,s.id));s.emit('board-map',image)});
+  s.on('encounter',(d,ack)=>{
+   if(typeof ack!=='function')return;
+   const board={active,grid,round,activeTurn,turns,objects:[...objects.values()],encounter,encounterDraft};
+   const players=Object.fromEntries(getPlayers().map(p=>[p.id,p]));
+   const r=encounterTransition(board,players,s.id,!!s.data.dm,d?.action,d?.data,()=>randomBytes(12).toString('hex'),n=>randomInt(1,n+1));
+   if(r.error)return ack(r);if(d.action==='begin'){changeTurn(board,'next');io.emit('encounter-notice',{message:board.encounter.name+' has begun.'})}
+   if(d.action==='queue')io.emit('encounter-notice',{message:'Encounter ready: '+board.encounter.name});
+   ({active,round,turns,activeTurn,encounter,encounterDraft}=board);
+   for(const o of board.objects)objects.set(o.id,o);sync();ack({ok:true})
+  });
   s.on('board-update',(d,ack)=>{
    if(typeof ack!=='function'||!requireDM(s,ack))return;
+   if(encounter&&['clear','build-map','map','turns','assign-token','delete'].includes(d?.action))return ack({error:'Finish the encounter first.'});
+   if(encounter&&d?.action==='active'&&d.value!==true)return ack({error:'End the encounter before closing the map.'});
+   if(encounter?.phase==='joining'&&d?.action==='turn-step')return ack({error:'Start from the encounter queue.'});
+   if(encounter?.phase==='active'&&d?.action==='turn-step'&&d.step==='reset')return ack({error:'Use End encounter.'});
+   if(encounter?.phase==='active'&&d?.action==='upsert'&&d.object?.type==='token'&&(!objects.has(d.object.id)||d.object.hidden))return ack({error:'Avoid adding or hiding combat tokens.'});
    if(d?.action==='active'){active=!!d.value}
    else if(d?.action==='grid'&&Number.isInteger(d.value)&&bounded(d.value,4,80)){grid=d.value}
    else if(d?.action==='map'&&imageOK(d.image)){image=d.image;mapSync()}
@@ -78,12 +94,14 @@ export function attachTabletop(io,{getPlayer=()=>null,getPlayers=()=>[]}={}){
   });
   s.on('board-action',(d,ack)=>{
    if(typeof ack!=='function')return;const p=getPlayer(s.id);if(!p)return ack({error:'Join the realm first'});
+   if(encounter&&(encounter.phase!=='active'||!encounter.tokenIds.includes(d?.id)))return ack({error:'Choose a participant in the active encounter.'});
    const a=objects.get(d?.id),result=tokenAction({active,round,activeTurn},a,p.id,!!s.data.dm,d?.action);
    if(result.error)return ack(result);sync();if(a.hidden){for(const socket of io.sockets.sockets.values())if(socket.data.dm)socket.emit('board-action-result',result)}else io.emit('board-action-result',result);ack({ok:true});
   });
   s.on('board-attack',(d,ack)=>{
    if(typeof ack!=='function')return;
    const p=getPlayer(s.id);if(!p)return ack({error:'Join the realm first'});
+   if(encounter&&(encounter.phase!=='active'||!encounter.tokenIds.includes(d?.attackerId)||!encounter.tokenIds.includes(d?.targetId)))return ack({error:'Choose a participant in the active encounter.'});
    const a=objects.get(d?.attackerId),t=objects.get(d?.targetId);
    const result=resolveAttack({active,grid,round,activeTurn,turns},a,t,p.id,!!s.data.dm,a?.ownerId?getPlayer(a.ownerId):null,n=>randomInt(1,n+1));
    if(result.error)return ack(result);sync();
@@ -133,6 +151,6 @@ export function attachTabletop(io,{getPlayer=()=>null,getPlayers=()=>[]}={}){
    const dice=Array.from({length:count},()=>randomInt(1,sides+1)),roll={dice,sides,modifier,total:dice.reduce((a,b)=>a+b,modifier),private:!!d.private};
    if(roll.private)s.emit('board-roll',roll);else io.emit('board-roll',roll);ack({ok:true});
   });
-  s.emit('board-state',snapshot(false));s.emit('board-explorers',[...explorers.values()].map(publicExplorer));
+  s.emit('board-state',snapshot(false,s.id));s.emit('board-explorers',[...explorers.values()].map(publicExplorer));
  });
 }

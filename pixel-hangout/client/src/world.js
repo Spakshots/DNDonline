@@ -171,7 +171,7 @@ export class World extends Phaser.Scene {
     const { W, A, S, D, UP, DOWN, LEFT, RIGHT } = this.keys;
     const h=this.held;
     const motion=(key,arrow,dir)=>Number(key.isDown||arrow.isDown||h.has(dir));
-    const typing=document.body.dataset.board==='true'||document.activeElement?.matches('input,select,textarea')||this.travelPending||['inventory-panel','sheet-panel','service-panel','dm-party-panel','settings-panel'].some(id=>!document.getElementById(id).hidden);
+    const typing=document.body.dataset.board==='true'||document.activeElement?.matches('input,select,textarea')||this.travelPending||['sheet-panel','service-panel','dm-party-panel','settings-panel','encounter-editor'].some(id=>!document.getElementById(id).hidden);
     const dx=typing?0:motion(D,RIGHT,'right')-motion(A,LEFT,'left'),dy=typing?0:motion(S,DOWN,'down')-motion(W,UP,'up');
     const distance = SPEED * Math.min(delta, 50) / 1000 / (Math.hypot(dx, dy) || 1);
     const me = this.me, before = { x: me.x, y: me.y };

@@ -6,7 +6,7 @@ import { drawCharacter,paintMysticForest,paintZone,FRAME_W,FRAME_H } from './art
 import {CLASSES,ABILITIES,ITEMS,XP_THRESHOLDS,defaultScores,canMulticlass,levelForXP,SERVICES,modifier} from '/shared/rules.js';
 import { applyLightPeriod } from './light-cycle.js';
 import {setupTabletop} from './tabletop.js';
-import {itemLabel,serviceIcon} from './item-icons.js';
+import {itemLabel,itemDisclosure,serviceDetails,serviceIcon} from './item-icons.js';
 import {DEFAULT_KEYS,KEY_LABELS,ALLOWED_KEYS,labelKey,getBindings,setBindings,isBinding} from './keybindings.js';
 import { installFeedback,sound,isMuted,toggleMuted } from './audio.js';
 const $=id=>document.getElementById(id), form=$('join'), status=$('status');
@@ -56,8 +56,8 @@ document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>{ $(b.dataset
 $('inventory-toggle').onclick=()=>{modal('inventory-panel');inventory()};
 $('sheet-toggle').onclick=()=>{modal('sheet-panel');sheet()};
 function inventory(){
- const p=profile;if(!p)return;const list=$('inventory-list');list.replaceChildren();$('gold').replaceChildren(itemLabel('gold',(p.gold||0)+' GP'));
- for(const [key,n] of Object.entries(p.inventory||{})){const row=document.createElement('div');row.className='item-row';const info=itemLabel(key,(ITEMS[key]?.name||key)+' × '+n);row.append(info);
+ const p=profile;if(!p)return;const list=$('inventory-list');list.replaceChildren();$('gold').replaceChildren(itemDisclosure('gold',(p.gold||0)+' GP','currency'));
+ for(const [key,n] of Object.entries(p.inventory||{})){const row=document.createElement('div');row.className='item-row';const info=itemDisclosure(key,(ITEMS[key]?.name||key)+' × '+n);row.append(info);
  if(ITEMS[key])row.append(createButton('Use',()=>request('use-item',{id:key})));list.append(row)}
  if(!list.children.length)list.textContent='Your pack is empty.';
 }
@@ -91,12 +91,13 @@ socket.on('dm-character-notice',d=>{if(d?.message)log(d.message,true)});
 function buildingService(){
  const z=zoneInfo(scene()?.zone);if(z?.biome!=='interior')return;
  $('service-title').textContent=z.name;const list=$('service-content');list.replaceChildren();
- for(const option of SERVICES[z.building.kind]||[]){const row=document.createElement('div');row.className='item-row';const label=itemLabel(serviceIcon(option.id),option.name+' · '+option.desc);row.append(label,createButton(option.price?option.price+' GP':'Use',()=>request('building-service',{id:option.id})));list.append(row)}
+ for(const option of SERVICES[z.building.kind]||[]){const row=document.createElement('div');row.className='item-row';const label=itemDisclosure(serviceIcon(option.id),option.name,'service:'+option.id,serviceDetails(option));row.append(label,createButton(option.price?option.price+' GP':'Use',()=>request('building-service',{id:option.id})));list.append(row)}
  modal('service-panel');
 }
 window.openBuildingService=buildingService;window.refreshProfile=refreshPlayer;
 window.worldLoot=(rewards,message)=>{log(message,true);status.replaceChildren(document.createTextNode('Found '));for(const [key,n] of Object.entries(rewards||{})){if(n>0)status.append(itemLabel(key,key==='gold'?n+' GP':key==='xp'?n+' XP':n+' × '+(ITEMS[key]?.name||key)))}status.hidden=false;const value=status.textContent;setTimeout(()=>{if(status.textContent===value)status.hidden=true},3200)};
 window.worldNotice=message=>{log(message,true);show(message);setTimeout(()=>{if(status.textContent===message)status.hidden=true},3000)};
+socket.on('encounter-notice',data=>{if(data?.message)window.worldNotice?.(data.message)});
 socket.on('profile',p=>{refreshPlayer(p);const w=scene();if(w?.me&&Array.isArray(p.claimedLoot)){w.me.claimedLoot=p.claimedLoot;w.population?.setClaims(p.claimedLoot)}});
 
 socket.on('connect',()=>{$('connection').textContent='Realm connected';$('connection').classList.add('online');if(!selfId)$('enter').disabled=false});
@@ -114,7 +115,7 @@ function cast(n){if(!selfId||Date.now()-lastAction<600)return;lastAction=Date.no
 $('chat').addEventListener('submit',e=>{e.preventDefault();const s=$('message').value.trim();if(!s)return;if(Date.now()-lastChat<600){sound('error');return}lastChat=Date.now();socket.emit('chat',s);$('message').value='';$('message').blur()});
 $('chat-toggle').onclick=()=>{const v=$('chat-body').hidden=!$('chat-body').hidden;$('chat-toggle').setAttribute('aria-expanded',String(!v))};
 document.addEventListener('keydown',e=>{
- if(!$('settings-panel').hidden){if(e.key==='Escape')$('settings-panel').hidden=true;return}if(!selfId||e.repeat||tabletop.isOpen()||e.ctrlKey||e.metaKey||e.altKey||e.isComposing)return;if(['inventory-panel','sheet-panel','service-panel','dm-party-panel'].some(id=>!$(id).hidden)){if(e.key==='Escape'||(!$('inventory-panel').hidden&&isBinding(e,'inventory')))for(const id of ['inventory-panel','sheet-panel','service-panel','dm-party-panel'])$(id).hidden=true;return;}if(document.activeElement?.matches('input,select,textarea')){if(e.key==='Escape')document.activeElement.blur();return}
+ if(!$('encounter-editor').hidden){if(e.key==='Escape')$('encounter-editor').hidden=true;return}if(!$('settings-panel').hidden){if(e.key==='Escape')$('settings-panel').hidden=true;return}if(!selfId||e.repeat||tabletop.isOpen()||e.ctrlKey||e.metaKey||e.altKey||e.isComposing)return;if(['inventory-panel','sheet-panel','service-panel','dm-party-panel'].some(id=>!$(id).hidden)){if(e.key==='Escape'||(!$('inventory-panel').hidden&&isBinding(e,'inventory')))for(const id of ['inventory-panel','sheet-panel','service-panel','dm-party-panel'])$(id).hidden=true;return;}if(document.activeElement?.matches('input,select,textarea')){if(e.key==='Escape')document.activeElement.blur();return}
  if(e.key==='Enter'||isBinding(e,'chat')){e.preventDefault();$('chat-body').hidden=false;$('chat-toggle').setAttribute('aria-expanded','true');$('message').focus()}
  if(isBinding(e,'inventory')){e.preventDefault();modal('inventory-panel');inventory();return}if(isBinding(e,'ability1')||isBinding(e,'ability2')){e.preventDefault();cast(isBinding(e,'ability1')?0:1)}if(isBinding(e,'interact')){e.preventDefault();scene()?.interact()}if(isBinding(e,'jump')){e.preventDefault();jump()}
 });

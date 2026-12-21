@@ -24,3 +24,40 @@ export const ICON_KEYS=Object.freeze(Object.keys(sprites));
 export const serviceIcon=id=>({meal:'meal',rest:'bed','rest-home':'bed','buy-ration':'ration','buy-potion':'potion',blessing:'blessing',study:'lore',quest:'commission'})[id]||'pouch';
 export function itemIcon(key){const canvas=document.createElement('canvas');canvas.width=canvas.height=16;canvas.className='item-icon';canvas.setAttribute('aria-hidden','true');const ctx=canvas.getContext('2d');for(const [x,y,w,h,color] of sprites[key]||sprites.pouch){ctx.fillStyle=color;ctx.fillRect(x,y,w,h)}return canvas}
 export function itemLabel(key,label){const span=document.createElement('span');span.className='item-label';span.append(itemIcon(key),document.createTextNode(label));return span}
+
+// Explain actual implemented game effects, not unsupported equipment mechanics.
+export const ITEM_DETAILS=Object.freeze({
+ ration:['A portable meal that restores up to 25 hunger points.','Eat when your hunger bar is below full, especially before a long walk.'],
+ potion:['Restores 2d4 + 2 character HP (4–10 points), capped at maximum health.','Use when your character is injured. Battle-token HP is tracked separately.'],
+ gold:['Gold pieces are your spending currency.','Pay merchants and town services for supplies, healing, lodging, and lore.'],
+ xp:['Experience points advance your character toward the next level.','Check your Character sheet and level up when eligible; milestone campaigns are DM-led.'],
+ Greataxe:['A heavy melee weapon. The current tabletop starter attack uses 1d12 damage and a 5 ft range.','On your turn, attack a nearby target with your class’s equipped starter weapon.'],
+ Rapier:['A finesse melee weapon. The current tabletop starter attack uses 1d8 damage and a 5 ft range.','For close-range attacks; the game uses the better Strength or Dexterity modifier.'],
+ Mace:['A blunt melee weapon. The current tabletop starter attack uses 1d6 damage and a 5 ft range.','On your turn, attack a nearby target with your class’s starter weapon.'],
+ Quarterstaff:['A sturdy melee staff. The current tabletop starter attack uses 1d6 damage and a 5 ft range.','Use during a nearby tabletop attack; the current implementation uses Strength.'],
+ Longsword:['A versatile melee sword. The current tabletop starter attack uses 1d8 damage and a 5 ft range.','Use against a target within melee reach when your turn begins.'],
+ Longbow:['A ranged weapon. The current tabletop starter attack uses 1d8 damage and a 150 ft range.','Use on distant targets within range using Dexterity.'],
+ Dagger:['A light finesse blade. Current tabletop attacks use 1d4 damage and a 5 ft range.','Use in close combat; the game uses the better Strength or Dexterity modifier.'],
+ meal:['A fresh meal restores up to 40 hunger points.','Buy and eat at an inn when you are hungry.'],
+ bed:['An inn rest restores HP and up to 20 hunger.','Rest between adventures to recover health and hunger.'],
+ blessing:['A temple healing service restores character HP.','Use when injured and near a temple.'],
+ lore:['Local research grants 100 XP once per building.','Visit a study to learn lore and advance your character.'],
+ commission:['Earn 100 XP and 3 GP once per hall.','Speak with a town official when you visit a new hall.']
+});
+export function itemDetails(key){return ITEM_DETAILS[key]||['A campaign item stored in your inventory.','Check with the Dungeon Master about its role in your campaign.']}
+const openDetails=new Set();let detailSerial=0;
+export function itemDisclosure(key,label,scope='inventory',details=itemDetails(key)){
+ const wrap=document.createElement('div');wrap.className='item-disclosure';
+ const title=document.createElement('button');title.type='button';title.className='item-title';title.append(itemLabel(key,label));
+ const body=document.createElement('div');body.className='item-detail';body.id='item-detail-'+(++detailSerial);title.setAttribute('aria-controls',body.id);
+ for(const [i,heading] of ['Description','When to use'].entries()){const p=document.createElement('p'),strong=document.createElement('strong');strong.textContent=heading+': ';p.append(strong,document.createTextNode(details[i]));body.append(p)}
+ const id=scope+':'+key;
+ function sync(){const expanded=openDetails.has(id);title.setAttribute('aria-expanded',String(expanded));body.hidden=!expanded}
+ title.onclick=()=>{if(openDetails.has(id))openDetails.delete(id);else openDetails.add(id);sync()};sync();wrap.append(title,body);return wrap
+}
+export function serviceDetails(option){
+ if(option.id==='buy-ration')return ['Adds one travel ration to your bag for 2 GP. '+ITEM_DETAILS.ration[0],ITEM_DETAILS.ration[1]];
+ if(option.id==='buy-potion')return ['Adds one healing potion to your bag for 5 GP. '+ITEM_DETAILS.potion[0],ITEM_DETAILS.potion[1]];
+ if(option.id==='rest-home')return ['Recover 2 HP by catching your breath. Available at a home, with a cooldown.','Use when slightly injured, between longer rests.'];
+ return [option.desc+'.',itemDetails(serviceIcon(option.id))[1]];
+}

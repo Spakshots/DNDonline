@@ -1,0 +1,7 @@
+client/
+shared/
+dist/
+node_modules/
+.env*
+!.env.example
+.wrangler/

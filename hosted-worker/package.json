@@ -1,0 +1,1 @@
+{"private":true,"type":"module","name":"dndonline-hosted","scripts":{"build":"node scripts/build.mjs","test":"node tests/worker-smoke.mjs"}}

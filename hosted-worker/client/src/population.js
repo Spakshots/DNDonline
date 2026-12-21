@@ -1,6 +1,6 @@
 // Pixel-art residents, travelers and discoverable containers.
 // NPCs deliberately have NO overhead text. The world keeps player labels unchanged.
-import {populationFor,npcPosition,nearbyPopulation,avoidanceStep} from '/shared/population.js';
+import {populationFor,npcPosition,nearbyPopulation,livingNpcPosition,motionPosition} from '/shared/population.js';
 import {npcNearby} from '/shared/custom-npcs.js';
 import {canStand} from '/shared/map.js';
 import {RACES} from '/shared/races.js';
@@ -32,15 +32,15 @@ function chestArt(g,style,open){
 }
 export class PopulationView {
  constructor(scene,zone,claims=[]){
-  this.scene=scene;this.zone=zone;this.npcs=[];this.custom=[];this.caches=[];this.reactions=new Map();
+  this.scene=scene;this.zone=zone;this.npcs=[];this.custom=[];this.caches=[];this.reactions=new Map();this.motions={};this.setMotions(window.realmNpcMotions||[]);this.frameAt=Date.now();
   this.claims=new Set(Array.isArray(claims)?claims:[]);
   const data=populationFor(zone),now=Date.now();
   for(const npc of data.npcs){
-   const p=npcPosition(npc,now),race=RACES[npc.race]||RACES[0],scale=race.size*.79;
+   const p=livingNpcPosition(npc,this.motions,now),race=RACES[npc.race]||RACES[0],scale=race.size*.79;
    const shadow=scene.add.ellipse(0,-1,15,4,0x1a3329,.32);
    const sprite=scene.add.sprite(0,0,'race'+npc.race,'downIdle0').setOrigin(.5,.95).setScale(scale);
    const box=scene.add.container(p.x,p.y,[shadow,sprite]).setDepth(p.y);
-   this.npcs.push({npc,box,sprite});
+   this.npcs.push({npc,box,sprite,...(this.motions[npc.id]?{motionClock:{at:this.motions[npc.id].at,t:now-110}}:{})});
   }
   this.setCustom(window.realmCustomNpcs||[]);
   for(const c of data.caches){
@@ -51,7 +51,7 @@ export class PopulationView {
   }
  }
  setCustom(list){const relevant=list.filter(n=>n.zone===this.zone);for(const old of this.custom.slice())if(!relevant.some(n=>n.id===old.npc.id&&n.race===old.npc.race)){old.box.destroy();this.custom.splice(this.custom.indexOf(old),1)}
-  for(const npc of relevant){const old=this.custom.find(n=>n.npc.id===npc.id);if(old){old.npc=npc;continue}const race=RACES[npc.race]||RACES[0],shadow=this.scene.add.ellipse(0,-1,15,4,0x1a3329,.32),sprite=this.scene.add.sprite(0,0,'race'+npc.race,'downIdle0').setOrigin(.5,.95).setScale(race.size*.79),box=this.scene.add.container(npc.x,npc.y,[shadow,sprite]).setDepth(npc.y);this.custom.push({npc,box,sprite})}}
+  for(const npc of relevant){const old=this.custom.find(n=>n.npc.id===npc.id);if(old){old.npc=npc;continue}const race=RACES[npc.race]||RACES[0],shadow=this.scene.add.ellipse(0,-1,15,4,0x1a3329,.32),sprite=this.scene.add.sprite(0,0,'race'+npc.race,'downIdle0').setOrigin(.5,.95).setScale(race.size*.79),box=this.scene.add.container(npc.x,npc.y,[shadow,sprite]).setDepth(npc.y);this.custom.push({npc,box,sprite});if(this.motions[npc.id]){const pos=livingNpcPosition(npc,this.motions);box.setPosition(pos.x,pos.y);this.custom.at(-1).motionClock={at:this.motions[npc.id].at,t:Date.now()-110}}}}
  setClaims(ids){
   if(!Array.isArray(ids))return;
   // Never reset an already-open cache on a stale private-profile packet.
@@ -68,56 +68,44 @@ export class PopulationView {
   if(!c.open){c.open=true;chestArt(c.body,c.item.style,true)}
   if(!this.scene.reduced)c.openedAt=Date.now();
  }
- // Brief visual recoil. Each NPC follows a collision-safe path away from the
- // speaker, then returns to its original route; no permanent NPC edits or rewards.
+ setMotions(list){this.motions=Object.fromEntries((list||[]).filter(m=>m.zone===this.zone).map(m=>[m.id,m]))}
+ // Gasp particles never control position. All actual movement follows synchronized,
+ // collision-checked paths; roamers continue their new patrol after the scare.
  recoil(event){
   const ids=new Set(event.npcs||[]),now=Date.now();
-  for(const n of [...this.npcs,...this.custom]){
-   if(!ids.has(n.npc.id))continue;const p={x:n.box.x,y:n.box.y},a=Math.atan2(p.y-event.y,p.x-event.x),options=[0,.55,-.55,1.1,-1.1,Math.PI];
-   let best={x:0,y:0},length=0;
-   for(const off of options){const angle=a+off;let safe=0;for(let d=3;d<=105;d+=3){if(!canStand(p.x+Math.cos(angle)*d,p.y+Math.sin(angle)*d,this.zone))break;safe=d}if(safe>length){length=safe;best={x:Math.cos(angle)*safe,y:Math.sin(angle)*safe}}}
-   const marker=this.scene.add.text(0,-34,'!',{fontFamily:'Pixelify',fontSize:'11px',color:'#ffe6ac',stroke:'#243427',strokeThickness:2}).setOrigin(.5,1);
-   n.box.add(marker);const prior=this.reactions.get(n.npc.id);prior?.marker?.destroy();this.reactions.set(n.npc.id,{at:now,dx:best.x,dy:best.y,marker,anchor:p})
+  for(const n of [...this.npcs,...this.custom])if(ids.has(n.npc.id)){
+   this.reactions.get(n.npc.id)?.marker?.destroy();const marker=this.scene.add.text(0,-34,'!',{fontFamily:'Pixelify',fontSize:'11px',color:'#ffe6ac',stroke:'#243427',strokeThickness:2}).setOrigin(.5,1);n.box.add(marker);this.reactions.set(n.npc.id,{at:now,marker})
   }
  }
- avoid(event){
-  const ids=new Set(event.npcs||[]),now=Date.now();
-  for(const n of [...this.npcs,...this.custom]){
-   if(!ids.has(n.npc.id)||n.npc.resident||['Merchant','Innkeeper','Priest','Craftsperson'].includes(n.npc.role))continue;
-   const existing=this.reactions.get(n.npc.id),p={x:n.box.x,y:n.box.y};if(existing&&!existing.avoid)continue;
-   if(existing&&now<existing.holdUntil&&Math.hypot(p.x-event.x,p.y-event.y)>70){existing.holdUntil=Math.max(existing.holdUntil||0,now+1800);continue}
-   if(Math.hypot(p.x-event.x,p.y-event.y)>72||existing&&now-existing.at<900)continue;
-   const d=avoidanceStep(this.zone,p,event);if(Math.hypot(d.x,d.y)<5)continue;
-   this.reactions.set(n.npc.id,{avoid:true,at:now,holdUntil:now+3000,dx:d.x,dy:d.y,anchor:p});
+ avoid(){}
+ motionPose(n,now,dt){
+  const motion=this.motions[n.npc.id];if(!motion&&!n.motionClock)return false;
+  const box=n.box,sprite=n.sprite;
+  if(motion){
+   if(n.motionClock?.at!==motion.at)n.motionClock={at:motion.at,t:motion.at};
+   const clock=n.motionClock,delay=now-110,advance=Math.min(Math.max(0,delay-clock.t),dt*(clock.t<delay-300?1.35:1));
+   const p=motionPosition(motion,clock.t+advance),dx=p.x-box.x,dy=p.y-box.y,d=Math.hypot(dx,dy);
+   // Catch up at walking speed rather than snapping on receipt of a new route.
+   const step=Math.min(d,dt*.10),x=d?box.x+dx*step/d:box.x,y=d?box.y+dy*step/d:box.y;
+   if(canStand(x,y,this.zone)){box.setPosition(x,y).setDepth(y);if(d<Math.max(3,dt*.15))clock.t+=advance}
+   const dir=d>1?(Math.abs(dx)>Math.abs(dy)?'side':dy<0?'up':'down'):(p.facing==='left'||p.facing==='right'?'side':p.facing);sprite.setFlipX(d>1?dx<0:p.facing==='left');sprite.setFrame(d>1||p.moving?dir+Math.floor(now/125)%4:dir+'Idle0');
+   return true
   }
- }
- reacted(n,now){
-  const r=this.reactions.get(n.npc.id);if(!r)return false;
-  if(r.avoid){
-   const t=now-r.at,walking=t<1700,returning=now>r.holdUntil;
-   const home=n.npc.segments?npcPosition(n.npc,now):n.npc;
-   let x,y,dx=r.dx,dy=r.dy;
-   if(returning){const f=Math.min(1,(now-r.holdUntil)/2000),from={x:r.anchor.x+r.dx,y:r.anchor.y+r.dy};dx=home.x-from.x;dy=home.y-from.y;x=from.x+dx*f;y=from.y+dy*f;if(f>=1||!canStand(x,y,this.zone)){this.reactions.delete(n.npc.id);return false}}
-   else {const f=Math.min(1,t/1700);x=r.anchor.x+r.dx*f;y=r.anchor.y+r.dy*f}
-   const facing=Math.abs(dx)>Math.abs(dy)?'side':dy>=0?'down':'up';n.box.setPosition(x,y).setDepth(y);n.sprite.setFlipX(dx<0);n.sprite.setFrame(walking||returning?facing+Math.floor(t/150)%4:facing+'Idle0');return true
-  }
-  const elapsed=now-r.at;if(elapsed>=6500){r.marker.destroy();this.reactions.delete(n.npc.id);return false}
-  const f=elapsed<250?0:elapsed<2300?(elapsed-250)/2050:elapsed<4200?1:Math.max(0,1-(elapsed-4200)/2300);
-  const x=r.anchor.x+r.dx*f,y=r.anchor.y+r.dy*f,back=elapsed>4200?-1:1,facing=Math.abs(r.dx)>Math.abs(r.dy)?'side':r.dy*back>=0?'down':'up';
-  n.box.setPosition(x,y).setDepth(y);n.sprite.setFlipX(r.dx*back<0);n.sprite.setFrame(((elapsed>250&&elapsed<2300||elapsed>4200&&elapsed<6500)?facing+Math.floor(elapsed/95)%4:facing+'Idle0'));r.marker.setVisible(elapsed<1100);return true;
+  n.motionClock=null;return false
  }
  near(x,y,now=Date.now()){
-  const ordinary=nearbyPopulation(this.zone,x,y,[...this.claims],now),custom=this.custom.map(c=>c.npc).filter(n=>npcNearby({zone:this.zone,x,y},n,39)).map(n=>({id:n.id,x:n.x,y:n.y,kind:'npc',distance:Math.hypot(x-n.x,y-n.y),label:'Talk to '+n.role}));return [ordinary,...custom].filter(Boolean).filter(n=>!this.reactions.has(n.id)||this.reactions.get(n.id)?.avoid).sort((a,b)=>a.distance-b.distance)[0]||null;
+  const ordinary=nearbyPopulation(this.zone,x,y,[...this.claims],now,this.motions),custom=this.custom.map(c=>({...c.npc,...livingNpcPosition(c.npc,this.motions,now)})).filter(n=>npcNearby({zone:this.zone,x,y},n,39)).map(n=>({id:n.id,x:n.x,y:n.y,kind:'npc',distance:Math.hypot(x-n.x,y-n.y),label:'Talk to '+n.role}));return [ordinary,...custom].filter(Boolean).sort((a,b)=>a.distance-b.distance)[0]||null;
  }
  update(now=Date.now()){
-  for(const n of this.npcs){const {npc,box,sprite}=n;if(this.reacted(n,now))continue;
+  const dt=Math.min(60,Math.max(1,now-this.frameAt));this.frameAt=now;for(const [id,r] of this.reactions)if(now-r.at>1100){r.marker.destroy();this.reactions.delete(id)}
+  for(const n of this.npcs){const {npc,box,sprite}=n;if(this.motionPose(n,now,dt))continue;
    const p=npcPosition(npc,now);
    const dir=p.facing==='left'||p.facing==='right'?'side':p.facing,
     phase=p.moving?Math.floor((now+npc.phase)/160)%4:Math.floor((now+npc.phase)/600)%4;
    sprite.setFrame(p.moving?dir+phase:dir+'Idle'+(this.scene.reduced?0:phase)).setFlipX(p.facing==='left');
    box.setPosition(p.x,p.y).setDepth(p.y);
   }
-  for(const n of this.custom){const {npc,sprite,box}=n;if(this.reacted(n,now))continue;const dir=npc.facing==='left'||npc.facing==='right'?'side':npc.facing||'down',walk=now-(npc.movedAt||0)<400||Math.hypot(box.x-npc.x,box.y-npc.y)>1,phase=this.scene.reduced?0:Math.floor(now/(walk?160:600))%4;sprite.setFrame(walk?dir+phase:dir+'Idle'+phase).setFlipX(npc.facing==='left');if(Math.hypot(box.x-npc.x,box.y-npc.y)>60)box.setPosition(npc.x,npc.y);else box.setPosition(box.x+(npc.x-box.x)*.2,box.y+(npc.y-box.y)*.2);box.setDepth(box.y)}
+  for(const n of this.custom){const {npc,sprite,box}=n;if(this.motionPose(n,now,dt))continue;const dir=npc.facing==='left'||npc.facing==='right'?'side':npc.facing||'down',walk=now-(npc.movedAt||0)<400||Math.hypot(box.x-npc.x,box.y-npc.y)>1,phase=this.scene.reduced?0:Math.floor(now/(walk?160:600))%4;sprite.setFrame(walk?dir+phase:dir+'Idle'+phase).setFlipX(npc.facing==='left');if(Math.hypot(box.x-npc.x,box.y-npc.y)>60)box.setPosition(npc.x,npc.y);else box.setPosition(box.x+(npc.x-box.x)*.2,box.y+(npc.y-box.y)*.2);box.setDepth(box.y)}
   for(const c of this.caches){
    const g=c.sparkle;g.clear();if(this.scene.reduced)continue;
    if(c.open){

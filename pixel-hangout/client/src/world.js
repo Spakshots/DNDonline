@@ -227,7 +227,7 @@ export class World extends Phaser.Scene {
     this.sendTimer += delta;
     const state = {x:me.x,y:me.y,facing:me.facing,moving:me.moving,zone:this.zone};
     const json = JSON.stringify(state);
-    if (this.sendTimer >= 50 && json !== this.lastSent && this.socket.connected) {
+    if (this.sendTimer >= 50 && (json !== this.lastSent||window.realmTaxFactor?.()>1&&this.sendTimer>=1300) && this.socket.connected) {
       this.socket.emit('move', state);
       this.lastSent = json;
       this.sendTimer = 0;

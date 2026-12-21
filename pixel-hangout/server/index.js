@@ -13,10 +13,10 @@ import {createAbilityRoll,validateAssignment} from '../shared/ability-rolls.js';
 import {equipmentFor,equipGear} from '../shared/equipment.js';
 import {attachTabletop} from './tabletop.js';
 import {editNpc,publicNpc,customNpcInfo,customNpcAction} from '../shared/custom-npcs.js';
-import {claimLoot,talkToNpc,populationFor,npcPosition,conductAvoidanceTargets} from '../shared/population.js';
+import {claimLoot,talkToNpc,populationFor,npcPosition,conductAvoidanceTargets,nearbyConductActors,applyNpcConductMotion,livingNpcPosition} from '../shared/population.js';
 import { SPAWN, canStand, findInteraction, zoneInfo, worldLocations, teleportSpots, nearInteriorService } from '../shared/map.js';
 import { RACES } from '../shared/races.js';
-import {newCharacter,travel,explore,recordVisit,useItem,service,levelUp,levelDown,selectSubclass,characterCheck,setAbilities,validPriceMultiplier,quoteMatches,taxQuoteMatches} from '../shared/rules.js';
+import {newCharacter,travel,explore,recordVisit,useItem,service,levelUp,levelDown,selectSubclass,characterCheck,setAbilities,validPriceMultiplier,quoteMatches,taxQuoteMatches,activeBigotTax} from '../shared/rules.js';
 
 const dir = (p) => fileURLToPath(new URL(p, import.meta.url));
 const app = express();
@@ -26,10 +26,12 @@ app.use('/vendor', express.static(dir('../node_modules/phaser/dist')));
 
 const http = createServer(app);
 const io = new Server(http,{maxHttpBufferSize:2200000});
-const players = new Map();const locationNames={};const whispers=new Map();const customNpcs=[];
+const players = new Map();const locationNames={};const whispers=new Map();const customNpcs=[],npcMotions={};
 const tabletop=attachTabletop(io,{getPlayer:id=>players.get(id),getPlayers:()=>[...players.values()],getWorld:()=>({locationNames:{...locationNames},customNpcs:customNpcs.map(n=>({...n}))}),applyWorld:(data)=>{if(data.locationNames){for(const k of Object.keys(locationNames))delete locationNames[k];Object.assign(locationNames,data.locationNames);io.to('world').emit('world-locations',locationNames)}if(data.customNpcs){customNpcs.splice(0,customNpcs.length,...data.customNpcs);broadcastNpcs()}}});
 const FACING = ['up', 'down', 'left', 'right'];
 function broadcastNpcs(){for(const socket of io.of('/').sockets.values())socket.emit('custom-npcs',{public:customNpcs.map(publicNpc),...(socket.data.dm?{editor:customNpcs}:{})})}
+function sendNpcMotion(p){io.to(p.id).emit('npc-motion',Object.values(npcMotions).filter(m=>m.zone===p.zone))}
+function broadcastNpcMotion(zone){for(const q of players.values())if(q.zone===zone)sendNpcMotion(q)}
 const publicPlayer=p=>({id:p.id,name:p.name,race:p.race,x:p.x,y:p.y,zone:p.zone,facing:p.facing,moving:p.moving,level:p.level,equipment:equipmentFor(p)});
 const profilePlayer=p=>{const {studied,quests,travelDistance,lastRest,lastDice,lastWhisper,_lastConductReaction,_lastAvoidance,...pub}=p;return pub};
 const roster=p=>[...players.values()].filter(q=>q.id===p.id||!q.ghost).map(q=>q.id===p.id?profilePlayer(q):publicPlayer(q));
@@ -49,7 +51,7 @@ io.on('connection', (socket) => {
     if(creationRoll){player.abilityRollLuck=creationRoll.luck;player.originalRolls=creationRoll.scores.slice();creationRoll=null}players.set(socket.id, player);
     socket.join('world');socket.emit('world-locations',locationNames);broadcastNpcs();
     reply({id:socket.id,players:roster(player)});
-    const now=Date.now();if(now-(player._lastAvoidance||0)>=1200){const npcs=conductAvoidanceTargets(player,customNpcs,now);if(npcs.length){player._lastAvoidance=now;for(const q of players.values())if(q.zone===player.zone&&Math.hypot(q.x-x,q.y-y)<=200)io.to(q.id).emit('npc-avoid',{zone:player.zone,x,y,npcs,at:now})}}
+    sendNpcMotion(player);
     if(!player.ghost)socket.to('world').emit('player', publicPlayer(player));
   });
 
@@ -59,6 +61,7 @@ io.on('connection', (socket) => {
     if (!player || !Number.isFinite(x) || !Number.isFinite(y) || !canStand(x,y,player.zone)|| (zone && zone!==player.zone)) return;
     if (!FACING.includes(facing)) return;
     const hunger=player.hunger;travel(player,Math.hypot(x-player.x,y-player.y));Object.assign(player,{x,y,facing,moving:Boolean(moving)});if(hunger!==player.hunger)socket.emit('profile',profilePlayer(player));
+    const now=Date.now();if(!player.ghost&&activeBigotTax(player,now)!==1&&now-(player._lastAvoidance||0)>=650){player._lastAvoidance=now;const r=applyNpcConductMotion(player,customNpcs,npcMotions,now,'avoid');if(r.changed.length)broadcastNpcMotion(player.zone)}
     if(!player.ghost)socket.to('world').emit('player', publicPlayer(player));
   });
 
@@ -68,12 +71,12 @@ io.on('connection', (socket) => {
     const q=findInteraction(p.zone,data?.id,p.x,p.y);
     if(!q||!canStand(...q.arrival,q.destination))return reply({error:'Move closer'});
     Object.assign(p,{zone:q.destination,x:q.arrival[0],y:q.arrival[1],moving:false,facing:'down'});
-    const notice=explore(p,p.zone);if(!p.ghost)socket.to('world').emit('player',publicPlayer(p));reply({player:profilePlayer(p),notice});
+    const notice=explore(p,p.zone);sendNpcMotion(p);if(!p.ghost)socket.to('world').emit('player',publicPlayer(p));reply({player:profilePlayer(p),notice});
   });
   const actionResult=(p,reply,result)=>{if(!result.error){socket.emit('profile',profilePlayer(p));if(!p.ghost)socket.to('world').emit('player',publicPlayer(p));}reply({...result,profile:profilePlayer(p)});};
-  socket.on('dm-npc',(d,reply)=>{if(typeof reply!=='function')return;if(!socket.data.dm)return reply({error:'Dungeon Master permission required'});const r=editNpc(customNpcs,d?.action,d?.npc,d?.id,randomUUID);if(!r.error)broadcastNpcs();reply(r)});
+  socket.on('dm-npc',(d,reply)=>{if(typeof reply!=='function')return;if(!socket.data.dm)return reply({error:'Dungeon Master permission required'});const r=editNpc(customNpcs,d?.action,d?.npc,d?.id,randomUUID);if(!r.error){if(d?.id)delete npcMotions[d.id];broadcastNpcs();for(const q of players.values())sendNpcMotion(q)}reply(r)});
   socket.on('dm-npcs-list',(_,reply)=>{if(typeof reply==='function')reply(socket.data.dm?{editor:customNpcs}:{error:'Dungeon Master permission required'})});
-  socket.on('custom-npc-action',(d,reply)=>{if(typeof reply!=='function')return;const p=players.get(socket.id),n=customNpcs.find(n=>n.id===d?.id);if(!p||!n)return reply({error:'NPC not found'});if(d?.action==='buy'&&(!quoteMatches(d?.priceMultiplier,tabletop.priceMultiplier())||!taxQuoteMatches(d?.taxFactor,p)))return reply({error:'Prices changed. Review the new prices.'});const r=customNpcAction(p,n,d?.action,d?.key,tabletop.priceMultiplier(),Date.now());if(!r.error){broadcastNpcs();actionResult(p,reply,r)}else reply(r)});
+  socket.on('custom-npc-action',(d,reply)=>{if(typeof reply!=='function')return;const p=players.get(socket.id),n=customNpcs.find(n=>n.id===d?.id);if(!p||!n)return reply({error:'NPC not found'});if(d?.action==='buy'&&(!quoteMatches(d?.priceMultiplier,tabletop.priceMultiplier())||!taxQuoteMatches(d?.taxFactor,p)))return reply({error:'Prices changed. Review the new prices.'});const r=customNpcAction(p,{...n,...livingNpcPosition(n,npcMotions)},d?.action,d?.key,tabletop.priceMultiplier(),Date.now());if(!r.error){broadcastNpcs();actionResult(p,reply,r)}else reply(r)});
   socket.on('dm-environment',(d,reply)=>{if(typeof reply!=='function')return;if(!socket.data.dm)return reply({error:'Dungeon Master permission required'});const value=validateEnvironment(d);if(!value)return reply({error:'Invalid environment setting.'});tabletop.setEnvironment(value);reply({message:'Campaign environment updated.',environment:value})});
   socket.on('dm-price-multiplier',(d,reply)=>{if(typeof reply!=='function')return;if(!socket.data.dm||!validPriceMultiplier(d?.value))return reply({error:'Dungeon Master permission or valid multiplier required.'});tabletop.setPriceMultiplier(d.value);reply({message:'Price multiplier set to '+d.value+'×.',priceMultiplier:d.value})});
   socket.on('dm-suspenseful-dice',(d,reply)=>{if(typeof reply!=='function')return;if(!socket.data.dm||typeof d?.enabled!=='boolean')return reply({error:'Dungeon Master permission required'});tabletop.setSuspensefulDice(d.enabled);reply({message:d.enabled?'Suspenseful Dice enabled for the realm.':'Suspenseful Dice disabled.',enabled:d.enabled})});
@@ -90,9 +93,9 @@ io.on('connection', (socket) => {
   socket.on('dm-npc-control',(d,reply)=>{if(typeof reply!=='function')return;const online=new Set(players.keys()),r=controlNpc(customNpcs,Object.fromEntries(players),online,!!socket.data.dm,d);if(r.error)return reply(r);if(r.speech)for(const recipient of r.recipients)io.to(recipient).emit('npc-speech',r.speech);broadcastNpcs();reply({npc:r.npc,message:r.message})});
   socket.on('dm-spectate',(d,reply)=>{if(typeof reply!=='function')return;if(!socket.data.dm)return reply({error:'Dungeon Master permission required.'});const target=players.get(d?.id);if(!target||target.id===socket.id||target.ghost)return reply({error:'Choose an online, visible campaign player.'});reply({view:{target:publicPlayer(target),peers:[...players.values()].filter(p=>p.zone===target.zone&&!p.ghost).map(publicPlayer),npcs:customNpcs.filter(n=>n.zone===target.zone).map(publicNpc),at:Date.now()}})});
   socket.on('dm-location-name',(d,reply)=>{if(typeof reply!=='function')return;if(!socket.data.dm)return reply({error:'Dungeon Master permission required'});const z=worldLocations().find(z=>z.id===d?.zone);if(!z||typeof d.name!=='string'||d.name.length>60)return reply({error:'Invalid name or location.'});const name=d.name.trim().replace(/[\u0000-\u001f\u007f]/g,'');if(!name||name===z.name)delete locationNames[z.id];else locationNames[z.id]=name;io.to('world').emit('world-locations',locationNames);reply({message:'Location name updated.'})});
-  socket.on('dm-teleport',(d,reply)=>{if(typeof reply!=='function')return;if(!socket.data.dm||!tabletop.canTeleport())return reply({error:'Dungeon Master permission required; finish current combat first.'});const z=worldLocations().find(z=>z.id===d?.zone),party=[...players.values()],spots=z&&teleportSpots(z.id,party.length);if(!spots)return reply({error:'Choose a safe destination.'});party.forEach((p,i)=>{Object.assign(p,{...spots[i],zone:z.id,facing:'down',moving:false});recordVisit(p,z.id);io.to(p.id).emit('profile',profilePlayer(p));io.to(p.id).emit('world-teleport',{...spots[i],zone:z.id,location:locationNames[z.id]||z.name});if(!p.ghost)io.to('world').emit('player',publicPlayer(p))});tabletop.clearExplorers(party.map(p=>p.id));reply({message:'Party teleported.'})});
+  socket.on('dm-teleport',(d,reply)=>{if(typeof reply!=='function')return;if(!socket.data.dm||!tabletop.canTeleport())return reply({error:'Dungeon Master permission required; finish current combat first.'});const z=worldLocations().find(z=>z.id===d?.zone),party=[...players.values()],spots=z&&teleportSpots(z.id,party.length);if(!spots)return reply({error:'Choose a safe destination.'});party.forEach((p,i)=>{Object.assign(p,{...spots[i],zone:z.id,facing:'down',moving:false});recordVisit(p,z.id);sendNpcMotion(p);io.to(p.id).emit('profile',profilePlayer(p));io.to(p.id).emit('world-teleport',{...spots[i],zone:z.id,location:locationNames[z.id]||z.name});if(!p.ghost)io.to('world').emit('player',publicPlayer(p))});tabletop.clearExplorers(party.map(p=>p.id));reply({message:'Party teleported.'})});
   socket.on('claim-loot',(d,reply)=>{const p=players.get(socket.id);if(p&&typeof reply==='function')actionResult(p,reply,claimLoot(p,d?.id))});
-  socket.on('talk-npc',(d,reply)=>{const p=players.get(socket.id);if(p&&typeof reply==='function'){const custom=customNpcs.find(n=>n.id===d?.id);if(custom)return reply(customNpcInfo(p,custom,tabletop.priceMultiplier(),Date.now()));const r=talkToNpc(p,d?.id);if(r.lesson){tabletop.refreshGear(p);if(!p.ghost)io.to('world').emit('progression-notice',{message:p.name+' · +1 '+r.lesson.ability});else socket.emit('progression-notice',{message:'Dungeon Master · +1 '+r.lesson.ability});actionResult(p,reply,r)}else reply(r)}});
+  socket.on('talk-npc',(d,reply)=>{const p=players.get(socket.id);if(p&&typeof reply==='function'){const custom=customNpcs.find(n=>n.id===d?.id);if(custom)return reply(customNpcInfo(p,{...custom,...livingNpcPosition(custom,npcMotions)},tabletop.priceMultiplier(),Date.now()));const r=talkToNpc(p,d?.id,Date.now(),npcMotions);if(r.lesson){tabletop.refreshGear(p);if(!p.ghost)io.to('world').emit('progression-notice',{message:p.name+' · +1 '+r.lesson.ability});else socket.emit('progression-notice',{message:'Dungeon Master · +1 '+r.lesson.ability});actionResult(p,reply,r)}else reply(r)}});
   socket.on('equip-gear',(d,reply)=>{const p=players.get(socket.id);if(!p||typeof reply!=='function')return;if(!tabletop.canEquip(p.id))return reply({error:'Change equipment outside combat.'});const r=equipGear(p,d?.key,d?.slot,d?.remove===true);if(!r.error)tabletop.refreshGear(p);actionResult(p,reply,r)});
   let lastGift=0;const giftReceipts=new Map();
   socket.on('gift-options',(_,reply)=>{const p=players.get(socket.id);if(!p||typeof reply!=='function')return;reply({items:giftItems(p,{includeUnavailable:true}),recipients:[...players.values()].filter(q=>q.id!==p.id&&!q.ghost).map(q=>({id:q.id,name:q.name}))})});
@@ -117,8 +120,8 @@ io.on('connection', (socket) => {
     const player = players.get(socket.id), text = String(raw ?? '').trim().slice(0, 120);
     if(!player||player.ghost||!text||tooSoon())return;
     const slur=abusiveChat(text),profane=slur||profaneChat(text),now=Date.now();
-    const npcs=profane?[...populationFor(player.zone).npcs.map(n=>({id:n.id,...npcPosition(n,now)})),...customNpcs.filter(n=>n.zone===player.zone)].filter(n=>Math.hypot(n.x-player.x,n.y-player.y)<=130).map(n=>n.id):[];
-    if(npcs.length&&now-(player._lastConductReaction||0)>=8000){player._lastConductReaction=now;for(const q of players.values())if(q.zone===player.zone&&Math.hypot(q.x-player.x,q.y-player.y)<=200)io.to(q.id).emit('npc-recoil',{zone:player.zone,x:player.x,y:player.y,npcs,at:now})}
+    const npcs=profane?nearbyConductActors(player,customNpcs,npcMotions,now).map(o=>o.npc.id):[];
+    if(npcs.length&&now-(player._lastConductReaction||0)>=8000){player._lastConductReaction=now;applyNpcConductMotion(player,customNpcs,npcMotions,now,'panic');broadcastNpcMotion(player.zone);for(const q of players.values())if(q.zone===player.zone&&Math.hypot(q.x-player.x,q.y-player.y)<=200)io.to(q.id).emit('npc-recoil',{zone:player.zone,x:player.x,y:player.y,npcs,at:now})}
     if(slur&&npcs.length){const until=applyConductTax(player,now);tabletop.refreshPresence();socket.emit('profile',profilePlayer(player));socket.emit('conduct-notice',{message:'Bigot Tax: double merchant purchase prices for 20 minutes.',until})}
     io.to('world').emit('chat', { id: socket.id, name: player.name, text });
   });

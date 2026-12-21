@@ -11,7 +11,7 @@ import {SPAWN,canStand,findInteraction,zoneInfo,worldLocations,teleportSpots,nea
 import {RACES} from '../shared/races.js';
 import {newCharacter,travel,explore,recordVisit,useItem,service,levelUp,levelDown,selectSubclass,characterCheck,setAbilities,SERVICES,campaignRules,validPriceMultiplier,quoteMatches,taxQuoteMatches,conductDialogue,activeBigotTax} from '../shared/rules.js';
 import {editNpc,publicNpc,customNpcInfo,customNpcAction} from '../shared/custom-npcs.js';
-import {claimLoot,talkToNpc,populationFor,npcPosition,conductAvoidanceTargets} from '../shared/population.js';
+import {claimLoot,talkToNpc,populationFor,npcPosition,conductAvoidanceTargets,nearbyConductActors,applyNpcConductMotion,livingNpcPosition} from '../shared/population.js';
 import {equipmentFor,equipGear} from '../shared/equipment.js';
 import {syncTokenGear,tokenRoster,preserveTokenFields,assignToken,setTokenStats,moveToken,setTokenAttack,resolveAttack,tokenAction} from '../shared/tabletop-tokens.js';
 import {normalizeTurns,reconcileInitiative,changeTurn,visibleInitiative} from '../shared/initiative.js';
@@ -39,7 +39,7 @@ function spawn(b,unique=false){return Array.from({length:30},(_,i)=>({x:.1+(i%6)
 function visibleBoard(b,dm,players){const allowed=dm||b.active,objects=b.objects.filter(o=>dm||!o.hidden&&!players[o.ownerId]?.ghost);return {active:b.active,grid:b.grid,revision:b.revision,objects:allowed?objects:[],...visibleInitiative({...b,objects},dm,allowed),...(dm?{notes:b.notes}:{})}}
 const boardFor=(b,session,players={},live=new Set())=>({...visibleBoard(b,!!session.dm,players),dm:!!session.dm,suspensefulDice:!!b.suspensefulDice,environment:environmentFor(b.environment),characterActions:visibleAbilities(Object.values(players),!!session.dm,session.client_id),encounter:encounterView(b,!!session.dm,session.client_id),...(session.dm?{roster:tokenRoster(Object.values(players)),partyRoster:Object.values(players).map(p=>({id:p.id,name:p.name,className:p.className,classes:p.classes,level:p.level,hp:p.hp,maxHp:p.maxHp,active:live.has(p.id),diceLocked:!!p.diceLocked,checkLocked:!!p.checkLocked,...(activeBigotTax(p)!==1?{bigotTaxUntil:p.bigotTaxUntil}:{})}))}:{}),campaign:{name:session.campaign_name,role:session.dm?'host':'player',...(session.dm?{code:session.campaign_code}:{})}});
 export function snapshot(s,session,live,since,version){const id=session.client_id,dm=!!session.dm,b=s.board,allowed=dm||b.active;
- return {id,dm,realmId:session.campaign_id,version,seq:s.seq,players:Object.values(s.players).filter(p=>live.has(p.id)&&p.id!==id&&!p.ghost).map(publicPlayer),profile:privateProfile(s.players[id]),board:{...boardFor(b,session,s.players,live),priceMultiplier:s.priceMultiplier||1,customNpcs:(s.customNpcs||[]).map(publicNpc),...(dm?{npcEditor:s.customNpcs||[]}:{})},locations:s.locationNames||{},map:allowed&&b.mapId?'/api/map/'+b.mapId:null,explorers:allowed?Object.values(b.explorers).filter(e=>live.has(e.id)&&(e.id===id||!s.players[e.id]?.ghost)&&(!e.inside||dm||!b.objects.find(o=>o.id===e.inside)?.hidden)).map(publicExplorer):[],events:s.events.filter(e=>e.seq>since&&(!e.target||e.target===id)&&(!e.data?.id||e.data.id===id||!s.players[e.data.id]?.ghost)).map(({target,...e})=>e)}
+ return {id,dm,realmId:session.campaign_id,version,seq:s.seq,players:Object.values(s.players).filter(p=>live.has(p.id)&&p.id!==id&&!p.ghost).map(publicPlayer),profile:privateProfile(s.players[id]),board:{...boardFor(b,session,s.players,live),priceMultiplier:s.priceMultiplier||1,customNpcs:(s.customNpcs||[]).map(publicNpc),npcMotions:Object.values(s.npcMotions||{}).filter(m=>m.zone===s.players[id]?.zone),...(dm?{npcEditor:s.customNpcs||[]}:{})},locations:s.locationNames||{},map:allowed&&b.mapId?'/api/map/'+b.mapId:null,explorers:allowed?Object.values(b.explorers).filter(e=>live.has(e.id)&&(e.id===id||!s.players[e.id]?.ghost)&&(!e.inside||dm||!b.objects.find(o=>o.id===e.inside)?.hidden)).map(publicExplorer):[],events:s.events.filter(e=>e.seq>since&&(!e.target||e.target===id)&&(!e.data?.id||e.data.id===id||!s.players[e.data.id]?.ghost)).map(({target,...e})=>e)}
 }
 const no=(error,extra={})=>({changed:false,ack:{error,...extra}}),yes=(ack={ok:true})=>({changed:true,ack});
 function stairExit(b,e,now){const o=b.objects.find(o=>o.id===e.inside);
@@ -134,7 +134,7 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
  }
  if(event==='dm-npcs-list')return dm?{changed:false,ack:{editor:s.customNpcs||[]}}:no('Dungeon Master permission required.');
  if(event==='dm-npc'){
-  if(!dm)return no('Dungeon Master permission required.');s.customNpcs??=[];const result=editNpc(s.customNpcs,d?.action,d?.npc,d?.id,uuid);return result.error?no(result.error):yes(result)
+  if(!dm)return no('Dungeon Master permission required.');s.customNpcs??=[];const result=editNpc(s.customNpcs,d?.action,d?.npc,d?.id,uuid);if(!result.error&&d?.id&&s.npcMotions)delete s.npcMotions[d.id];return result.error?no(result.error):yes(result)
  }
  if(event==='dm-environment'){
   if(!dm)return no('Dungeon Master permission required.');const value=validateEnvironment(d);if(!value)return no('Invalid environment settings.');b.environment=value;b.revision++;return yes({message:'Campaign environment updated.',environment:value})
@@ -288,7 +288,7 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
  if(event==='move'){
   if(!dir.has(d?.facing)||d.zone&&d.zone!==p.zone||!Number.isFinite(d.x)||!Number.isFinite(d.y)||!legalMove(p,d.x,d.y,now))return no('Invalid movement',{correction:publicPlayer(p)});
   travel(p,Math.hypot(d.x-p.x,d.y-p.y));Object.assign(p,{x:d.x,y:d.y,facing:d.facing,moving:!!d.moving,_moveAt:now,_updatedAt:now});
-  if(!b.explorers[id]&&now-(p._lastAvoidance||0)>=1200){const npcs=conductAvoidanceTargets(p,s.customNpcs||[],now);if(npcs.length){p._lastAvoidance=now;for(const q of Object.values(s.players))if(live.has(q.id)&&!b.explorers[q.id]&&q.zone===p.zone&&Math.hypot(q.x-p.x,q.y-p.y)<=200)appendEvent(s,'npc-avoid',{zone:p.zone,x:p.x,y:p.y,npcs,at:now},q.id)}}
+  if(!p.ghost&&activeBigotTax(p,now)!==1&&!b.explorers[id]&&now-(p._lastAvoidance||0)>=650){s.npcMotions??={};p._lastAvoidance=now;applyNpcConductMotion(p,s.customNpcs||[],s.npcMotions,now,'avoid')}
   return yes();
  }
  if(event==='interact'){const q=findInteraction(p.zone,d?.id,p.x,p.y);if(!q||!canStand(...q.arrival,q.destination))return no('Move closer');Object.assign(p,{zone:q.destination,x:q.arrival[0],y:q.arrival[1],moving:false,facing:'down',_moveAt:now,_updatedAt:now});const notice=explore(p,p.zone);return yes({player:privateProfile(p),notice})}
@@ -299,9 +299,9 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
   if(event==='chat'&&(abusiveChat(message)||profaneChat(message))){
    const slur=abusiveChat(message);
    // Server-authoritative hearing: NPC reactions and tax depend on the player's current location, not chat visibility.
-   const explorer=b.explorers[id],nearby=explorer?[]:[...populationFor(p.zone).npcs.map(n=>({id:n.id,...npcPosition(n,now)})),...(s.customNpcs||[]).filter(n=>n.zone===p.zone)].filter(n=>Math.hypot(p.x-n.x,p.y-n.y)<=130).map(n=>n.id);
+   const explorer=b.explorers[id];s.npcMotions??={};const nearby=explorer?[]:nearbyConductActors(p,s.customNpcs||[],s.npcMotions,now).map(o=>o.npc.id);
    const boardHeard=explorer&&(explorer.inside?Math.hypot(explorer.x-.5,explorer.y-.28)<=.18:b.objects.some(o=>o.type==='npc'&&!o.hidden&&(()=>{const n=boardNpcPosition(o,b.objects,now);return Math.hypot(explorer.x-n.x,explorer.y-n.y)<=.18})()));
-   if(nearby.length&&now-(p._lastConductReaction||0)>=8000){p._lastConductReaction=now;
+   if(nearby.length&&now-(p._lastConductReaction||0)>=8000){p._lastConductReaction=now;applyNpcConductMotion(p,s.customNpcs||[],s.npcMotions,now,'panic');
     for(const q of Object.values(s.players))if(live.has(q.id)&&!b.explorers[q.id]&&q.zone===p.zone&&Math.hypot(q.x-p.x,q.y-p.y)<=200)appendEvent(s,'npc-recoil',{zone:p.zone,x:p.x,y:p.y,npcs:nearby,at:now},q.id);
    }
    if(slur&&(nearby.length||boardHeard)){const until=applyConductTax(p,now);p._lastAct=now;p._updatedAt=now;appendEvent(s,'conduct-notice',{message:'Bigot Tax: double merchant purchase prices for 20 minutes.',until},id);appendEvent(s,'chat',{id,name:p.name,text:message});return yes({profile:privateProfile(p),taxed:true})}
@@ -309,8 +309,8 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
   p._lastAct=now;appendEvent(s,event,event==='chat'?{id,name:p.name,text:message}:{id,name:p.name,race:p.race,n:d},p.ghost?id:null);return yes();
  }
  if(event==='jump'){if(now-(p._lastJump||0)<500)return no('Wait a moment.');p._lastJump=now;appendEvent(s,event,{id},p.ghost?id:null);return yes()}
- if(event==='talk-npc'){const custom=(s.customNpcs||[]).find(n=>n.id===d?.id);if(custom){const r=customNpcInfo(p,custom,s.priceMultiplier||1,now);return {changed:false,ack:r}}const r=talkToNpc(p,d?.id,now);if(r.lesson){appendEvent(s,'progression-notice',{message:(p.ghost?'Dungeon Master':p.name)+' · +1 '+r.lesson.ability},p.ghost?id:null);p._updatedAt=now;for(const o of b.objects)syncTokenGear(o,p);b.revision++;return yes({...r,profile:privateProfile(p)})}return {changed:false,ack:r}}
- if(event==='custom-npc-action'){if(d?.action==='buy'&&(!quoteMatches(d?.priceMultiplier,s.priceMultiplier||1)||!taxQuoteMatches(d?.taxFactor,p,now)))return no('Prices changed. Review the new prices.');const n=(s.customNpcs||[]).find(n=>n.id===d?.id);if(!n)return no('NPC not found.');const r=customNpcAction(p,n,d?.action,d?.key,s.priceMultiplier||1,now);if(r.error)return no(r.error);p._updatedAt=now;return yes({...r,profile:privateProfile(p)})}
+ if(event==='talk-npc'){const custom=(s.customNpcs||[]).find(n=>n.id===d?.id);if(custom){const r=customNpcInfo(p,{...custom,...livingNpcPosition(custom,s.npcMotions,now)},s.priceMultiplier||1,now);return {changed:false,ack:r}}const r=talkToNpc(p,d?.id,now,s.npcMotions);if(r.lesson){appendEvent(s,'progression-notice',{message:(p.ghost?'Dungeon Master':p.name)+' · +1 '+r.lesson.ability},p.ghost?id:null);p._updatedAt=now;for(const o of b.objects)syncTokenGear(o,p);b.revision++;return yes({...r,profile:privateProfile(p)})}return {changed:false,ack:r}}
+ if(event==='custom-npc-action'){if(d?.action==='buy'&&(!quoteMatches(d?.priceMultiplier,s.priceMultiplier||1)||!taxQuoteMatches(d?.taxFactor,p,now)))return no('Prices changed. Review the new prices.');const n=(s.customNpcs||[]).find(n=>n.id===d?.id);if(!n)return no('NPC not found.');const r=customNpcAction(p,{...n,...livingNpcPosition(n,s.npcMotions,now)},d?.action,d?.key,s.priceMultiplier||1,now);if(r.error)return no(r.error);p._updatedAt=now;return yes({...r,profile:privateProfile(p)})}
  if(event==='gift-options')return {changed:false,ack:{items:giftItems(p,{includeUnavailable:true}),recipients:Object.values(s.players).filter(q=>q.id!==id&&!q.ghost&&live.has(q.id)).map(q=>({id:q.id,name:q.name}))}};
  if(event==='give-item'){
   if(typeof d?.giftId!=='string'||!/^[-a-zA-Z0-9]{12,80}$/.test(d.giftId))return no('Invalid gift identifier.');

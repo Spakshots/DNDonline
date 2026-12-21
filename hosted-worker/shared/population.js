@@ -155,13 +155,66 @@ export function avoidanceStep(zone,start,speaker,max=78){
  for(const off of [0,.45,-.45,.9,-.9,1.4,-1.4]){const angle=a+off;let safe=0;for(let d=3;d<=max;d+=3){if(!canStand(start.x+Math.cos(angle)*d,start.y+Math.sin(angle)*d,zone))break;safe=d}const dx=Math.cos(angle)*safe,dy=Math.sin(angle)*safe,value=Math.hypot(start.x+dx-speaker.x,start.y+dy-speaker.y)-initial;if(value>gain){gain=value;best={x:dx,y:dy}}}
  return best
 }
+// Obstacle-aware graph routing for frightened/avoidant NPCs. Motion plans are
+// sampled on one shared timeline, not independently reset by clients.
+const motionNav=new Map();
+function navForMotion(zone){if(!motionNav.has(zone))motionNav.set(zone,navigation(zone));return motionNav.get(zone)}
+const atPoint=p=>({x:p.x,y:p.y});
+const walkSegments=(points,speed)=>points.slice(1).map((b,i)=>({a:atPoint(points[i]),b:atPoint(b),dir:direction(points[i],b),ms:distance(points[i],b)/speed*1000,moving:true})).filter(s=>s.ms>0);
+const totalTime=ss=>ss.reduce((n,s)=>n+s.ms,0);
+const still=(p,ms)=>({a:atPoint(p),b:atPoint(p),dir:'down',ms,moving:false});
+function sampleSegments(ss,t){for(const s of ss){if(t<s.ms){const f=s.moving?t/s.ms:0;return {x:s.a.x+(s.b.x-s.a.x)*f,y:s.a.y+(s.b.y-s.a.y)*f,facing:s.dir,moving:s.moving}}t-=s.ms}const s=ss.at(-1);return s?{...s.b,facing:s.dir,moving:false}:null}
+export function motionPosition(m,now=Date.now()){
+ if(!m)return null;const elapsed=Math.max(0,now-m.at);
+ if(elapsed<m.duration||!m.loop?.length)return sampleSegments(m.segments,elapsed);
+ const period=totalTime(m.loop);return sampleSegments(m.loop,period?(elapsed-m.duration)%period:0)
+}
+export function livingNpcPosition(n,motions,now=Date.now()){return motionPosition(motions?.[n.id],now)|| (n.segments?npcPosition(n,now):{x:n.x,y:n.y,facing:n.facing||'down',moving:false})}
+function routesFrom(zone,start,maxSteps=12){
+ const {nodes,gates}=navForMotion(zone),startNode=[...nodes.values()].filter(p=>distance(p,start)<37&&clearSegment(zone,start,p)).sort((a,b)=>distance(a,start)-distance(b,start))[0];
+ if(!startNode)return null;const k=key(startNode.tx,startNode.ty),parent=new Map([[k,null]]),depth=new Map([[k,0]]),q=[k];
+ for(let i=0;i<q.length;i++){const id=q[i],d=depth.get(id);if(d>=maxSteps)continue;for(const n of nodes.get(id).links)if(!parent.has(n)&&nodes.has(n)){parent.set(n,id);depth.set(n,d+1);q.push(n)}}
+ const routeTo=id=>{const path=[];for(let k=id;k!==null;k=parent.get(k))path.push(atPoint(nodes.get(k)));return [atPoint(start),...path.reverse()].filter((p,i,a)=>!i||distance(p,a[i-1])>.5)};
+ return {nodes,gates,q,depth,routeTo}
+}
+export function planConductMotion(zone,n,start,speaker,now,mode='panic'){
+ const r=routesFrom(zone,start,mode==='panic'?11:8);if(!r)return null;
+ const currentDistance=distance(start,speaker),candidates=r.q.map(k=>({k,p:r.nodes.get(k),depth:r.depth.get(k)})).filter(v=>v.depth>=2&&!nearGate(v.p,r.gates,22));
+ // Sideways nodes are allowed, and graph search can turn around a wall/corner.
+ const scored=candidates.map(v=>({...v,score:Math.min(mode==='panic'?175:120,distance(v.p,speaker))-distance(v.p,speaker)*.025-v.depth*.72}));
+ scored.sort((a,b)=>b.score-a.score||a.depth-b.depth||a.k-b.k);
+ const winner=scored.find(v=>distance(v.p,speaker)>=currentDistance+8)||scored.find(v=>v.depth>=3&&distance(v.p,speaker)>=currentDistance-8);if(!winner)return null;
+ const route=r.routeTo(winner.k),end=route.at(-1),stationary=n.resident||!n.segments&&['Merchant','Innkeeper','Priest','Craftsperson'].includes(n.role);
+ let segments=walkSegments(route,mode==='panic'?74:42),loop=[];
+ if(stationary){const home=n.segments?npcPosition(n,now):n;const returnRoute=[...route].reverse();if(distance(returnRoute.at(-1),home)>.5&&clearSegment(zone,returnRoute.at(-1),home))returnRoute.push(atPoint(home));segments.push(still(end,Math.max(400,4200-totalTime(segments))),...walkSegments(returnRoute,46));}
+ else{
+  // Continue on a fresh wandering loop anchored at the new location, never at the old start.
+  const next=routesFrom(zone,end,7);
+  if(next){const options=next.q.map(k=>({k,p:next.nodes.get(k),d:next.depth.get(k)})).filter(v=>v.d>=2&&v.d<=6&&!nearGate(v.p,next.gates,24)&&distance(v.p,start)>26);
+   options.sort((a,b)=>distance(b.p,speaker)-distance(a.p,speaker)||a.k-b.k);const goal=options[0];
+   if(goal)loop=makeSegments(next.routeTo(goal.k),29)}
+  if(!loop.length)loop=[still(end,1600)];
+ }
+ return {id:n.id,zone,at:now,segments,duration:totalTime(segments),loop,stationary}
+}
+export function nearbyConductActors(p,custom=[],motions={},now=Date.now(),radius=130,roamOnly=false){
+ return [...populationFor(p.zone).npcs,...custom.filter(n=>n.zone===p.zone)].filter(n=>!roamOnly||!n.resident&&(n.segments||!['Merchant','Innkeeper','Priest','Craftsperson'].includes(n.role))).map(n=>({npc:n,pos:livingNpcPosition(n,motions,now)})).filter(o=>distance(o.pos,p)<=radius)
+}
+export function applyNpcConductMotion(p,custom,motions,now,mode){
+ const isAvoid=mode==='avoid',heard=nearbyConductActors(p,custom,motions,now,isAvoid?80:130,isAvoid);
+ const changed=[];
+ for(const {npc,pos} of heard){const current=motions[npc.id];if(isAvoid&&current&&now-current.at<550)continue;
+  const motion=planConductMotion(p.zone,npc,pos,p,now,mode);if(motion){motions[npc.id]=motion;changed.push(npc.id)}}
+ return {heard:heard.map(o=>o.npc.id),changed}
+}
+
 const REACH=30, TALK_REACH=39;
 const claimed=(claims,id)=>Array.isArray(claims)?claims.includes(id):false;
-export function nearbyPopulation(zone,x,y,claims=[],now=Date.now()){
+export function nearbyPopulation(zone,x,y,claims=[],now=Date.now(),motions={}){
  const {npcs,caches}=populationFor(zone),p={x,y};if(!Number.isFinite(x)||!Number.isFinite(y))return null;
  const loot=caches.filter(c=>!claimed(claims,c.id)&&distance(p,c)<=REACH&&clearSegment(zone,p,c))
    .map(c=>({id:c.id,x:c.x,y:c.y,kind:'loot',distance:distance(p,c),label:c.style==='stash'?'Search hidden cache':'Open chest'}));
- const people=npcs.map(n=>({...npcPosition(n,now),npc:n})).filter(o=>o.npc.resident?nearInteriorService(zone,x,y):distance(p,o)<=TALK_REACH&&clearSegment(zone,p,o))
+ const people=npcs.map(n=>({...livingNpcPosition(n,motions,now),npc:n})).filter(o=>o.npc.resident?nearInteriorService(zone,x,y):distance(p,o)<=TALK_REACH&&clearSegment(zone,p,o))
   .map(o=>({id:o.npc.id,x:o.x,y:o.y,kind:o.npc.resident?'resident':'npc',distance:distance(p,o),label:'Talk to '+o.npc.role}));
  return [...loot,...people].sort((a,b)=>a.distance-b.distance)[0]||null;
 }
@@ -181,11 +234,11 @@ export function claimLoot(p,id){
  const parts=[];if(gold)parts.push(gold+' GP');if(ration)parts.push(ration+' ration'+(ration===1?'':'s'));if(potion)parts.push(potion+' potion'+(potion===1?'':'s'));if(xp)parts.push(xp+' XP');for(const [key,n] of Object.entries(item.reward)){const gear=gearInfo(key);if((gear||Object.hasOwn(ITEMS,key)&&!['ration','potion'].includes(key))&&Number.isInteger(n)&&n>0){addItem(p,key,n);parts.push(gear?.name||ITEMS[key].name)}}
  return {message:'Found '+parts.join(' · '),lootId:id,rewards:{...item.reward}};
 }
-export function talkToNpc(p,id,now=Date.now()){
+export function talkToNpc(p,id,now=Date.now(),motions={}){
  if(!p||typeof id!=='string'||id.length>100)return {error:'Unknown person'};
  const npc=populationFor(p.zone).npcs.find(n=>n.id===id);
  if(!npc)return {error:'No such person here'};
- if(npc.resident?!nearInteriorService(p.zone,p.x,p.y):!closeEnough(p,npcPosition(npc,now),TALK_REACH+7))return {error:'Move closer to talk'};
+ if(npc.resident?!nearInteriorService(p.zone,p.x,p.y):!closeEnough(p,livingNpcPosition(npc,motions,now),TALK_REACH+7))return {error:'Move closer to talk'};
  const rebuke=conductDialogue(p,npc.id,now);if(rebuke)return {message:npc.name+' · '+npc.role+': '+rebuke,resident:npc.resident,name:npc.name,role:npc.role,shunned:true};
  const lesson=learnNpc(p,npc.role);return {message:npc.name+' · '+npc.role+': '+(npc.resident?'Welcome. How can I help you?':npc.greeting)+(lesson?' · '+lesson.label+': +1 '+lesson.ability:''),resident:npc.resident,name:npc.name,role:npc.role,...(lesson?{lesson}:{})};
 }

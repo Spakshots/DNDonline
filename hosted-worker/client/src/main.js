@@ -1,6 +1,8 @@
 import * as Phaser from '/vendor/phaser.esm.js';
 import { setupAbilityCreation } from './ability-creation.js';
 import { setupCustomNpcs } from './custom-npc-ui.js';
+import {setupWorldDraft} from './world-draft-ui.js';
+import {setupCustomExplorer} from './custom-world-explorer.js';
 import {setupWorldSnapshots} from './world-snapshots.js';
 import {setupPossession} from './possession-ui.js';
 import {setupSpectator} from './spectator.js';
@@ -78,7 +80,7 @@ $('keybind-form').onsubmit=e=>{e.preventDefault();if(!setBindings(Object.fromEnt
 $('keybind-reset').onclick=()=>{setBindings(DEFAULT_KEYS);drawKeybinds();updateKeyLabels();$('settings-message').textContent='Default controls restored.';sound('join')};updateKeyLabels();
 let atlasKey="";
 
-function openMap(){atlasKey="";modal('exploration-panel');if(!$('exploration-panel').hidden)renderMap()}
+function openMap(){if(customExplorer.isActive()){customExplorer.openAtlas();return}atlasKey="";modal('exploration-panel');if(!$('exploration-panel').hidden)renderMap()}
 function renderMap(){const current=scene()?.me?.zone||profile?.zone,renamed=window.realmLocations||{},key=JSON.stringify([profile?.id,profile?.visited,profile?.seenLocations,current,renamed]);if(key===atlasKey)return;atlasKey=key;renderExploration($('exploration-map'),$('exploration-ledger'),$('exploration-detail'),profile,current,renamed)}
 function modal(id){for(const m of ['inventory-panel','sheet-panel','service-panel','dm-party-panel','exploration-panel'])$(m).hidden=m!==id?true:!$(m).hidden;if($('inventory-panel').hidden&&gift.isOpen())gift.close()}
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>{ $(b.dataset.close).hidden=true;if(b.dataset.close==='inventory-panel'&&gift.isOpen())gift.close();if(b.dataset.close==='dm-party-panel')$('dm-party-toggle').setAttribute('aria-expanded','false') });
@@ -109,6 +111,8 @@ function openDMCharacter(player){
  $('dm-party-status').textContent='Loading character…';socket.timeout(5000).emit('dm-character-sheet',{id:player.id},(error,r)=>{if(error||!r?.character){$('dm-party-status').textContent=r?.error||'Could not load character.';return}dmSheet=r.character;modal('sheet-panel');sheet();$('dm-party-toggle').setAttribute('aria-expanded','false')});
 }
 let dmRoster=[],dmRosterKey='',dmBusy=false;
+const customExplorer=setupCustomExplorer({socket,getProfile:()=>profile,onProfile:refreshPlayer,onOpen:()=>{dismissGameMenus();$('dm-dropdown').hidden=true;$('dm-menu').setAttribute('aria-expanded','false');scene()?.input?.keyboard?.resetKeys?.()},onClose:()=>{scene()?.input?.keyboard?.resetKeys?.();if(scene())scene().lastSent=''},joined:()=>!!selfId,getHeld:()=>held,reduced});
+const worldDraft=setupWorldDraft({socket,onOpen:()=>{$('dm-advanced-panel').hidden=true},onClose:()=>{$('dm-advanced-panel').hidden=false}});
 const worldSnapshots=setupWorldSnapshots({socket,onOpen:()=>{$('dm-advanced-panel').hidden=true},onClose:()=>{fillEnvironment(getEnvironment());$('dm-advanced-panel').hidden=false}});
 const possession=setupPossession({socket,self:()=>selfId,names:()=>renamedLocations||{},onOpen:()=>{$('dm-advanced-panel').hidden=true},onClose:()=>{fillEnvironment(getEnvironment());$('dm-advanced-panel').hidden=false}});
 const spectator=setupSpectator({socket,self:()=>selfId,roster:()=>dmRoster,names:()=>renamedLocations||{},onOpen:()=>{$('dm-advanced-panel').hidden=true;$('dm-party-panel').hidden=true;$('dm-party-toggle').setAttribute('aria-expanded','false')},onClose:()=>{fillEnvironment(getEnvironment());$('dm-advanced-panel').hidden=false}});
@@ -204,8 +208,8 @@ let lastTaxFactor=1;setInterval(()=>{for(const b of document.querySelectorAll('[
 socket.on('chat',m=>{log(m.name+': '+m.text);scene()?.say?.(m.id,m.text);if(m.id===selfId)sound('chat')});
 socket.on('action',m=>{const action=RACES[m.race]?.actions?.[m.n];if(!action)return;scene()?.act?.(m.id,action);sound('spell')});
 let lastAction=0,lastChat=0,lastJump=0;
-function jump(){if(spectator.isOpen()||possession.isOpen())return;if(!selfId||!socket.connected||Date.now()-lastJump<540)return;const w=scene();if(!w?.avatars?.get(selfId)||w.travelPending||w.avatars.get(selfId).jumpStart)return;lastJump=Date.now();w.hop(selfId);socket.emit('jump');}
-function canHoldJump(){return !!selfId&&socket.connected&&!document.hidden&&!tabletop.isOpen()&&!spectator.isOpen()&&!possession.isOpen()&&!worldSnapshots.isOpen()&&!document.activeElement?.matches('input,select,textarea,[contenteditable=true]')&&!['trigger-panel','whisper-panel','npc-editor-panel','custom-npc-panel','dm-advanced-panel','encounter-editor','settings-panel','sheet-panel','service-panel','dm-party-panel','exploration-panel','world-draft-panel'].some(id=>$(id)&&!$(id).hidden)}
+function jump(){if(customExplorer.isActive()){customExplorer.jump();return}if(spectator.isOpen()||possession.isOpen())return;if(!selfId||!socket.connected||Date.now()-lastJump<540)return;const w=scene();if(!w?.avatars?.get(selfId)||w.travelPending||w.avatars.get(selfId).jumpStart)return;lastJump=Date.now();w.hop(selfId);socket.emit('jump');}
+function canHoldJump(){return !!selfId&&socket.connected&&!document.hidden&&!tabletop.isOpen()&&!spectator.isOpen()&&!possession.isOpen()&&!worldSnapshots.isOpen()&&!document.activeElement?.matches('input,select,textarea,[contenteditable=true]')&&!['trigger-panel','whisper-panel','npc-editor-panel','custom-npc-panel','dm-advanced-panel','encounter-editor','settings-panel','sheet-panel','service-panel','dm-party-panel','exploration-panel','world-draft-panel','custom-service-panel','custom-atlas-panel'].some(id=>$(id)&&!$(id).hidden)}
 const jumpHold=createJumpHold({jump,canJump:canHoldJump});
 document.addEventListener('keyup',e=>jumpHold.release(e.code||e.key));
 window.addEventListener('blur',jumpHold.stop);
@@ -215,14 +219,14 @@ socket.on('disconnect',jumpHold.stop);
 $('jump').onclick=jump;
 socket.on('jump',m=>{if(m.id!==selfId)scene()?.hop(m.id)});
 $('character-toggle').onclick=e=>{const panel=$('action-dropdown');panel.hidden=!panel.hidden;$('character-toggle').setAttribute('aria-expanded',String(!panel.hidden));$('character-toggle').blur();};
-$('interact').onclick=()=>scene()?.interact();
+$('interact').onclick=()=>customExplorer.isActive()?customExplorer.interact():scene()?.interact();
 function cast(n){if(spectator.isOpen()||possession.isOpen())return;if(!selfId||Date.now()-lastAction<600)return;lastAction=Date.now();socket.emit('action',n)}
 $('chat').addEventListener('submit',e=>{e.preventDefault();const s=$('message').value.trim();if(!s)return;if(Date.now()-lastChat<600){sound('error');return}lastChat=Date.now();socket.emit('chat',s);$('message').value='';$('message').blur()});
 $('chat-toggle').onclick=()=>{const v=$('chat-body').hidden=!$('chat-body').hidden;$('chat-toggle').setAttribute('aria-expanded',String(!v))};
 // E exits game menus without changing the current realm, combat state or text being typed.
 function dismissGameMenus(){
- const ids=['inventory-panel','sheet-panel','service-panel','dm-party-panel','exploration-panel','settings-panel','dm-advanced-panel','encounter-editor','trigger-panel','whisper-panel','npc-editor-panel','custom-npc-panel','world-snapshot-panel','spectator-panel','possession-panel','world-draft-panel','world-dice-menu','dm-dropdown','dm-auth','action-dropdown'],shown=id=>$(id)&&!$(id).hidden;if(!ids.some(shown)&&!tabletop.isOpen())return false;
- jumpHold.stop();if(gift.isOpen())gift.close();if(worldSnapshots.isOpen())worldSnapshots.close();if(possession.isOpen())possession.close();if(spectator.isOpen())spectator.close();if(tabletop.isOpen())tabletop.close();
+ const ids=['inventory-panel','sheet-panel','service-panel','dm-party-panel','exploration-panel','settings-panel','dm-advanced-panel','encounter-editor','trigger-panel','whisper-panel','npc-editor-panel','custom-npc-panel','world-snapshot-panel','spectator-panel','possession-panel','world-draft-panel','custom-service-panel','custom-atlas-panel','world-dice-menu','dm-dropdown','dm-auth','action-dropdown'],shown=id=>$(id)&&!$(id).hidden;if(!ids.some(shown)&&!tabletop.isOpen())return false;
+ jumpHold.stop();if(gift.isOpen())gift.close();if(worldDraft.isOpen())worldDraft.close();if(worldSnapshots.isOpen())worldSnapshots.close();if(possession.isOpen())possession.close();if(spectator.isOpen())spectator.close();if(tabletop.isOpen())tabletop.close();
  for(const id of ids)if($(id))$(id).hidden=true;for(const id of ['character-toggle','world-dice-toggle','dm-menu','dm-party-toggle'])$(id)?.setAttribute('aria-expanded','false');$('world-check-toggle')?.setAttribute('aria-expanded','false');if($('world-check-options'))$('world-check-options').hidden=true;document.activeElement?.blur?.();sound('click');return true
 }
 // An outside pointer press dismisses open menus; actual menu content and
@@ -230,7 +234,7 @@ function dismissGameMenus(){
 document.addEventListener('pointerdown',e=>{
  if(!selfId||e.button!==0||!(e.target instanceof Element))return;
  const target=e.target;
- if(target.closest('#inventory-toggle,#sheet-toggle,#character-portrait-toggle,#character-toggle,#xp-hud,#dm-menu,#dm-party-toggle,#world-dice-toggle,#board-open,#board-explore,#dm-advanced-open,#dm-encounter-open,#settings-open,#dm-simple-advanced,#sound'))return;
+ if(target.closest('#inventory-toggle,#sheet-toggle,#character-portrait-toggle,#character-toggle,#xp-hud,#dm-menu,#dm-party-toggle,#world-dice-toggle,#board-open,#board-explore,#dm-advanced-open,#dm-encounter-open,#settings-open,#dm-simple-advanced,#custom-world-enter,#custom-world-return,#sound'))return;
  const open=[...document.querySelectorAll('.realm-modal:not([hidden]),#action-dropdown:not([hidden]),#dm-dropdown:not([hidden]),#world-dice-menu:not([hidden]),#dm-auth:not([hidden])')].filter(el=>el.getClientRects().length>0);
  if(tabletop.isOpen()&&target.closest('#board-shell'))return;
  if(open.some(el=>el.contains(target)))return;
@@ -240,9 +244,9 @@ document.addEventListener('keydown',e=>{if(selfId&&!e.repeat&&!e.ctrlKey&&!e.met
 document.addEventListener('keydown',e=>{
  if(e.repeat&&jumpHold.matches(e.code||e.key)){e.preventDefault();return}
  if(e.ctrlKey||e.metaKey||e.altKey||e.isComposing)jumpHold.stop();
- if(worldSnapshots.isOpen()){if(e.key==='Escape')worldSnapshots.close();return}if(possession.isOpen()){possession.handleKey(e);return}if(spectator.isOpen()){if(e.key==='Escape')spectator.close();return}if(!$('trigger-panel').hidden){if(e.key==='Escape')$('trigger-close').click();return}if(!$('whisper-panel').hidden){if(e.key==='Escape')$('whisper-panel').hidden=true;return}if(!$('npc-editor-panel').hidden||!$('custom-npc-panel').hidden){if(e.key==='Escape'){$('npc-editor-panel').hidden=true;$('custom-npc-panel').hidden=true}return}if(!$('dm-advanced-panel').hidden){if(e.key==='Escape')$('dm-advanced-panel').hidden=true;return}if(!$('encounter-editor').hidden){if(e.key==='Escape')$('encounter-editor').hidden=true;return}if(!$('settings-panel').hidden){if(e.key==='Escape')$('settings-panel').hidden=true;return}if(!selfId||e.repeat||tabletop.isOpen()||e.ctrlKey||e.metaKey||e.altKey||e.isComposing)return;if(isBinding(e,'jump')&&canHoldJump()){e.preventDefault();jumpHold.start(e.code||e.key);return}if(['inventory-panel','sheet-panel','service-panel','dm-party-panel','exploration-panel'].some(id=>!$(id).hidden)){if(e.key==='Escape'||(!$('inventory-panel').hidden&&isBinding(e,'inventory'))||(!$('exploration-panel').hidden&&isBinding(e,'map')))for(const id of ['inventory-panel','sheet-panel','service-panel','dm-party-panel','exploration-panel'])$(id).hidden=true;return;}if(document.activeElement?.matches('input,select,textarea')){if(e.key==='Escape')document.activeElement.blur();return}
+ if(worldDraft.isOpen()){if(e.key==='Escape')worldDraft.close();return}if(worldSnapshots.isOpen()){if(e.key==='Escape')worldSnapshots.close();return}if(possession.isOpen()){possession.handleKey(e);return}if(spectator.isOpen()){if(e.key==='Escape')spectator.close();return}if(!$('trigger-panel').hidden){if(e.key==='Escape')$('trigger-close').click();return}if(!$('whisper-panel').hidden){if(e.key==='Escape')$('whisper-panel').hidden=true;return}if(!$('npc-editor-panel').hidden||!$('custom-npc-panel').hidden){if(e.key==='Escape'){$('npc-editor-panel').hidden=true;$('custom-npc-panel').hidden=true}return}if(!$('dm-advanced-panel').hidden){if(e.key==='Escape')$('dm-advanced-panel').hidden=true;return}if(!$('encounter-editor').hidden){if(e.key==='Escape')$('encounter-editor').hidden=true;return}if(!$('settings-panel').hidden){if(e.key==='Escape')$('settings-panel').hidden=true;return}if(!selfId||e.repeat||tabletop.isOpen()||e.ctrlKey||e.metaKey||e.altKey||e.isComposing)return;if(isBinding(e,'jump')&&canHoldJump()){e.preventDefault();jumpHold.start(e.code||e.key);return}if(['inventory-panel','sheet-panel','service-panel','dm-party-panel','exploration-panel'].some(id=>!$(id).hidden)){if(e.key==='Escape'||(!$('inventory-panel').hidden&&isBinding(e,'inventory'))||(!$('exploration-panel').hidden&&isBinding(e,'map')))for(const id of ['inventory-panel','sheet-panel','service-panel','dm-party-panel','exploration-panel'])$(id).hidden=true;return;}if(document.activeElement?.matches('input,select,textarea')){if(e.key==='Escape')document.activeElement.blur();return}
  if(e.key==='Enter'||isBinding(e,'chat')){e.preventDefault();$('chat-body').hidden=false;$('chat-toggle').setAttribute('aria-expanded','true');$('message').focus()}
- if(isBinding(e,'map')){e.preventDefault();openMap();return}if(isBinding(e,'inventory')){e.preventDefault();modal('inventory-panel');inventory();return}if(isBinding(e,'ability1')||isBinding(e,'ability2')){e.preventDefault();cast(isBinding(e,'ability1')?0:1)}if(isBinding(e,'interact')){e.preventDefault();scene()?.interact()}if(isBinding(e,'jump')){e.preventDefault();jumpHold.start(e.code||e.key)}
+ if(isBinding(e,'map')){e.preventDefault();openMap();return}if(isBinding(e,'inventory')){e.preventDefault();modal('inventory-panel');inventory();return}if(isBinding(e,'ability1')||isBinding(e,'ability2')){e.preventDefault();cast(isBinding(e,'ability1')?0:1)}if(isBinding(e,'interact')){e.preventDefault();customExplorer.isActive()?customExplorer.interact():scene()?.interact()}if(isBinding(e,'jump')){e.preventDefault();jumpHold.start(e.code||e.key)}
 });
 socket.on('player',p=>{players.set(p.id,p);if(p.id===selfId)refreshPlayer(p);online()});
 socket.on('left',id=>{players.delete(id);online()});
@@ -258,6 +262,6 @@ function enter(data){
  race.actions.forEach((label,n)=>{const button=document.createElement('button');const key=document.createElement('span');key.className='action-key';key.textContent=labelKey(getBindings()['ability'+(n+1)])+'.';button.append(key,document.createTextNode(label));button.onclick=()=>{cast(n);button.blur()};$('actions').append(button)});
  refreshPlayer(me);online();status.hidden=true;sound('join');
  game=new Phaser.Game({type:Phaser.AUTO,parent:'game',pixelArt:true,backgroundColor:'#25544c',scale:{mode:Phaser.Scale.RESIZE}});
- game.scene.add('world',World,true,{socket,players,selfId,held,reduced});window.game=game
+ game.scene.add('world',World,true,{socket,players,selfId,held,reduced});window.game=game;customExplorer.joined()
 }
 setupAbilityCreation({socket,form,sound,reduced,hasCharacter:()=>!!selfId,enter:data=>{joining=false;enter(data)}});

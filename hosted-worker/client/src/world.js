@@ -78,7 +78,7 @@ export class World extends Phaser.Scene {
     const previous=this.zone;this.travelTicket++;this.travelPending=false;this.held.clear();this.input.keyboard.resetKeys();Object.assign(this.me,{zone:data.zone,x:data.x,y:data.y,facing:'down',moving:false});this.players.set(this.selfId,{...this.me});this.lastSent='';this.travelAt=this.time.now;this.renderZone(data.zone);if(previous===data.zone||zoneInfo(data.zone)?.biome==='interior')this.locationTitle(zoneInfo(data.zone),false);sound('travel')
   }
   interact(q=null){
-    if(this.travelPending||['spectator-panel','possession-panel'].some(id=>!document.getElementById(id)?.hidden))return;
+    if(this.travelPending||['spectator-panel','possession-panel','world-draft-panel'].some(id=>!document.getElementById(id)?.hidden))return;
     const me=this.me;q=q||closestInteraction(this.zone,me.x,me.y);
     if(!q){
       const near=this.population?.near(me.x,me.y);
@@ -176,6 +176,7 @@ export class World extends Phaser.Scene {
   }
 
   update(time, delta) {
+    if(document.body.dataset.customWorld==='true')return;
     this.ambient.clear();this.fireflies.clear();this.population?.update();
     if(!this.reduced){
       if(this.zone==='emberhaven'){for(let x=0;x<640;x+=4){const y=366+Math.round(2*Math.sin(x*.07+time*.002)+1.6*Math.sin(x*.034-time*.0013));this.ambient.fillStyle(0xe4efce,.6);this.ambient.fillRect(x,y,4,1.5)}}
@@ -198,7 +199,7 @@ export class World extends Phaser.Scene {
     const { W, A, S, D, UP, DOWN, LEFT, RIGHT } = this.keys;
     const h=this.held;
     const motion=(key,arrow,dir)=>Number(key.isDown||arrow.isDown||h.has(dir));
-    const typing=document.body.dataset.board==='true'||document.activeElement?.matches('input,select,textarea')||this.travelPending||['settings-panel','encounter-editor','spectator-panel','possession-panel'].some(id=>!document.getElementById(id).hidden);
+    const typing=document.body.dataset.board==='true'||document.activeElement?.matches('input,select,textarea')||this.travelPending||['settings-panel','encounter-editor','spectator-panel','possession-panel','world-draft-panel'].some(id=>!document.getElementById(id).hidden);
     const dx=typing?0:motion(D,RIGHT,'right')-motion(A,LEFT,'left'),dy=typing?0:motion(S,DOWN,'down')-motion(W,UP,'up');
     const distance = SPEED * Math.min(delta, 50) / 1000 / (Math.hypot(dx, dy) || 1);
     const me = this.me, before = { x: me.x, y: me.y };

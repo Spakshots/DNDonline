@@ -1,6 +1,7 @@
 import {recoverInteriorPosition} from '../shared/map.js';
 // Cloudflare Worker ESM campaign entry point. Public assets remain gated; no third-party
 // login, remote DB, tunnel, or runtime Node process required. All secrets are bindings.
+import {parseWorldOutline,formatOutline} from '../shared/world-draft.js';
 import {extractPDFText} from './pdf-text.js';
 import {ASSETS} from './assets.js';
 import {freshRealm,realmEvent,snapshot,privateProfile,roster} from './realm.js';
@@ -179,16 +180,16 @@ async function readState(env,campaignId){
 }
 function receiptAck(s,id,r,live){
  if(r.event==='join')return {id,players:roster(s,id,live)};
- const out={...r.ack};if(r.profile)out.profile=privateProfile(s.players[id]);if(r.player)out.player=privateProfile(s.players[id]);return out
+ const out={...r.ack};if(r.profile)out.profile=privateProfile(s.players[id]);if(r.player)out.player=privateProfile(s.players[id]);if(r.draft)out.draft=s.worldDraft||null;return out
 }
 function remember(s,id,rid,event,ack){
- const {profile,player,players,...safe}=ack;
+ const {profile,player,players,draft,...safe}=ack;
  const list=s.receipts[id]||[];
- list.push({rid,event,ack:safe,profile:!!profile,player:!!player});
+ list.push({rid,event,ack:safe,profile:!!profile,player:!!player,draft:!!draft});
  s.receipts[id]=list.slice(-12);
 }
 async function transact(env,session,event,data,mapId,live,rid){
- const id=session.client_id,stable=event!=='move'&&event!=='board-walk';
+ const id=session.client_id,stable=event!=='move'&&event!=='board-walk'&&event!=='custom-world-walk';
  for(let i=0;i<8;i++){
   const {s,version}=await readState(env,session.campaign_id);
   const receipt=stable&&s.receipts[id]?.find(r=>r.rid===rid);
@@ -250,7 +251,7 @@ async function action(req,env,session){
   const {s,version}=await readState(env,session.campaign_id);return json({ack,snapshot:snapshot(s,session,live,since,version)});
  }
  let mapId;
- if(event==='board-update'&&['build-map','map'].includes(d?.action)){
+ if(event==='dm-world-draft-map'||event==='board-update'&&['build-map','map'].includes(d?.action)){
   if(!session.dm)return json({ack:{error:'Dungeon Master permission required'}});
   mapId=await storeMap(env,session,d.image);if(mapId===undefined)return json({ack:{error:'Invalid image or map storage unavailable'}});
  }
@@ -352,6 +353,31 @@ export default {async fetch(req,env){
   if(path==='/campaign/invite'&&req.method==='GET'){const realm=url.searchParams.get('realm');if(!/^[a-f0-9]{32}$/.test(realm||''))return json({error:'Realm not found'},404);const row=await env.DB.prepare('SELECT join_code FROM dnd_campaigns WHERE id=? AND host_account_id=?').bind(realm,session.client_id).first();return row?json({code:row.join_code}):json({error:'Realm not found'},404)}
   if(path==='/invite-copy.js'&&['GET','HEAD'].includes(req.method)&&(await env.DB.prepare('SELECT id FROM dnd_campaigns WHERE host_account_id=?').bind(session.client_id).first()))return new Response(req.method==='HEAD'?null:"for(const box of document.querySelectorAll('.realm-invite')){const button=box.querySelector('.invite-toggle'),detail=box.querySelector('.invite-details'),code=detail.querySelector('.key'),copy=detail.querySelector('.invite-copy');button.onclick=async()=>{if(!detail.hidden){detail.hidden=true;button.setAttribute('aria-expanded','false');return}button.disabled=true;try{const response=await fetch('/campaign/invite?realm='+encodeURIComponent(box.dataset.realm));if(!response.ok)throw Error('Unavailable');const data=await response.json();code.textContent=data.code;detail.hidden=false;button.setAttribute('aria-expanded','true')}catch{button.textContent='Try Invite again'}finally{button.disabled=false}};copy.onclick=async()=>{try{await navigator.clipboard.writeText(code.textContent);copy.textContent='Copied!'}catch{const range=document.createRange();range.selectNodeContents(code);const selection=getSelection();selection.removeAllRanges();selection.addRange(range);copy.textContent='Select & copy'}setTimeout(()=>copy.textContent='Copy join code',1600)}}",{headers:{'Content-Type':'application/javascript; charset=utf-8',...noCache}});
   if(!session.campaign_id){if(path.startsWith('/api/'))return json({error:'Host or join a campaign first'},403);if(path==='/'||path==='/index.html'||path==='/play')return redirect('/campaign');return new Response('Campaign required',{status:403,headers:noCache})}
+  if(path==='/api/world-draft/pdf'){
+   if(!session.dm)return json({error:'Dungeon Master permission required'},403);
+   if(req.method!=='POST'||!sameOrigin(req))return json({error:'Invalid request'},403);
+   const realm=req.headers.get('X-DND-Realm');if(realm?realm!==session.campaign_id:session.campaign_id!==session.legacy_campaign_id)return json({error:'Realm selection changed'},409);
+   if(!await rateAllowed(req,env,'world-pdf',6,60))return json({error:'Too many PDF attempts. Wait a minute.'},429);
+   if((req.headers.get('content-type')||'').split(';')[0]!=='application/pdf'||Number(req.headers.get('content-length')||0)>5000000)return json({error:'Choose a PDF under 5 MB'},400);
+   const reader=req.body?.getReader();if(!reader)return json({error:'Missing PDF'},400);const parts=[];let total=0;
+   try{for(;;){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>5000000){await reader.cancel();return json({error:'PDF exceeds 5 MB'},413)}parts.push(value)}}catch{return json({error:'Unable to read the PDF'},400)}
+   const bytes=new Uint8Array(total);let offset=0;for(const piece of parts){bytes.set(piece,offset);offset+=piece.length}
+   if(total<12||new TextDecoder().decode(bytes.slice(0,5))!=='%PDF-')return json({error:'Invalid PDF signature'},400);
+   const parsed=await extractPDFText(bytes),outline=parseWorldOutline(parsed.text);return json({method:parsed.method,text:parsed.text,outline,source:formatOutline(outline)})
+  }
+  if(/^\/api\/world-draft\/map\/[a-f0-9]{64}$/.test(path)){
+   if(!session.dm||req.method!=='GET')return json({error:'Dungeon Master permission required'},403);const id=path.split('/').at(-1),state=await readState(env,session.campaign_id);
+   if(!state.s.worldDraft?.zones.some(z=>z.map?.mapId===id)||!env.BUCKET)return json({error:'Draft map not found'},404);
+   const object=await env.BUCKET.get('campaigns/'+session.campaign_id+'/maps/'+id);if(!object)return json({error:'Draft map not found'},404);
+   return new Response(object.body,{headers:{'Content-Type':object.httpMetadata?.contentType||'image/jpeg',...noCache}})
+  }
+  if(/^\/api\/custom-world\/map\/[a-f0-9]{64}$/.test(path)){
+   if(req.method!=='GET')return json({error:'Method not allowed'},405);
+   const id=path.split('/').at(-1),{s}=await readState(env,session.campaign_id);
+   if(!s.customWorld?.zones.some(z=>z.mapId===id)||!env.BUCKET)return json({error:'Published map not found'},404);
+   const image=await env.BUCKET.get('campaigns/'+session.campaign_id+'/maps/'+id);if(!image)return json({error:'Published map not found'},404);
+   return new Response(image.body,{headers:{'Content-Type':image.httpMetadata?.contentType||'image/jpeg',...noCache}})
+  }
   if(path==='/dm-requests')return await dmRequests(req,env,session,url);
   if(/^\/api\/dm-requests\/[a-f0-9]{32}\/pdf$/.test(path)){if(!session.dm||req.method!=='GET')return json({error:'Dungeon Master permission required'},403);const id=path.split('/')[3],row=await env.DB.prepare('SELECT id,campaign_id,pdf_name FROM dnd_development_requests WHERE id=? AND campaign_id=?').bind(id,session.campaign_id).first();return await requestPDF(env,row)}
   if(path==='/')return redirect('/campaign');

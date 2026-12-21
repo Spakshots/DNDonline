@@ -6,6 +6,8 @@ import {readFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {canStand,zoneInfo,interactions,TILE,COLS,ROWS,worldLocations} from '../shared/map.js';
 import {populationFor} from '../shared/population.js';
+import {canWalkZone,clearWorldPath} from '../shared/campaign-world.js';
+import {roomWalk,roomPath} from '../shared/campaign-world-session.js';
 import worker from '../dist/server/index.js';
 const db=new DatabaseSync(':memory:');
 db.exec(await readFile(new URL('../drizzle/0000_hosted_dnd.sql',import.meta.url),'utf8'));
@@ -456,6 +458,63 @@ assert(late.ack.id);assert.equal(late.snapshot.board.campaign.role,'player');ass
  const preserved=(await poll(b2));assert.equal(preserved.profile.hp,liveHp);assert.equal(preserved.profile.gold,initial.gold);assert.deepEqual(preserved.profile.inventory,initial.inventory);assert.equal(preserved.profile.zone,initial.zone);assert.equal(preserved.locations.verdant,undefined);assert.equal(preserved.board.environment.weather,'snow');assert(!(await poll(hostAgain)).board.objects.some(o=>o.id==='later_scene'));assert.deepEqual((await poll(hostAgain)).board.objects.map(o=>o.id).sort(),originalMap.sort());
  const backup=restore.ack.snapshots.find(s=>s.rollback);assert((await event(hostAgain,'dm-snapshot',{action:'restore',data:{id:backup.id,confirm:'RESTORE'}})).ack.restored);
  assert.equal((await poll(b2)).locations.verdant,'Later name');assert((await poll(hostAgain)).board.objects.some(o=>o.id==='later_scene'));assert.equal((await poll(b2)).profile.hp,liveHp);
+ // Private import drafts must not replace the published realm or shared board.
+ const pdfOutline=new TextEncoder().encode('%PDF-1.4\n1 0 obj\n<< /Length 110 >>\nstream\nBT (World: Hollow Coast) Tj (Zone: Harbor | coast) Tj (Building: Gull Inn | inn) Tj ET\nendstream\nendobj\n%%EOF');
+ const parsePdf=async cookie=>worker.fetch(new Request(origin+'/api/world-draft/pdf',{method:'POST',headers:{origin,cookie,'content-type':'application/pdf','X-DND-Realm':ca},body:pdfOutline}),env);
+ assert.equal((await parsePdf(b2)).status,403);const imported=await (await parsePdf(hostAgain)).json();assert.equal(imported.outline.zones[0].buildings[0].name,'Gull Inn');
+ const boardBeforeDraft=(await poll(hostAgain)).board.objects.map(o=>o.id);
+ assert((await event(b2,'dm-world-draft',{action:'load'})).ack.error);
+ const savedDraft=(await event(hostAgain,'dm-world-draft',{action:'save',source:imported.source+'\nZone: Pine Trail | pine\nPortal: Harbor'})).ack.draft;assert.equal(savedDraft.zones.length,2);const zoneId=savedDraft.zones[0].id;
+ const mapDraft=(await event(hostAgain,'dm-world-draft-map',{zoneId,image:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/nt0AAAAASUVORK5CYII=',buildings:[{x:.1,y:.2,x2:.3,y2:.4,label:'Gull Inn'}],blocks:[]})).ack.draft;assert(mapDraft.zones[0].map.mapId);
+ const mapURL='/api/world-draft/map/'+mapDraft.zones[0].map.mapId;
+ assert.equal((await req(mapURL,{cookie:hostAgain})).status,200);assert.equal((await req(mapURL,{cookie:b2})).status,403);assert.equal((await req(mapURL,{cookie:c})).status,404);
+ assert((await event(hostAgain,'dm-world-draft-geometry',{zoneId,buildings:[{x:99,y:.2,x2:.3,y2:.4,label:'bad'}],blocks:[]})).ack.error);
+ assert.deepEqual((await poll(hostAgain)).board.objects.map(o=>o.id),boardBeforeDraft);assert(!JSON.stringify(await poll(b2)).includes('Hollow Coast'));
+ // Publish an explicit reviewed revision. Map assets are available ONLY to members
+ // of the selected campaign and only after publication.
+ const publishedMap='/api/custom-world/map/'+mapDraft.zones[0].map.mapId;
+ assert.equal((await req(publishedMap,{cookie:b2})).status,404);
+ assert((await event(b2,'dm-world-preview',{})).ack.error);
+ const preview=(await event(hostAgain,'dm-world-preview',{})).ack;assert(preview.revision&&preview.counts.zones===2);
+ assert((await event(b2,'dm-world-publish',{confirm:'PUBLISH',revision:preview.revision})).ack.error);
+ assert((await event(hostAgain,'dm-world-publish',{confirm:true,revision:preview.revision})).ack.error);
+ assert((await event(hostAgain,'dm-world-publish',{confirm:'PUBLISH',revision:'old'})).ack.error);
+ assert((await event(hostAgain,'dm-world-publish',{confirm:'PUBLISH',revision:preview.revision})).ack.ok);
+ assert.equal((await req(publishedMap,{cookie:b2})).status,200);assert.equal((await req(publishedMap,{cookie:c})).status,404);assert.equal((await req(publishedMap)).status,401);
+ assert.equal((await event(c,'custom-world-layout',{})).ack.world,null);
+ const layout=(await event(b2,'custom-world-layout',{})).ack.world;assert.equal(layout.title,'Hollow Coast');assert.equal(layout.zones.length,2);
+ assert(!JSON.stringify(await poll(b2)).includes('Private map geometry saved'));
+ const beforeCustom=(await poll(b2)).profile;
+ const entered=(await event(b2,'custom-world',{action:'enter'})).ack.explorer;assert(entered.active);
+ const hostEntered=(await event(hostAgain,'custom-world',{action:'enter'})).ack.explorer;assert(hostEntered.active);
+ assert((await poll(b2)).customWorld.peers.some(p=>p.id===hostEntered.id));assert.equal((await poll(c)).customWorld,null);
+ assert((await event(b2,'building-service',{id:'buy-ration'})).ack.error.includes('original realm'));
+ assert((await event(b2,'custom-world-walk',{revision:layout.revision,x:.99,y:.99,zone:entered.zone,facing:'down'})).ack.error);
+ assert((await event(b2,'custom-world',{action:'service',id:'rest',revision:layout.revision})).ack.error);
+ const z0=layout.zones.find(z=>z.id===entered.zone),inn=z0.buildings[0];
+ let my=entered;
+ async function customWalk(target,room=null){
+  const z=layout.zones.find(z=>z.id===my.zone),size=65,pt=i=>({x:(i%size+.5)/size,y:(Math.floor(i/size)+.5)/size}),can=p=>room?roomWalk(room,p.x,p.y):canWalkZone(z,p.x,p.y),clear=(a,b)=>room?roomPath(room,a,b):clearWorldPath(z,a,b);
+  const start=Array.from({length:size*size},(_,i)=>i).filter(i=>can(pt(i))&&clear(my,pt(i))).sort((a,b)=>Math.hypot(pt(a).x-my.x,pt(a).y-my.y)-Math.hypot(pt(b).x-my.x,pt(b).y-my.y))[0],prev=new Map([[start,null]]),queue=[start];let end;
+  for(let i=0;i<queue.length;i++){const k=queue[i],a=pt(k);if(Math.hypot(a.x-target.x,a.y-target.y)<.027&&clear(a,target)){end=k;break}for(const j of [k%size?k-1:-1,k%size<size-1?k+1:-1,k-size,k+size])if(j>=0&&j<size*size&&!prev.has(j)&&can(pt(j))&&clear(a,pt(j))){prev.set(j,k);queue.push(j)}}
+  assert(end!==undefined,'custom target reachable');const route=[];for(let k=end;k!==null;k=prev.get(k))route.unshift(pt(k));route.push(target);
+  for(const p of route){const ack=(await event(b2,'custom-world-walk',{...p,zone:my.zone,room:my.room,facing:'down',moving:true,revision:layout.revision})).ack;assert(!ack.error,ack.error);my=ack.explorer}
+ }
+ await customWalk(inn.door);my=(await event(b2,'custom-world',{action:'door',id:inn.id,revision:layout.revision})).ack.explorer;assert.equal(my.room,inn.id);
+ await customWalk(inn.interior.resident,inn.interior);assert((await event(b2,'custom-world',{action:'talk',revision:layout.revision})).ack.message);
+ assert((await event(b2,'custom-world',{action:'service',id:'rest',revision:layout.revision,priceMultiplier:5})).ack.error.includes('Prices changed'));
+ await customWalk(inn.interior.spawn,inn.interior);my=(await event(b2,'custom-world',{action:'door',revision:layout.revision})).ack.explorer;assert.equal(my.room,null);
+ await customWalk(z0.portals[0]);my=(await event(b2,'custom-world',{action:'portal',id:z0.portals[0].id,revision:layout.revision})).ack.explorer;assert.notEqual(my.zone,z0.id);
+ const customSaved={zone:my.zone,x:my.x,y:my.y};assert.equal((await poll(b2)).customWorld.peers.length,0);
+ const nextDraft=(await event(hostAgain,'dm-world-draft',{action:'save',source:imported.source.replace('Hollow Coast','New Coast')+'\nZone: Pine Trail | pine\nPortal: Harbor'})).ack.draft;
+ const nextPreview=(await event(hostAgain,'dm-world-preview',{})).ack;assert.notEqual(nextPreview.revision,layout.revision);
+ assert((await event(hostAgain,'dm-world-publish',{confirm:'PUBLISH',revision:nextPreview.revision})).ack.error.includes('return'));
+ assert((await event(b2,'custom-world',{action:'leave'})).ack.ok);
+ const resumed=(await event(b2,'custom-world',{action:'enter'})).ack.explorer;assert.deepEqual({zone:resumed.zone,x:resumed.x,y:resumed.y},customSaved);
+ assert((await event(b2,'custom-world',{action:'leave'})).ack.ok);assert((await event(hostAgain,'custom-world',{action:'leave'})).ack.ok);
+ assert.deepEqual([beforeCustom.zone,beforeCustom.x,beforeCustom.y],[(await poll(b2)).profile.zone,(await poll(b2)).profile.x,(await poll(b2)).profile.y]);
+ assert.deepEqual((await poll(hostAgain)).board.objects.map(o=>o.id),boardBeforeDraft);
+ console.log('PASS: published campaign world uses member-bound maps, dedicated positions, peer zones, legal room/portal traversal, stale quote and live replacement rejection.');
  // Gifts transfer exact quantities atomically, including coins. Same gift ID retries
  // are idempotent even with a different transport request ID; other campaigns cannot receive.
  const giverBefore=(await poll(hostAgain)).profile,recipientBefore=(await poll(b2)).profile;

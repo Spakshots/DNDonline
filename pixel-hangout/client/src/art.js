@@ -465,3 +465,10 @@ export function paintMysticForest(c,w=640,h=360){
   if(i%17===0){p('#658e83',x,y-5,1,6);p('#b8d1b0',x-2,y-5,5,1)}
  }
 }
+
+// Reuse the original detailed house painter in generated campaign worlds.
+export function paintCampaignStructure(c,kind,biome){
+ const style={inn:1,shop:3,temple:0,hall:2,study:5,home:4}[kind]??4;
+ const roof={coast:'#b95d43',mediterranean:'#ad7650',jungle:'#88734c',pine:'#8e6654',snow:'#6c8586',swamp:'#7e7857',desert:'#be8f52',dungeon:'#727878',city:'#886b62'}[biome]||'#ad7650';
+ building(c,{x:0,y:0,w:6,h:4,roof},style,biome);
+}

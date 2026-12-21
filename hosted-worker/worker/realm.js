@@ -1,6 +1,9 @@
 import {abusiveChat,profaneChat,applyConductTax} from './chat-moderation.js';
 import {giftItems,transferGift,transferGifts} from '../shared/item-transfer.js';
 // Worker-side pure realm/event logic. Used with an optimistic D1 transaction; no Node APIs.
+import {saveWorldDraft,attachWorldDraftMap} from '../shared/world-draft.js';
+import {compileCampaignWorld} from '../shared/campaign-world.js';
+import {publishCampaignWorld,publicCustomWorld,customWorldLayout,customExplorerEvent,customWitnesses} from '../shared/campaign-world-session.js';
 import {snapshotTransition} from '../shared/session-snapshots.js';
 import {controlNpc,controlEnemy} from '../shared/possession.js';
 import {triggerTransition} from '../shared/event-triggers.js';
@@ -39,7 +42,7 @@ function spawn(b,unique=false){return Array.from({length:30},(_,i)=>({x:.1+(i%6)
 function visibleBoard(b,dm,players){const allowed=dm||b.active,objects=b.objects.filter(o=>dm||!o.hidden&&!players[o.ownerId]?.ghost);return {active:b.active,grid:b.grid,revision:b.revision,objects:allowed?objects:[],...visibleInitiative({...b,objects},dm,allowed),...(dm?{notes:b.notes}:{})}}
 const boardFor=(b,session,players={},live=new Set())=>({...visibleBoard(b,!!session.dm,players),dm:!!session.dm,suspensefulDice:!!b.suspensefulDice,environment:environmentFor(b.environment),characterActions:visibleAbilities(Object.values(players),!!session.dm,session.client_id),encounter:encounterView(b,!!session.dm,session.client_id),...(session.dm?{roster:tokenRoster(Object.values(players)),partyRoster:Object.values(players).map(p=>({id:p.id,name:p.name,className:p.className,classes:p.classes,level:p.level,hp:p.hp,maxHp:p.maxHp,active:live.has(p.id),diceLocked:!!p.diceLocked,checkLocked:!!p.checkLocked,...(activeBigotTax(p)!==1?{bigotTaxUntil:p.bigotTaxUntil}:{})}))}:{}),campaign:{name:session.campaign_name,role:session.dm?'host':'player',...(session.dm?{code:session.campaign_code}:{})}});
 export function snapshot(s,session,live,since,version){const id=session.client_id,dm=!!session.dm,b=s.board,allowed=dm||b.active;
- return {id,dm,realmId:session.campaign_id,version,seq:s.seq,players:Object.values(s.players).filter(p=>live.has(p.id)&&p.id!==id&&!p.ghost).map(publicPlayer),profile:privateProfile(s.players[id]),board:{...boardFor(b,session,s.players,live),priceMultiplier:s.priceMultiplier||1,customNpcs:(s.customNpcs||[]).map(publicNpc),npcMotions:Object.values(s.npcMotions||{}).filter(m=>m.zone===s.players[id]?.zone),...(dm?{npcEditor:s.customNpcs||[]}:{})},locations:s.locationNames||{},map:allowed&&b.mapId?'/api/map/'+b.mapId:null,explorers:allowed?Object.values(b.explorers).filter(e=>live.has(e.id)&&(e.id===id||!s.players[e.id]?.ghost)&&(!e.inside||dm||!b.objects.find(o=>o.id===e.inside)?.hidden)).map(publicExplorer):[],events:s.events.filter(e=>e.seq>since&&(!e.target||e.target===id)&&(!e.data?.id||e.data.id===id||!s.players[e.data.id]?.ghost)).map(({target,...e})=>e)}
+ return {id,dm,realmId:session.campaign_id,version,seq:s.seq,players:Object.values(s.players).filter(p=>live.has(p.id)&&p.id!==id&&!p.ghost&&!s.customWorld?.explorers?.[p.id]?.active).map(publicPlayer),customWorld:publicCustomWorld(s.customWorld,id,live,s.players),profile:privateProfile(s.players[id]),board:{...boardFor(b,session,s.players,live),priceMultiplier:s.priceMultiplier||1,customNpcs:(s.customNpcs||[]).map(publicNpc),npcMotions:Object.values(s.npcMotions||{}).filter(m=>m.zone===s.players[id]?.zone),...(dm?{npcEditor:s.customNpcs||[]}:{})},locations:s.locationNames||{},map:allowed&&b.mapId?'/api/map/'+b.mapId:null,explorers:allowed?Object.values(b.explorers).filter(e=>live.has(e.id)&&(e.id===id||!s.players[e.id]?.ghost)&&(!e.inside||dm||!b.objects.find(o=>o.id===e.inside)?.hidden)).map(publicExplorer):[],events:s.events.filter(e=>e.seq>since&&(!e.target||e.target===id)&&(!e.data?.id||e.data.id===id||!s.players[e.data.id]?.ghost)).map(({target,...e})=>e)}
 }
 const no=(error,extra={})=>({changed:false,ack:{error,...extra}}),yes=(ack={ok:true})=>({changed:true,ack});
 function stairExit(b,e,now){const o=b.objects.find(o=>o.id===e.inside);
@@ -102,6 +105,43 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
  }
  // Read-only, in-game spectator view. No avatar movement, private profile,
  // chat, inventory, visited history, or ghosted player is exposed by this route.
+ // A private draft is never published and cannot change the live board or world.
+ if(event==='dm-world-draft'){
+  if(!dm)return no('Dungeon Master permission required.');
+  if(d?.action==='load')return {changed:false,ack:{draft:s.worldDraft||null}};
+  if(d?.action!=='save'||typeof d.source!=='string'||d.source.length>24000)return no('Enter a bounded labeled world outline.');
+  const r=saveWorldDraft(s.worldDraft,d.source,now);if(r.error)return no(r.error);s.worldDraft=r.draft;return yes({...r,message:'Private world draft saved.'})
+ }
+ if(event==='dm-world-draft-map'){
+  if(!dm)return no('Dungeon Master permission required.');
+  const r=attachWorldDraftMap(s.worldDraft,d?.zoneId,mapId,d?.buildings,d?.blocks,now);if(r.error)return no(r.error);s.worldDraft=r.draft;return yes({...r,message:'Zone map attached to the private draft.'});
+ }
+ if(event==='dm-world-draft-geometry'){
+  if(!dm)return no('Dungeon Master permission required.');const z=s.worldDraft?.zones?.find(z=>z.id===d?.zoneId);if(!z?.map?.mapId)return no('Attach a map first.');
+  const r=attachWorldDraftMap(s.worldDraft,z.id,z.map.mapId,d?.buildings,d?.blocks,now);if(r.error)return no(r.error);s.worldDraft=r.draft;return yes({...r,message:'Private map geometry saved.'})
+ }
+ if(event==='dm-world-preview'){
+  if(!dm)return no('Dungeon Master permission required.');const r=compileCampaignWorld(s.worldDraft,now);if(r.error)return no(r.error);
+  return {changed:false,ack:{revision:r.world.revision,counts:r.counts,warnings:r.warnings,world:customWorldLayout(r.world),publishedRevision:s.customWorld?.revision||null}};
+ }
+ if(event==='dm-world-publish'){
+  if(!dm)return no('Dungeon Master permission required.');const r=publishCampaignWorld(s.customWorld,s.worldDraft,{confirm:d?.confirm,revision:d?.revision,live,now});if(r.error)return no(r.error);
+  if(r.unchanged)return {changed:false,ack:{ok:true,revision:r.world.revision,message:'This version is already published.',counts:r.counts}};
+  s.customWorld=r.world;return yes({ok:true,revision:r.world.revision,message:'Campaign world published. Players can enter it from the menu.',counts:r.counts,warnings:r.warnings})
+ }
+ if(event==='custom-world-layout')return {changed:false,ack:{world:customWorldLayout(s.customWorld)}};
+ if(event==='custom-world-walk'||event==='custom-world'){
+  if(!p)return no('Join the realm first.');const act=event==='custom-world-walk'?'move':d?.action;
+  if(!['enter','leave','move','door','portal','talk','service'].includes(act))return no('Unknown custom world action.');
+  if(act==='enter'&&(b.explorers[id]||b.encounter?.members?.includes(id)||b.round&&b.objects.some(o=>o.ownerId===id)))return no('Leave battle map exploration or finish combat first.');
+  // Reject stale clients after a world publication.
+  if(act!=='enter'&&act!=='leave'&&d?.revision!==s.customWorld?.revision)return no('World updated. Re-enter the campaign world.');
+  const r=customExplorerEvent(s.customWorld,p,act,d,now,s.priceMultiplier||1);if(r.error)return no(r.error,r.customCorrection?{customCorrection:r.customCorrection}:{});
+  if(r.lesson){appendEvent(s,'progression-notice',{message:(p.ghost?'Dungeon Master':p.name)+' · +1 '+r.lesson.ability},p.ghost?id:null);for(const o of b.objects)syncTokenGear(o,p);b.revision++}
+  if(act==='service'||r.lesson||act==='move')p._updatedAt=now;
+  if(act==='talk'&&!r.lesson)return {changed:false,ack:r};
+  return yes({...r,...(act==='service'||r.lesson?{profile:privateProfile(p)}:{})})
+ }
  if(event==='dm-snapshot'){
   const r=snapshotTransition(s,b,dm,d?.action,d?.data,uuid,now);if(r.error)return no(r.error);
   if(!r.changed)return {changed:false,ack:r};
@@ -193,7 +233,7 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
   const party=Object.values(s.players).filter(p=>d.scope==='all'||live.has(p.id)).sort((a,b)=>a.id.localeCompare(b.id));
   if(!party.length)return no('No characters to move.');
   const spots=teleportSpots(z.id,party.length);if(!spots)return no('Unable to find enough safe arrival spots.');
-  party.forEach((p,i)=>{Object.assign(p,{...spots[i],zone:z.id,facing:'down',moving:false,_moveAt:now,_updatedAt:now});recordVisit(p,z.id);delete b.explorers[p.id];appendEvent(s,'world-teleport',{...spots[i],zone:z.id,location:s.locationNames?.[z.id]||z.name},p.id)});
+  party.forEach((p,i)=>{Object.assign(p,{...spots[i],zone:z.id,facing:'down',moving:false,_moveAt:now,_updatedAt:now});recordVisit(p,z.id);delete b.explorers[p.id];if(s.customWorld?.explorers?.[p.id])s.customWorld.explorers[p.id].active=false;appendEvent(s,'world-teleport',{...spots[i],zone:z.id,location:s.locationNames?.[z.id]||z.name},p.id)});
   return yes({message:'Teleported '+party.length+' character'+(party.length===1?'':'s')+' to '+(s.locationNames?.[z.id]||z.name)+'.'});
  }
  if(event==='encounter'){
@@ -243,6 +283,7 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
   appendEvent(s,event,r,r.private?id:null);return yes();
  }
  if(!p)return no('Join the realm first');
+ if(s.customWorld?.explorers?.[id]?.active&&['move','interact','talk-npc','claim-loot','building-service','custom-npc-action','board-enter','board-walk','board-door','board-npc','board-service'].includes(event))return no('Return to the original realm first.');
  if(event==='board-action'){
   if(b.encounter&&(b.encounter.phase!=='active'||!b.encounter.tokenIds.includes(d?.id)))return no('Choose a participant in the active encounter.');
   const a=b.objects.find(o=>o.id===d?.id),result=tokenAction(b,a,id,dm,d?.action);if(result.error)return no(result.error);
@@ -300,12 +341,14 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
   if(event==='chat'&&(abusiveChat(message)||profaneChat(message))){
    const slur=abusiveChat(message);
    // Server-authoritative hearing: NPC reactions and tax depend on the player's current location, not chat visibility.
-   const explorer=b.explorers[id];s.npcMotions??={};const nearby=explorer?[]:nearbyConductActors(p,s.customNpcs||[],s.npcMotions,now).map(o=>o.npc.id);
+   const explorer=b.explorers[id],customActive=s.customWorld?.explorers?.[id]?.active;s.npcMotions??={};const nearby=explorer||customActive?[]:nearbyConductActors(p,s.customNpcs||[],s.npcMotions,now).map(o=>o.npc.id);
+   const customNearby=customActive?customWitnesses(s.customWorld,id,now):[];
+   if(customNearby.length&&now-(p._lastConductReaction||0)>=8000){p._lastConductReaction=now;const e=s.customWorld.explorers[id];for(const q of Object.values(s.customWorld.explorers))if(q.active&&live.has(q.id)&&q.zone===e.zone&&q.room===e.room&&Math.hypot(q.x-e.x,q.y-e.y)<=.3)appendEvent(s,'custom-world-recoil',{zone:e.zone,room:e.room,npcs:customNearby,at:now},q.id)}
    const boardHeard=explorer&&(explorer.inside?Math.hypot(explorer.x-.5,explorer.y-.28)<=.18:b.objects.some(o=>o.type==='npc'&&!o.hidden&&(()=>{const n=boardNpcPosition(o,b.objects,now);return Math.hypot(explorer.x-n.x,explorer.y-n.y)<=.18})()));
    if(nearby.length&&now-(p._lastConductReaction||0)>=8000){p._lastConductReaction=now;applyNpcConductMotion(p,s.customNpcs||[],s.npcMotions,now,'panic');
     for(const q of Object.values(s.players))if(live.has(q.id)&&!b.explorers[q.id]&&q.zone===p.zone&&Math.hypot(q.x-p.x,q.y-p.y)<=200)appendEvent(s,'npc-recoil',{zone:p.zone,x:p.x,y:p.y,npcs:nearby,at:now},q.id);
    }
-   if(slur&&(nearby.length||boardHeard)){const until=applyConductTax(p,now);p._lastAct=now;p._updatedAt=now;appendEvent(s,'conduct-notice',{message:'Bigot Tax: double merchant purchase prices for 20 minutes.',until},id);appendEvent(s,'chat',{id,name:p.name,text:message});return yes({profile:privateProfile(p),taxed:true})}
+   if(slur&&(nearby.length||boardHeard||customNearby.length)){const until=applyConductTax(p,now);p._lastAct=now;p._updatedAt=now;appendEvent(s,'conduct-notice',{message:'Bigot Tax: double merchant purchase prices for 20 minutes.',until},id);appendEvent(s,'chat',{id,name:p.name,text:message});return yes({profile:privateProfile(p),taxed:true})}
   }
   p._lastAct=now;appendEvent(s,event,event==='chat'?{id,name:p.name,text:message}:{id,name:p.name,race:p.race,n:d},p.ghost?id:null);return yes();
  }

@@ -1,21 +1,23 @@
 import * as Phaser from '/vendor/phaser.esm.js';
 import { World } from './world.js';
 import { RACES } from '/shared/races.js';
-import { TILE,COLS,ROWS,interactions } from '/shared/map.js';
-import { drawCharacter,paintMap,paintZone,FRAME_W,FRAME_H } from './art.js';
+import { TILE,COLS,ROWS,interactions,zoneInfo } from '/shared/map.js';
+import { drawCharacter,paintMysticForest,paintZone,FRAME_W,FRAME_H } from './art.js';
+import {CLASSES,ABILITIES,ITEMS,XP_THRESHOLDS,defaultScores,canMulticlass,levelForXP,SERVICES,modifier} from '/shared/rules.js';
+import { applyLightPeriod } from './light-cycle.js';
 import { installFeedback,sound,isMuted,toggleMuted } from './audio.js';
 const $=id=>document.getElementById(id), form=$('join'), status=$('status');
 const socket=io(),players=new Map();let selfId=null, game=null,joining=false;
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
-installFeedback();
+installFeedback();applyLightPeriod();setInterval(applyLightPeriod,60000);
 function setSound(){const b=$('sound');b.setAttribute('aria-pressed',String(!isMuted()));b.innerHTML=isMuted()?'♪ <span>Muted</span>':'♫ <span>Sound</span>'}
 $('sound').onclick=()=>{toggleMuted();setSound();sound()};setSound();
-RACES.forEach((r,i)=>$('race').add(new Option(r.name,i)));
+RACES.forEach((r,i)=>$('race').add(new Option(r.name,i)));Object.keys(CLASSES).forEach(n=>$('class').add(new Option(n,n)));$('class').value='Fighter';$('class').onchange=()=>sound('choose');
 const preview=(step=0)=>{const c=$('preview').getContext('2d');c.clearRect(0,0,FRAME_W,FRAME_H);const r=RACES[$('race').value];drawCharacter(c,r,'down',step,0,true);$('race-title').textContent=r.name;$('race-actions').textContent=r.actions.join(' · ')};
 $('race').addEventListener('change',()=>{preview();sound('choose')});
 for(const [id,delta] of [['prev-race',-1],['next-race',1]])$(id).onclick=()=>{$('race').value=String((Number($('race').value)+delta+RACES.length)%RACES.length);preview()};
 preview();if(!reduced)setInterval(()=>{if(!selfId)preview(Math.floor(performance.now()/500)%4)},500);
-const ground=$('lobby-map');ground.width=COLS*TILE;ground.height=ROWS*TILE;paintMap(ground.getContext('2d'));
+const ground=$('lobby-map');ground.width=640;ground.height=360;paintMysticForest(ground.getContext('2d'));
 const mini=$('minimap'),mc=mini.getContext('2d');mc.imageSmoothingEnabled=false;const mapCanvas=document.createElement('canvas');mapCanvas.width=COLS*TILE;mapCanvas.height=ROWS*TILE;let lastMap=null;
 function mapRefresh(){
  const zone=players.get(selfId)?.zone||'emberhaven';if(zone!==lastMap){paintZone(mapCanvas.getContext('2d'),zone);lastMap=zone;}mc.clearRect(0,0,mini.width,mini.height);mc.drawImage(mapCanvas,0,0,mini.width,mini.height);
@@ -36,7 +38,43 @@ const log=(text,system=false)=>{const d=document.createElement('div');d.textCont
 const scene=()=>game?.scene.getScene('world');
 const show=text=>{status.textContent=text;status.hidden=false};
 const online=()=>{};
-function refreshPlayer(p){if(!p)return;const max=Math.max(1,p.maxHp||10),hp=Math.max(0,Math.min(max,p.hp??10));$('health-fill').style.width=(hp/max*100)+'%';$('health-num').textContent=hp+' / '+max;$('health-fill').parentElement.setAttribute('aria-valuemax',String(max));$('health-fill').parentElement.setAttribute('aria-valuenow',String(hp));$('player-level').textContent='Lv. '+(p.level||1)}
+let profile=null;
+const createButton=(text,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=text;b.onclick=fn;return b};
+function refreshPlayer(p){
+ if(!p)return;profile={...profile,...p};p=profile;const max=Math.max(1,p.maxHp||10),hp=Math.max(0,Math.min(max,p.hp??10)),food=Math.max(0,Math.min(100,p.hunger??100));
+ $('health-fill').style.width=(hp/max*100)+'%';$('health-num').textContent=hp+' / '+max;$('health-fill').parentElement.setAttribute('aria-valuemax',String(max));$('health-fill').parentElement.setAttribute('aria-valuenow',String(hp));$('player-level').textContent='Lv. '+(p.level||1);
+ $('hunger-num').textContent=food+' / 100';$('hunger-fill').style.width=food+'%';$('hunger-fill').parentElement.setAttribute('aria-valuenow',String(food));
+ if(!$('inventory-panel').hidden)inventory();if(!$('sheet-panel').hidden)sheet();
+}
+function request(event,data){
+ socket.timeout(4000).emit(event,data,(err,r)=>{if(err||r?.error){show(r?.error||'Action timed out');sound('error');return}if(r?.profile)refreshPlayer(r.profile);if(r?.message){log(r.message,true);sound('join');show(r.message);setTimeout(()=>{if(status.textContent===r.message)status.hidden=true},2400)}});
+}
+function modal(id){for(const m of ['inventory-panel','sheet-panel','service-panel'])$(m).hidden=m!==id?true:!$(m).hidden}
+document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>$(b.dataset.close).hidden=true);
+$('inventory-toggle').onclick=()=>{modal('inventory-panel');inventory()};
+$('sheet-toggle').onclick=()=>{modal('sheet-panel');sheet()};
+function inventory(){
+ const p=profile;if(!p)return;const list=$('inventory-list');list.replaceChildren();$('gold').textContent='Gold: '+(p.gold||0)+' GP';
+ for(const [key,n] of Object.entries(p.inventory||{})){const row=document.createElement('div');row.className='item-row';const info=document.createElement('span');info.textContent=(ITEMS[key]?.name||key)+' × '+n;row.append(info);
+ if(ITEMS[key])row.append(createButton('Use',()=>request('use-item',{id:key})));list.append(row)}
+ if(!list.children.length)list.textContent='Your pack is empty.';
+}
+function sheet(){
+ const p=profile;if(!p)return;const box=$('sheet-content');box.replaceChildren();const summary=document.createElement('p');summary.textContent=Object.entries(p.classes||{}).map(([a,b])=>a+' '+b).join(' / ')+' · XP '+p.xp+' / '+(XP_THRESHOLDS[p.level]||'MAX')+' · Proficiency +'+p.proficiency;box.append(summary);
+ const grid=document.createElement('div');grid.className='stat-grid';
+ for(const a of ABILITIES){const button=createButton(a+' '+p.abilities[a]+' ('+modifier(p.abilities[a])+')',()=>request('roll-check',{ability:a}));grid.append(button)}box.append(grid);
+ if(p.level<levelForXP(p.xp)){const choose=document.createElement('select');for(const n of Object.keys(CLASSES))if(n===p.className||canMulticlass(p,n))choose.add(new Option(n,n));box.append(choose,createButton('Level up',()=>request('level-up',{className:choose.value})))}
+ for(const [n,lv] of Object.entries(p.classes||{})){if(lv>=3&&!p.subclasses[n])box.append(createButton('Choose '+CLASSES[n].subclass,()=>request('subclass',{className:n})));else if(p.subclasses[n]){const label=document.createElement('p');label.textContent=p.subclasses[n];box.append(label)}}
+ const lock=document.createElement('small');lock.textContent=p.level<5?'Multiclassing unlocks at level 5.':'Multiclassing available if prerequisites are met.';box.append(lock);
+}
+function buildingService(){
+ const z=zoneInfo(scene()?.zone);if(z?.biome!=='interior')return;
+ $('service-title').textContent=z.name;const list=$('service-content');list.replaceChildren();
+ for(const option of SERVICES[z.building.kind]||[]){const row=document.createElement('div');row.className='item-row';const label=document.createElement('span');label.textContent=option.name+' · '+option.desc;row.append(label,createButton(option.price?option.price+' GP':'Use',()=>request('building-service',{id:option.id})));list.append(row)}
+ modal('service-panel');
+}
+window.openBuildingService=buildingService;window.refreshProfile=refreshPlayer;
+socket.on('profile',refreshPlayer);
 
 socket.on('connect',()=>{$('connection').textContent='Realm connected';$('connection').classList.add('online');if(!selfId)$('enter').disabled=false});
 socket.on('connect_error',()=>{$('connection').textContent='Waiting for realm…';$('connection').classList.remove('online')});
@@ -51,10 +89,10 @@ $('character-toggle').onclick=e=>{const panel=$('action-dropdown');panel.hidden=
 $('interact').onclick=()=>scene()?.interact();
 function cast(n){if(!selfId||Date.now()-lastAction<600)return;lastAction=Date.now();socket.emit('action',n)}
 $('chat').addEventListener('submit',e=>{e.preventDefault();const s=$('message').value.trim();if(!s)return;if(Date.now()-lastChat<600){sound('error');return}lastChat=Date.now();socket.emit('chat',s);$('message').value='';$('message').blur()});
-$('chat-toggle').onclick=()=>{const v=$('chat-body').hidden=!$('chat-body').hidden;$('chat-toggle').textContent=v?'+':'−';$('chat-toggle').setAttribute('aria-expanded',String(!v))};
+$('chat-toggle').onclick=()=>{const v=$('chat-body').hidden=!$('chat-body').hidden;$('chat-toggle').setAttribute('aria-expanded',String(!v))};
 document.addEventListener('keydown',e=>{
- if(!selfId||e.repeat)return;if(document.activeElement?.matches('input,select,textarea')){if(e.key==='Escape')document.activeElement.blur();return}
- if(e.key==='Enter'){e.preventDefault();$('chat-body').hidden=false;$('chat-toggle').textContent='−';$('chat-toggle').setAttribute('aria-expanded','true');$('message').focus()}
+ if(!selfId||e.repeat)return;if(['inventory-panel','sheet-panel','service-panel'].some(id=>!$(id).hidden)){if(e.key==='Escape')for(const id of ['inventory-panel','sheet-panel','service-panel'])$(id).hidden=true;return;}if(document.activeElement?.matches('input,select,textarea')){if(e.key==='Escape')document.activeElement.blur();return}
+ if(e.key==='Enter'){e.preventDefault();$('chat-body').hidden=false;$('chat-toggle').setAttribute('aria-expanded','true');$('message').focus()}
  if(e.key==='1'||e.key==='2')cast(Number(e.key)-1);if(e.key.toLowerCase()==='e')scene()?.interact();if(e.code==='Space'){e.preventDefault();jump()}
 });
 socket.on('player',p=>{if(!players.has(p.id)&&selfId&&p.id!==selfId)log(p.name+' arrived in town.',true);players.set(p.id,p);if(p.id===selfId)refreshPlayer(p);online()});
@@ -74,6 +112,6 @@ function enter(data){
 }
 form.addEventListener('submit',e=>{e.preventDefault();if(selfId||joining)return;
  if(!socket.connected){show('The realm is still connecting. Try again in a moment.');sound('error');return}
- joining=true;$('enter').disabled=true;socket.timeout(6000).emit('join',{name:$('name').value,race:Number($('race').value)},(err,data)=>{
+ joining=true;$('enter').disabled=true;socket.timeout(6000).emit('join',{name:$('name').value,race:Number($('race').value),className:$('class').value},(err,data)=>{
  joining=false;if(err||!data?.id){$('enter').disabled=false;show('Could not enter the realm. Try again.');sound('error');return}enter(data)
  })});

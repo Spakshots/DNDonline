@@ -69,3 +69,24 @@ h1{font-size:clamp(54px,7.6vw,114px);letter-spacing:-.045em;text-shadow:0 4px 0 
 @media(max-width:600px){.health-wrap{left:50%;transform:translateX(-50%);top:49px;width:min(190px,52vw)}.realm-label{height:53px;top:81px}#minimap-panel{top:140px}.realm-label strong{font-size:12px}.minimap-panel .map-legend{font-size:8px}}
 #jump{display:none;position:absolute;right:16px;bottom:210px;width:72px;min-height:42px;background:#19382eea;color:#e8d2a4;touch-action:none}
 @media(pointer:coarse){#jump{display:block}}
+#chat-toggle.section-heading{display:block;width:100%;height:auto;min-height:23px;text-align:left;background:transparent;border:0;color:#efd6a3;font-family:var(--title);font-size:17px;padding:0 0 5px;border-radius:3px;transform:none}
+#chat-toggle.section-heading:hover{background:#334b3d55;transform:none}
+.hunger-wrap{top:40px;color:#f2cf8c}.hunger-wrap>span{color:#f2cf8c;font-size:15px}
+#hunger-fill{width:100%;height:100%;background:linear-gradient(90deg,#ad7f42,#e6bc72);border-radius:20px;transition:width .25s}
+.character-tabs{display:flex;gap:5px;margin-top:8px}.character-tabs button{flex:1;font-size:11px;min-height:32px}
+.realm-modal{position:absolute;z-index:20;top:50%;left:50%;transform:translate(-50%,-50%);width:min(420px,90vw);max-height:76vh;overflow:auto;padding:18px;box-shadow:0 12px 50px #061711bb}
+.realm-modal header{display:flex;justify-content:space-between;align-items:center;margin-bottom:9px}.realm-modal h2{font:normal 26px var(--title);margin:0}.realm-modal header button{min-width:35px;min-height:35px;font-size:20px}
+.item-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px;border-bottom:1px solid var(--line);font-size:13px}.item-row button{padding:6px 10px;min-height:30px;flex-shrink:0}
+.stat-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin:10px 0}.stat-grid button{font-size:12px}
+@media(max-width:600px){.hunger-wrap{top:69px}.health-wrap:not(.hunger-wrap){top:45px}.realm-modal{max-width:90vw}}
+#health-num,#hunger-num{font-size:12px;min-width:58px;text-align:right}.health-wrap>span{width:15px;text-align:center;flex-shrink:0}
+@media(max-width:600px){#health-num,#hunger-num{font-size:10px;min-width:48px}}
+/* Side-view enchanted woodland, rather than the overhead map. */
+#lobby-map{object-position:50% 42%;filter:saturate(.94)}
+.lobby-shade{background:linear-gradient(90deg,#102623bf 0%,#1127256b 38%,#10231c12 75%),linear-gradient(0deg,#0a1c1dce,transparent 35%,#12302c27)}
+.rules-credit a{color:var(--dim);text-decoration:underline}
+#game::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:2;transition:background 2s ease;background:transparent}
+body[data-light="morning"] #game::after{background:linear-gradient(0deg,#263c4a14,#f5b67a24)}
+body[data-light="evening"] #game::after{background:linear-gradient(155deg,#ce6a4055,#402b6244 72%,#24375844)}
+body[data-light="night"] #game::after{background:linear-gradient(135deg,#0b244d6a,#0a183c84)}
+/* HUD stays crisp over the world lighting. */

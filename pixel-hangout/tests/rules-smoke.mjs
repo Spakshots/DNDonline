@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {newCharacter,levelForXP,proficiency,awardXP,levelUp,canMulticlass,selectSubclass,useItem,service,travel,explore,d20} from '../shared/rules.js';
+const p=newCharacter('Wizard');assert.equal(p.hp,6+Math.floor((p.abilities.CON-10)/2));
+assert.equal(levelForXP(900),3);assert.equal(proficiency(5),3);assert(!canMulticlass(p,'Fighter'));
+awardXP(p,6500);for(let i=0;i<4;i++)assert(!levelUp(p,'Wizard').error);assert.equal(p.level,5);
+assert(!selectSubclass(p,'Wizard').error);assert(selectSubclass(p,'Wizard').error);assert.equal(p.subclasses.Wizard,'Evoker');
+p.hunger=50;assert(!useItem(p,'ration').error);assert.equal(p.hunger,75);assert.equal(p.inventory.ration,2);
+assert(!service(p,'inn','meal','interior:emberhaven:1').error);assert.equal(p.hunger,100);assert.equal(p.gold,13);
+travel(p,15);for(let i=0;i<4;i++)travel(p,25);assert.equal(p.hunger,99);
+const xp=p.xp;explore(p,'verdant');explore(p,'verdant');assert.equal(p.xp,xp+100);
+assert(service(p,'shop','meal','shop').error);assert(!service(p,'shop','buy-ration','shop').error);
+assert(!service(p,'study','study','study').error);assert(service(p,'study','study','study').error);
+assert.equal(d20(p,'INT',false,0,()=>0).face,1);assert.equal(d20(p,'INT',false,0,()=>0.999).face,20);
+console.log('PASS: XP, class HP, level 5 multiclass gate, subclass, hunger, inventory, meals, shop, lore, exploration dedup and d20 checks');

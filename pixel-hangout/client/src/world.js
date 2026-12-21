@@ -32,6 +32,7 @@ export class World extends Phaser.Scene {
     this.motes=Array.from({length:info.biome==='interior'?14:58},(_,i)=>({x:(i*139)%630+5,y:(i*83)%430+7,p:i*1.37}));
     this.waves=zone==='emberhaven'?Array.from({length:90},(_,i)=>({x:(i*127)%620,y:374+(i*37)%100,p:i*.92})):[];
     for(const b of info.buildings)if(b.name)add(this.add.text((b.x+b.w/2)*TILE,b.y*TILE+8,b.name,{fontFamily:'Pixelify',fontSize:'8px',color:'#fff1d1',backgroundColor:'#26342d',padding:{x:3,y:2},resolution:ZOOM*2}).setOrigin(.5));
+    if(info.biome==='interior'){add(this.add.text(320,166,'SERVICE DESK',{fontFamily:'Pixelify',fontSize:'8px',color:'#fff0c4',backgroundColor:'#21372e',padding:{x:2,y:1},resolution:ZOOM*2}).setOrigin(.5));}
     for(const q of interactions(zone)){
       // Doors have a tiny threshold marker, while trails have visible signposts.
       const marker=this.add.graphics().setDepth(-5);
@@ -49,16 +50,20 @@ export class World extends Phaser.Scene {
     this.cameras.main.scrollY=this.me.y-this.cameras.main.height/(2*ZOOM);
     if(!this.reduced)this.cameras.main.fadeIn(220,12,25,22);
   }
-  interact(){
+  interact(q=null){
     if(this.travelPending)return;
-    const me=this.me,q=closestInteraction(this.zone,me.x,me.y);if(!q)return;
-    this.travelPending=true;
+    const me=this.me;q=q||closestInteraction(this.zone,me.x,me.y);
+    if(!q){
+      if(zoneInfo(this.zone)?.biome==='interior'&&Math.hypot(me.x-320,me.y-185)<42)window.openBuildingService?.();
+      return;
+    }
+    this.travelPending=true;this.travelAt=this.time.now;
     this.socket.emit('move',{x:me.x,y:me.y,facing:me.facing,moving:false,zone:me.zone});
     this.socket.timeout(4000).emit('interact',{id:q.id},(err,data)=>{
       this.travelPending=false;
       if(err||!data?.player){sound('error');return;}
-      this.me={...data.player};this.players.set(this.selfId,{...this.me});this.lastSent='';
-      this.held.clear();this.input.keyboard.resetKeys();sound('travel');this.renderZone(this.me.zone);
+      this.me={...data.player};this.players.set(this.selfId,{...this.me});this.lastSent='';window.refreshProfile?.(data.player);
+      this.held.clear();this.input.keyboard.resetKeys();sound('travel');this.renderZone(this.me.zone);this.travelAt=this.time.now;
     });
   }
 
@@ -130,7 +135,7 @@ export class World extends Phaser.Scene {
     const { W, A, S, D, UP, DOWN, LEFT, RIGHT } = this.keys;
     const h=this.held;
     const motion=(key,arrow,dir)=>Number(key.isDown||arrow.isDown||h.has(dir));
-    const typing=document.activeElement?.id==='message'||this.travelPending;
+    const typing=document.activeElement?.matches('input,select,textarea')||this.travelPending||['inventory-panel','sheet-panel','service-panel'].some(id=>!document.getElementById(id).hidden);
     const dx=typing?0:motion(D,RIGHT,'right')-motion(A,LEFT,'left'),dy=typing?0:motion(S,DOWN,'down')-motion(W,UP,'up');
     const distance = SPEED * Math.min(delta, 50) / 1000 / (Math.hypot(dx, dy) || 1);
     const me = this.me, before = { x: me.x, y: me.y };
@@ -142,7 +147,12 @@ export class World extends Phaser.Scene {
     me.moving=me.x!==before.x||me.y!==before.y;
     if(me.moving && !this.avatars.get(this.selfId)?.jumpStart && time-this.lastStep>280){this.lastStep=time;sound('step-'+surfaceAt(this.zone,me.x,me.y))}
     const q=closestInteraction(this.zone,me.x,me.y),button=document.getElementById('interact');
-    button.hidden=!q;if(q)button.querySelector('span').textContent=q.label;
+    const isDoor=q&&!q.direction;const nearService=zoneInfo(this.zone)?.biome==='interior'&&Math.hypot(me.x-320,me.y-185)<42;
+    button.hidden=!((q?.direction)||nearService);
+    if(q?.direction)button.querySelector('span').textContent=q.label;
+    else if(nearService)button.querySelector('span').textContent='Use '+zoneInfo(this.zone).building.kind+' service';
+    const headingIn=q?.id==='exit'?dy>0:dy<0;
+    if(isDoor&&headingIn&&me.moving&&!this.travelPending&&time-(this.travelAt||0)>650&&Math.abs(me.x-q.x)<12&&Math.abs(me.y-q.y)<12){this.interact(q);return;}
 
     const mine = this.avatar(me);
     mine.box.setPosition(me.x, me.y);

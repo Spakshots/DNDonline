@@ -195,6 +195,20 @@ function paintInterior(c,z){
  }
  // exit and welcome runner.
  rect(c,'#4a3a2d',294,397,52,12);rect(c,'#deb97f',295,395,50,3);rect(c,'#e9d4a2',305,386,30,8);
+ // Richer interior scenery: framed banners, cushions, plants and individual props.
+ const accent=kind==='temple'?'#7b7899':kind==='study'?'#4c7b72':kind==='shop'?'#c69a66':kind==='hall'?'#8e665e':'#b78a60';
+ for(const x of [106,494]){rect(c,'#593f35',x,96,32,5);rect(c,accent,x+2,100,28,24);poly(c,shade(accent,.8),[[x+2,124],[x+16,132],[x+30,124]]);rect(c,'#e0c2a0',x+14,105,4,12)}
+ for(const x of [100,536]){for(const y of [225,317,385]){rect(c,'#654a38',x-5,y-1,12,6);rect(c,'#b57a51',x-3,y-4,8,8);leaf(c,x,y-4,Math.floor(x+y),.7,true)}}
+ // Interior fixtures read differently in each type, and remain collidable.
+ for(const [tx,ty,w,h] of interiorFixtures(kind)){
+  const x=tx*TILE,y=ty*TILE,ww=w*TILE,hh=h*TILE;
+  if(kind==='inn'||kind==='home'){if(ty>=14){rect(c,'#674b38',x+3,y+hh-7,ww-6,6);rect(c,'#bb9164',x+5,y+3,ww-10,hh-11);
+    for(let a=10;a<ww-7;a+=15){rect(c,'#e6cfa2',x+a,y+7,8,6);rect(c,'#647f70',x+a+2,y+8,4,3);rect(c,'#ae7356',x+a,y+15,5,3)}
+   }else{rect(c,'#927052',x+5,y+6,ww-10,hh-13);for(let a=9;a<ww-6;a+=14){rect(c,'#ceaa6c',x+a,y+7,5,7);rect(c,'#e3c38d',x+a+1,y+7,3,1)}}}
+  if(kind==='temple'){rect(c,'#ab9c8e',x+7,y+5,ww-14,hh-13);rect(c,'#d1c2a1',x+10,y+6,ww-20,3);for(let a=10;a<ww-8;a+=13){rect(c,'#ac773c',x+a,y+7,4,8);rect(c,'#fff1ac',x+a+1,y+5,2,3)}}
+  if(kind==='shop'||kind==='study'){for(let a=7;a<ww-6;a+=10){rect(c,'#5b4638',x+a,y+8,7,hh-15);rect(c,['#557d6f','#81534e','#9a8b64','#be9e68'][a%4],x+a+1,y+9,5,hh-17);rect(c,'#dbc18e',x+a+2,y+10,3,2)}}
+  if(kind==='hall'){rect(c,'#8b6243',x+4,y+4,ww-8,hh-10);rect(c,'#e2c497',x+ww/2-11,y+7,22,hh-18);for(let a=5;a<hh-17;a+=3)rect(c,'#a48863',x+ww/2-8,y+8+a,14,1)}
+ }
  for(const x of [91,545])for(const y of [133,348]){rect(c,'#5e4a36',x-4,y-3,9,5);rect(c,'#eac378',x-2,y-7,5,6);rect(c,'#ffdf91',x,y-9,1,3)}
 }
 export function paintZone(c,zone='emberhaven',includeTrees=true){
@@ -240,4 +254,48 @@ export function createArt(textures){
   }});
   t.refresh();
  });
+}
+
+
+// Original pixel-art vista: a moonlit mountain lake, layered conifers and reflected stars.
+export function paintMysticForest(c,w=640,h=360){
+ const r=rng(41879),p=(col,x,y,ww,hh)=>rect(c,col,x,y,ww,hh);
+ const sky=c.createLinearGradient(0,0,0,188);sky.addColorStop(0,'#0d172a');sky.addColorStop(.4,'#232f49');sky.addColorStop(.78,'#4c617b');sky.addColorStop(1,'#7b9191');c.fillStyle=sky;c.fillRect(0,0,w,188);
+ // A quieter star field, with a few bright constellations.
+ for(let i=0;i<145;i++){const x=Math.floor(r()*w),y=Math.floor(r()*126);p(i%9===0?'#f8e8c4':'#859aa8',x,y,1,1);if(i%25===0){p('#bbced0',x-1,y,3,1);p('#bbced0',x,y-1,1,3)}}
+ const mx=450,my=58,moon=c.createRadialGradient(mx,my,6,mx,my,68);moon.addColorStop(0,'#e6e5c94d');moon.addColorStop(1,'#e6e5c900');c.fillStyle=moon;c.fillRect(mx-76,my-76,152,152);
+ for(let y=-20;y<=20;y++){const a=Math.floor(Math.sqrt(21*21-y*y));p('#e5e5c7',mx-a,my+y,2*a+1,1)}
+ // Irregular jagged mountain ranges; hand-colored strata and snow cliffs.
+ const far=[[0,130],[44,95],[73,113],[114,66],[143,91],[160,78],[190,113],[232,51],[257,86],[275,73],[313,119],[353,57],[375,76],[392,65],[424,112],[469,75],[490,97],[536,62],[556,83],[574,77],[640,124]];
+ poly(c,'#394e65',[[0,180],...far,[640,180]]);
+ for(const [x,y,dx] of [[114,66,44],[232,51,74],[353,57,70],[536,62,50]]){poly(c,'#7e929f',[[x,y],[x-dx*.65,y+dx*.72],[x-9,y+dx*.4],[x+3,y+dx*.56],[x+9,y+dx*.28],[x+dx*.6,y+dx*.72]]);poly(c,'#536b80',[[x,y],[x+dx*.7,y+dx*.92],[x+10,y+dx*.63],[x-1,y+dx*.34]]);}
+ const mid=[[0,157],[59,118],[80,135],[122,101],[157,124],[184,111],[212,141],[247,108],[274,136],[315,116],[350,153],[380,120],[419,136],[452,102],[490,154],[527,121],[568,143],[600,108],[640,140]];
+ poly(c,'#2a4052',[[0,189],...mid,[640,189]]);
+ for(let i=0;i<mid.length-1;i++){const[x,y]=mid[i], [xx,yy]=mid[i+1];if(yy>y+12)poly(c,'#365165',[[x,y],[xx,yy],[xx-10,177],[x+12,170]])}
+ // Forested shoreline and reflection on still blue water.
+ function pine(x,y,ht,width,col,highlight){
+  p(col,x-1,y-ht,3,ht);for(let i=0;i<7;i++){const t=i/7,cy=y-ht+t*ht,span=width*(.12+t*.88);poly(c,col,[[x,cy-ht*.13],[x-span,cy+ht*.23],[x+span,cy+ht*.23]]);if(highlight&&i%2===0){poly(c,highlight,[[x,cy],[x-span*.7,cy+ht*.15],[x-1,cy+ht*.11]])}}
+ }
+ p('#1c3440',0,170,w,22);
+ for(let i=0;i<125;i++){const x=i*5.2,hh=11+r()*25;pine(x,177+r()*8,hh,3+r()*5,'#1d3741',null)}
+ const lake=c.createLinearGradient(0,181,0,360);lake.addColorStop(0,'#435d6b');lake.addColorStop(.27,'#304e60');lake.addColorStop(.70,'#243a50');lake.addColorStop(1,'#152733');c.fillStyle=lake;c.fillRect(0,183,w,177);
+ // broken mountain reflections and pale moon shimmer.
+ for(let i=0;i<260;i++){const x=Math.floor(r()*w),y=184+Math.floor(r()*161),len=3+r()*(3+(y-184)*.08);p(['#415e6b','#355165','#6a7b83','#2b4255'][i%4],x,y,len,1)}
+ for(let y=191;y<340;y+=3){const wid=4+(y-191)*.14;const x=mx+(r()-.5)*wid*1.1;const len=3+r()*wid;p(y%9===0?'#c2c4a3':'#8fa59e',x-len/2,y,len,1)}
+ for(let i=0;i<70;i++){const x=r()*w,y=184+r()*40;p('#1c34405c',x,y,3+r()*13,2+r()*4)}
+ // Left bank and foreground rocky island frame an uninterrupted lake.
+ poly(c,'#142d31',[[0,201],[32,207],[61,235],[104,244],[153,288],[220,360],[0,360]]);
+ poly(c,'#27483f',[[0,202],[32,212],[61,238],[103,248],[149,287],[183,327],[124,327],[77,290],[33,266],[0,251]]);
+ poly(c,'#142c31',[[w,221],[611,232],[573,246],[549,281],[490,360],[640,360]]);
+ poly(c,'#27453f',[[w,222],[611,236],[574,249],[553,290],[521,332],[580,316],[640,287]]);
+ for(const [x,y,ht,width] of [[3,284,258,43],[50,267,185,29],[96,305,203,33],[142,335,165,27],[632,294,248,42],[600,285,190,30],[559,320,160,29],[524,356,130,26]]){
+  p('#223a34',x-3,y-ht*.8,7,ht*.8);p('#527467',x-2,y-ht*.7,1,ht*.66);
+  pine(x,y,ht,width,'#102b31','#1d4140');
+  for(let n=0;n<19;n++){const yy=y-ht*.82+n*ht*.042,span=width*(.22+n*.039);p('#41645b',x-span*(.3+r()*.6),yy,4+r()*5,1)}
+ }
+ // Stone details, ferns and pale flowers in the foreground.
+ for(let i=0;i<310;i++){const x=r()*w,y=248+r()*112;const bank=x<Math.min(185,(y-235)*1.2+35)||x>w-Math.min(145,(y-240)*.88+28);if(!bank)continue;
+  p(['#3c5a4d','#254238','#547467','#76877a'][i%4],x,y,2+r()*7,1+r()*3);
+  if(i%17===0){p('#658e83',x,y-5,1,6);p('#b8d1b0',x-2,y-5,5,1)}
+ }
 }

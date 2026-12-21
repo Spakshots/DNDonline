@@ -117,7 +117,7 @@ export function zoneSolid(zone,x,y){
  return x===0||x===COLS-1||y===0||y===ROWS-1||z.trees.some(([a,c])=>a===x&&c===y)||z.props.some(([a,c])=>a===x&&c===y)||z.buildings.some(h=>inside([[h.x,h.y,h.w,h.h]],x,y));
 }
 export function interiorFixtures(kind){
- const common=[[7,7,5,2],[28,7,5,2]];
+ const common=[[7,7,5,2],[28,7,5,2],[8,20,4,2],[28,20,4,2],[6,10,2,3],[32,10,2,3]];
  if(kind==='inn')return [...common,[7,15,5,3],[28,15,5,3],[17,7,6,3]];
  if(kind==='temple')return [...common,[17,7,6,3],[8,13,5,2],[27,13,5,2]];
  if(kind==='hall')return [...common,[16,7,8,3],[8,13,5,3],[27,13,5,3]];

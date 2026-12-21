@@ -211,3 +211,9 @@ body[data-light="night"] #game::after{display:none}
 #exploration-ledger section>strong{width:100%;color:#b5c8ab;font-size:13px}
 .atlas-entry{padding:6px 10px;font-size:12px;border:1px solid #6a896b;background:#243f31;color:#f3e4b8}
 @media(max-width:760px){#character-portrait-toggle canvas{width:28px;height:32px}.character-card-head{gap:4px}}
+#whisper-panel{width:min(430px,92vw)}
+#whisper-recipient-label:not([hidden]){display:grid;gap:5px;margin-bottom:8px}
+#whisper-recipient,#whisper-message{width:100%;min-width:0;background:#112d22;color:#f9e6b7;border:1px solid #728f70;border-radius:7px;padding:9px}
+#whisper-history{min-height:120px;max-height:42svh;overflow:auto;scrollbar-width:none;background:#10261d88;border:1px solid #68886655;border-radius:9px;padding:9px}
+.whisper-line{max-width:90%;margin:6px 20px 6px 0;padding:7px 10px;background:#294438;border-radius:8px;color:#f2e6c0}.whisper-line.own{margin:6px 0 6px auto;background:#3b5036}.whisper-line strong{font-size:12px;color:#cfbd8b}.whisper-line p{margin:4px 0;overflow-wrap:anywhere;white-space:pre-wrap}
+#whisper-form{display:grid;grid-template-columns:1fr auto;gap:7px;margin-top:10px}#whisper-status{font-size:12px;min-height:18px;color:#e5ca92;margin:5px 0}.whisper-inline{min-height:25px;padding:4px 7px;font-size:10px}

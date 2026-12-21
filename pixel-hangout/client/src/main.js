@@ -1,6 +1,7 @@
 import * as Phaser from '/vendor/phaser.esm.js';
 import { setupAbilityCreation } from './ability-creation.js';
 import { setupCustomNpcs } from './custom-npc-ui.js';
+import {setupWhispers} from './whispers.js';
 import {renderExploration} from './exploration-map.js';
 import { setupWorldDice } from './world-dice.js';
 import { World } from './world.js';
@@ -97,6 +98,7 @@ function openDMCharacter(player){
  $('dm-party-status').textContent='Loading character…';socket.timeout(5000).emit('dm-character-sheet',{id:player.id},(error,r)=>{if(error||!r?.character){$('dm-party-status').textContent=r?.error||'Could not load character.';return}dmSheet=r.character;modal('sheet-panel');sheet();$('dm-party-toggle').setAttribute('aria-expanded','false')});
 }
 let dmRoster=[],dmRosterKey='',dmBusy=false;
+const whispers=setupWhispers({socket,self:()=>selfId,roster:()=>dmRoster,show:()=>{for(const id of ['dm-dropdown','dm-party-panel','inventory-panel','sheet-panel','service-panel','exploration-panel'])$(id).hidden=true;$('dm-menu').setAttribute('aria-expanded','false');$('dm-party-toggle').setAttribute('aria-expanded','false')}});
 $('dm-roster-bar').onclick=()=>{const list=$('dm-party-list');list.hidden=!list.hidden;$('dm-roster-bar').setAttribute('aria-expanded',String(!list.hidden));if(!list.hidden)drawDMParty()};
 function drawDMParty(){
  const list=$('dm-party-list'),values=new Map([...list.querySelectorAll('input')].map(e=>[e.dataset.target,e.value]));
@@ -104,7 +106,7 @@ function drawDMParty(){
  if(!dmRoster.length){list.textContent='No characters have entered the realm yet.';return}
  for(const player of [...dmRoster].sort((a,b)=>Number(b.active)-Number(a.active)||a.name.localeCompare(b.name))){
   const row=document.createElement('div');row.className='dm-party-row';
-  const header=document.createElement('div');header.className='dm-party-head';const name=createButton(player.name,()=>openDMCharacter(player));name.className='dm-character-link';name.title='Open character sheet';const active=document.createElement('small');active.textContent=player.active?'● Online':'○ Offline';header.append(name,active);row.append(header);
+  const header=document.createElement('div');header.className='dm-party-head';const name=createButton(player.name,()=>openDMCharacter(player));name.className='dm-character-link';name.title='Open character sheet';const active=document.createElement('small');active.textContent=player.active?'● Online':'○ Offline';header.append(name,active);if(player.id!==selfId){const whisper=createButton('Whisper',()=>whispers.open(player.id));whisper.className='whisper-inline';header.append(whisper)}row.append(header);
   const stats=document.createElement('p');stats.textContent=player.className+' · Level '+player.level+' · ♥ '+player.hp+' / '+player.maxHp;row.append(stats);
   const controls=document.createElement('div');controls.className='dm-party-controls';
   const count=document.createElement('input');count.type='number';count.min='1';count.max='999';count.value=values.get(player.id)||'1';count.dataset.target=player.id;count.setAttribute('aria-label','HP adjustment for '+player.name);
@@ -180,7 +182,7 @@ function cast(n){if(!selfId||Date.now()-lastAction<600)return;lastAction=Date.no
 $('chat').addEventListener('submit',e=>{e.preventDefault();const s=$('message').value.trim();if(!s)return;if(Date.now()-lastChat<600){sound('error');return}lastChat=Date.now();socket.emit('chat',s);$('message').value='';$('message').blur()});
 $('chat-toggle').onclick=()=>{const v=$('chat-body').hidden=!$('chat-body').hidden;$('chat-toggle').setAttribute('aria-expanded',String(!v))};
 document.addEventListener('keydown',e=>{
- if(!$('npc-editor-panel').hidden||!$('custom-npc-panel').hidden){if(e.key==='Escape'){$('npc-editor-panel').hidden=true;$('custom-npc-panel').hidden=true}return}if(!$('dm-advanced-panel').hidden){if(e.key==='Escape')$('dm-advanced-panel').hidden=true;return}if(!$('encounter-editor').hidden){if(e.key==='Escape')$('encounter-editor').hidden=true;return}if(!$('settings-panel').hidden){if(e.key==='Escape')$('settings-panel').hidden=true;return}if(!selfId||e.repeat||tabletop.isOpen()||e.ctrlKey||e.metaKey||e.altKey||e.isComposing)return;if(['inventory-panel','sheet-panel','service-panel','dm-party-panel','exploration-panel'].some(id=>!$(id).hidden)){if(e.key==='Escape'||(!$('inventory-panel').hidden&&isBinding(e,'inventory'))||(!$('exploration-panel').hidden&&isBinding(e,'map')))for(const id of ['inventory-panel','sheet-panel','service-panel','dm-party-panel','exploration-panel'])$(id).hidden=true;return;}if(document.activeElement?.matches('input,select,textarea')){if(e.key==='Escape')document.activeElement.blur();return}
+ if(!$('whisper-panel').hidden){if(e.key==='Escape')$('whisper-panel').hidden=true;return}if(!$('npc-editor-panel').hidden||!$('custom-npc-panel').hidden){if(e.key==='Escape'){$('npc-editor-panel').hidden=true;$('custom-npc-panel').hidden=true}return}if(!$('dm-advanced-panel').hidden){if(e.key==='Escape')$('dm-advanced-panel').hidden=true;return}if(!$('encounter-editor').hidden){if(e.key==='Escape')$('encounter-editor').hidden=true;return}if(!$('settings-panel').hidden){if(e.key==='Escape')$('settings-panel').hidden=true;return}if(!selfId||e.repeat||tabletop.isOpen()||e.ctrlKey||e.metaKey||e.altKey||e.isComposing)return;if(['inventory-panel','sheet-panel','service-panel','dm-party-panel','exploration-panel'].some(id=>!$(id).hidden)){if(e.key==='Escape'||(!$('inventory-panel').hidden&&isBinding(e,'inventory'))||(!$('exploration-panel').hidden&&isBinding(e,'map')))for(const id of ['inventory-panel','sheet-panel','service-panel','dm-party-panel','exploration-panel'])$(id).hidden=true;return;}if(document.activeElement?.matches('input,select,textarea')){if(e.key==='Escape')document.activeElement.blur();return}
  if(e.key==='Enter'||isBinding(e,'chat')){e.preventDefault();$('chat-body').hidden=false;$('chat-toggle').setAttribute('aria-expanded','true');$('message').focus()}
  if(isBinding(e,'map')){e.preventDefault();openMap();return}if(isBinding(e,'inventory')){e.preventDefault();modal('inventory-panel');inventory();return}if(isBinding(e,'ability1')||isBinding(e,'ability2')){e.preventDefault();cast(isBinding(e,'ability1')?0:1)}if(isBinding(e,'interact')){e.preventDefault();scene()?.interact()}if(isBinding(e,'jump')){e.preventDefault();jump()}
 });

@@ -23,13 +23,13 @@ app.use('/vendor', express.static(dir('../node_modules/phaser/dist')));
 
 const http = createServer(app);
 const io = new Server(http,{maxHttpBufferSize:2200000});
-const players = new Map();const locationNames={};
+const players = new Map();const locationNames={};const whispers=new Map();
 const tabletop=attachTabletop(io,{getPlayer:id=>players.get(id),getPlayers:()=>[...players.values()]});
 const FACING = ['up', 'down', 'left', 'right'];
 const customNpcs=[];
 function broadcastNpcs(){for(const socket of io.of('/').sockets.values())socket.emit('custom-npcs',{public:customNpcs.map(publicNpc),...(socket.data.dm?{editor:customNpcs}:{})})}
 const publicPlayer=p=>({id:p.id,name:p.name,race:p.race,x:p.x,y:p.y,zone:p.zone,facing:p.facing,moving:p.moving,level:p.level,equipment:equipmentFor(p)});
-const profilePlayer=p=>{const {studied,quests,travelDistance,lastRest,lastDice,...pub}=p;return pub};
+const profilePlayer=p=>{const {studied,quests,travelDistance,lastRest,lastDice,lastWhisper,...pub}=p;return pub};
 const roster=p=>[...players.values()].filter(q=>q.id===p.id||!q.ghost).map(q=>q.id===p.id?profilePlayer(q):publicPlayer(q));
 
 
@@ -82,6 +82,7 @@ io.on('connection', (socket) => {
    if(r.error)return reply(r);io.to(p.id).emit('profile',profilePlayer(p));tabletop.refreshPresence();if(!p.ghost)io.to('world').emit('dm-character-notice',{message:p.name+' · '+r.message});reply({message:r.message,character:profilePlayer(p)})
   });
   socket.on('dm-ghost',(d,reply)=>{const p=players.get(socket.id);if(typeof reply!=='function')return;if(!socket.data.dm||!p)return reply({error:'Dungeon Master permission required'});if(typeof d?.enabled!=='boolean'||!tabletop.canGhost(p.id))return reply({error:'Finish combat first.'});p.ghost=d.enabled;if(p.ghost)socket.to('world').emit('left',p.id);else socket.to('world').emit('player',publicPlayer(p));tabletop.refreshPresence();socket.emit('profile',profilePlayer(p));reply({profile:profilePlayer(p),message:p.ghost?'Ghost mode enabled.':'Ghost mode disabled.'})});
+  for(const kind of ['whisper-history','whisper-send'])socket.on(kind,(d,reply)=>{if(typeof reply!=='function')return;const actor=players.get(socket.id),dm=!!socket.data.dm;if(!actor)return reply({error:'Create your character first.'});const hosts=[...io.sockets.sockets.values()].filter(x=>x.data.dm&&players.has(x.id)),host=dm?socket:(hosts.length===1?hosts[0]:null);const playerId=dm?d?.playerId:socket.id;if(!host||playerId===host.id||!players.has(playerId)||(!dm&&d?.playerId&&d.playerId!==socket.id))return reply({error:'Choose a campaign player.'});const target=players.get(playerId),key=host.id+':'+playerId,history=whispers.get(key)||[];if(kind==='whisper-history')return reply({history,playerId,name:target.name});const message=typeof d?.message==='string'?d.message.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,400):'';if(!message)return reply({error:'Enter a message.'});const now=Date.now();if(now-(actor.lastWhisper||0)<750)return reply({error:'Wait a moment before sending again.'});actor.lastWhisper=now;const entry={key:randomUUID(),playerId,playerName:target.name,fromDM:dm,message,at:now};whispers.set(key,[...history,entry].slice(-40));io.to(playerId).emit('whisper-message',entry);io.to(host.id).emit('whisper-message',entry);reply({entry})});
   socket.on('dm-location-name',(d,reply)=>{if(typeof reply!=='function')return;if(!socket.data.dm)return reply({error:'Dungeon Master permission required'});const z=worldLocations().find(z=>z.id===d?.zone);if(!z||typeof d.name!=='string'||d.name.length>60)return reply({error:'Invalid name or location.'});const name=d.name.trim().replace(/[\u0000-\u001f\u007f]/g,'');if(!name||name===z.name)delete locationNames[z.id];else locationNames[z.id]=name;io.to('world').emit('world-locations',locationNames);reply({message:'Location name updated.'})});
   socket.on('dm-teleport',(d,reply)=>{if(typeof reply!=='function')return;if(!socket.data.dm||!tabletop.canTeleport())return reply({error:'Dungeon Master permission required; finish current combat first.'});const z=worldLocations().find(z=>z.id===d?.zone),party=[...players.values()],spots=z&&teleportSpots(z.id,party.length);if(!spots)return reply({error:'Choose a safe destination.'});party.forEach((p,i)=>{Object.assign(p,{...spots[i],zone:z.id,facing:'down',moving:false});recordVisit(p,z.id);io.to(p.id).emit('profile',profilePlayer(p));io.to(p.id).emit('world-teleport',{...spots[i],zone:z.id,location:locationNames[z.id]||z.name});if(!p.ghost)io.to('world').emit('player',publicPlayer(p))});tabletop.clearExplorers(party.map(p=>p.id));reply({message:'Party teleported.'})});
   socket.on('claim-loot',(d,reply)=>{const p=players.get(socket.id);if(p&&typeof reply==='function')actionResult(p,reply,claimLoot(p,d?.id))});
@@ -113,6 +114,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('disconnect', () => {
+    for(const key of whispers.keys())if(key.split(':').includes(socket.id))whispers.delete(key);
     if (players.delete(socket.id)) io.to('world').emit('left', socket.id);
   });
 });

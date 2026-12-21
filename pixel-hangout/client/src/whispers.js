@@ -1,0 +1,14 @@
+import {sound} from './audio.js';
+const $=id=>document.getElementById(id);
+export function setupWhispers({socket,self,roster,show}){
+ const panel=$('whisper-panel'),chooser=$('whisper-recipient'),history=$('whisper-history'),status=$('whisper-status'),field=$('whisper-message'),button=$('whisper-open');let dm=false,selected=null,unread=0,serial=0,busy=false,seen=new Set();
+ const rpc=(event,data,cb)=>socket.timeout(5000).emit(event,data,(err,r)=>cb(err?'Connection timed out.':r?.error,r));
+ const title=()=>{button.textContent=unread?'Whispers · '+unread:'Whispers'};
+ function add(entry){if(!entry?.key||seen.has(entry.key)||dm&&entry.playerId!==selected)return;seen.add(entry.key);const own=entry.fromDM===dm,row=document.createElement('div'),name=document.createElement('strong'),text=document.createElement('p');row.className='whisper-line '+(own?'own':'');name.textContent=own?'You':entry.fromDM?'Dungeon Master':entry.playerName;text.textContent=entry.message;row.append(name,text);history.append(row);while(history.children.length>40)history.firstChild.remove();history.scrollTop=history.scrollHeight}
+ function load(){const ticket=++serial;history.replaceChildren();seen=new Set();status.textContent='Loading…';if(dm&&!selected){status.textContent='Choose a player.';return}rpc('whisper-history',dm?{playerId:selected}:{},(err,r)=>{if(ticket!==serial)return;status.textContent=err||'';if(!err)for(const e of r.history||[])add(e)})}
+ function open(playerId){if(!self())return;show();panel.hidden=false;field.value='';unread=0;title();$('whisper-recipient-label').hidden=!dm;chooser.replaceChildren();if(dm){for(const p of roster().filter(p=>p.id!==self()))chooser.add(new Option(p.name,p.id));selected=[...chooser.options].some(o=>o.value===playerId)?playerId:chooser.value||null;if(selected)chooser.value=selected}else selected=null;load()}
+ button.onclick=()=>open();$('whisper-close').onclick=()=>panel.hidden=true;chooser.onchange=()=>{selected=chooser.value;field.value='';load()};$('whisper-form').onsubmit=e=>{e.preventDefault();const message=field.value.trim();if(!message||busy||dm&&!selected)return;busy=true;chooser.disabled=true;const ticket=serial;rpc('whisper-send',{...(dm?{playerId:selected}:{}),message},(err,r)=>{busy=false;chooser.disabled=false;if(ticket!==serial)return;status.textContent=err||'';if(err){sound('error');return}field.value='';add(r.entry);sound('join')})};
+ socket.on('board-state',state=>{dm=state.dm===true&&(!state.campaign||state.campaign.role==='host')});
+ socket.on('whisper-message',entry=>{if(!entry?.key)return;if(!panel.hidden&&(!dm||entry.playerId===selected)){add(entry);return}if(entry.fromDM!==dm){unread++;title();sound('chat');const note=$('status');if(note){note.textContent='Private message · open Whispers from Menu';note.hidden=false;setTimeout(()=>{if(note.textContent.startsWith('Private message ·'))note.hidden=true},3500)}}});
+ return {open}
+}

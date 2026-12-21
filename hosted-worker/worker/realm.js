@@ -25,7 +25,7 @@ const obstacle=(b,x,y)=>b.objects.some(o=>['building','wall'].includes(o.type)&&
 const roomBlocked=(x,y)=>x<.085||x>.915||y<.20||y>.94||[.17,.72].some(a=>[.33,.63].some(b=>x>a&&x<a+.11&&y>b&&y<b+.13));
 const buildingKind=b=>/inn|tavern|lodge|hotel/i.test(b?.label)?'inn':/market|shop|trader|smith|merchant/i.test(b?.label)?'shop':/temple|church|shrine|chapel/i.test(b?.label)?'temple':/hall|guild|palace/i.test(b?.label)?'hall':/library|study|school/i.test(b?.label)?'study':'home';
 export const publicPlayer=p=>({id:p.id,name:p.name,race:p.race,x:p.x,y:p.y,zone:p.zone,facing:p.facing,moving:p.moving,level:p.level,equipment:equipmentFor(p)});
-export function privateProfile(p){if(!p)return null;const {studied,quests,travelDistance,lastRest,_moveAt,_updatedAt,_lastAct,_lastJump,_lastDice,...safe}=p;return {...safe,equipment:equipmentFor(p)}}
+export function privateProfile(p){if(!p)return null;const {studied,quests,travelDistance,lastRest,_moveAt,_updatedAt,_lastAct,_lastJump,_lastDice,_lastWhisper,...safe}=p;return {...safe,equipment:equipmentFor(p)}}
 const publicExplorer=e=>({id:e.id,name:e.name,race:e.race,x:e.x,y:e.y,inside:e.inside,moving:e.moving,facing:e.facing,at:e.at});
 export function roster(s,id,live){return Object.values(s.players).filter(p=>p.id===id||live.has(p.id)&&!p.ghost).map(p=>p.id===id?privateProfile(p):publicPlayer(p))}
 const rollInt=n=>{const range=0x100000000,ceil=range-range%n,r=new Uint32Array(1);do{crypto.getRandomValues(r)}while(r[0]>=ceil);return r[0]%n+1};
@@ -80,6 +80,20 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
   const creation=s.creationRolls?.[id];if(creation&&!validateAssignment(creation.scores,d?.abilities))return no('Assign each of your six rolled scores exactly once.');
   const race=Number(d?.race),character={...newCharacter(d?.className,d?.abilities,s.rules,creation?.scores||null),id,name:text(d?.name,12)||'Player',...SPAWN,facing:'down',moving:false,race:Number.isInteger(race)&&RACES[race]?race:0,_moveAt:now,_updatedAt:now};
   if(creation){character.abilityRollLuck=creation.luck;character.originalRolls=creation.scores.slice();delete s.creationRolls[id]}s.players[id]=character;return yes({id,players:roster(s,id,live)});
+ }
+ // Private in-game DM/player threads. Never publish text in the public chat or peer DTO.
+ if(event==='whisper-history'||event==='whisper-send'){
+  if(!p)return no('Create your character first.');
+  const playerId=dm?d?.playerId:id,hostId=session.host_id;
+  if(typeof playerId!=='string'||playerId===hostId||!has(s.players,playerId)||!hostId)return no('Choose a campaign player.');
+  if(!dm&&d?.playerId&&d.playerId!==id)return no('You can only contact your own Dungeon Master.');
+  const target=s.players[playerId],history=(s.whispers||{})[playerId]||[];
+  if(event==='whisper-history')return {changed:false,ack:{history,playerId,name:target.name}};
+  const message=text(d?.message,400);if(!message)return no('Enter a message.');
+  if(now-(p._lastWhisper||0)<750)return no('Wait a moment before sending again.');
+  p._lastWhisper=now;const entry={key:uuid(),playerId,playerName:target.name,fromDM:dm,message,at:now};s.whispers??={};s.whispers[playerId]=[...history,entry].slice(-40);
+  appendEvent(s,'whisper-message',entry,playerId);appendEvent(s,'whisper-message',entry,hostId);
+  return yes({entry})
  }
  if(event==='dm-npcs-list')return dm?{changed:false,ack:{editor:s.customNpcs||[]}}:no('Dungeon Master permission required.');
  if(event==='dm-npc'){

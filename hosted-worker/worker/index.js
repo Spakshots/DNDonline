@@ -65,7 +65,7 @@ function cookieToken(req,name){return new RegExp('(?:^|;\\s*)'+name+'=([a-f0-9]{
 async function auth(req,env){
  const token=cookieToken(req,'dnd_account_session');if(!token)return null;
  return env.DB.prepare(
-  'SELECT s.token_hash,s.account_id AS client_id,s.expires_at,s.last_seen,a.username,m.campaign_id,old.campaign_id AS legacy_campaign_id,c.name AS campaign_name,c.join_code AS campaign_code,CASE WHEN c.host_account_id=a.id THEN 1 ELSE 0 END AS dm FROM dnd_account_sessions s JOIN dnd_accounts a ON a.id=s.account_id LEFT JOIN dnd_memberships old ON old.account_id=a.id LEFT JOIN dnd_session_realms sr ON sr.token_hash=s.token_hash LEFT JOIN dnd_realm_memberships m ON m.account_id=a.id AND m.campaign_id=CASE WHEN sr.token_hash IS NULL THEN old.campaign_id ELSE sr.campaign_id END LEFT JOIN dnd_campaigns c ON c.id=m.campaign_id WHERE s.token_hash=? AND s.expires_at>?'
+  'SELECT s.token_hash,s.account_id AS client_id,s.expires_at,s.last_seen,a.username,m.campaign_id,old.campaign_id AS legacy_campaign_id,c.name AS campaign_name,c.join_code AS campaign_code,c.host_account_id AS host_id,CASE WHEN c.host_account_id=a.id THEN 1 ELSE 0 END AS dm FROM dnd_account_sessions s JOIN dnd_accounts a ON a.id=s.account_id LEFT JOIN dnd_memberships old ON old.account_id=a.id LEFT JOIN dnd_session_realms sr ON sr.token_hash=s.token_hash LEFT JOIN dnd_realm_memberships m ON m.account_id=a.id AND m.campaign_id=CASE WHEN sr.token_hash IS NULL THEN old.campaign_id ELSE sr.campaign_id END LEFT JOIN dnd_campaigns c ON c.id=m.campaign_id WHERE s.token_hash=? AND s.expires_at>?'
  ).bind(await digest(token),Date.now()).first()
 }
 const landing=session=>session?'/campaign':'/account';

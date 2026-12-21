@@ -127,6 +127,11 @@ try{
  assert.equal((await form('/campaign/select',c,{realm:cc},'203.0.113.3')).headers.get('location'),'/play');
  assert.equal((await poll(c)).profile.level,6);assert((await poll(c)).profile.visited.includes('emberhaven'));
  assert.equal((await form('/campaign/host',c,{name:'No duplicate host'},'203.0.113.3')).status,409);
+ const whisper=await event(a,'whisper-send',{playerId:bid,message:'Secret test note'});assert(whisper.ack.entry);
+ assert((await poll(b)).events.some(e=>e.event==='whisper-message'&&e.data.message==='Secret test note'));assert(!(await poll(c)).events.some(e=>e.event==='whisper-message'));
+ assert((await event(b,'whisper-history',{playerId:aid})).ack.error);assert((await event(b,'whisper-history',{})).ack.history[0].message==='Secret test note');
+ assert((await event(b,'whisper-send',{message:'Private reply'})).ack.entry);assert((await event(a,'whisper-history',{playerId:bid})).ack.history[1].message==='Private reply');
+ assert((await event(a,'whisper-history',{playerId:C.ack.id})).ack.error);assert(!(await poll(c)).events.some(e=>e.event==='whisper-message'));
  const privateId='private_test';
  await event(a,'board-update',{action:'upsert',object:{id:privateId,type:'text',x:.5,y:.4,label:'Secret',hidden:true,color:'gold'}});
  const concurrent=await Promise.all([
@@ -260,6 +265,12 @@ try{
 assert(late.ack.id);assert.equal(late.snapshot.board.campaign.role,'player');assert.equal(late.snapshot.board.campaign.code,undefined);
  const hostGate=null,hostAgain=ck(await form('/account/login',hostGate,{username:'asteracct',password:'Fixture-Pass-1234',remember:'1'},'203.0.113.1'));assert.equal((await form('/campaign/select',hostAgain,{realm:ca},'203.0.113.1')).status,303);
 
+ // A same-realm bystander must see neither the whisper payload nor another player's thread.
+ const privateNow=await event(hostAgain,'whisper-send',{playerId:bid,message:'Only Bela may see this.'});assert(privateNow.ack.entry);
+ assert((await poll(b2)).events.some(e=>e.event==='whisper-message'&&e.data.message==='Only Bela may see this.'));
+ assert(!JSON.stringify(await poll(d)).includes('Only Bela may see this.'));
+ assert((await event(d,'whisper-history',{playerId:bid})).ack.error);
+ assert.deepEqual((await event(d,'whisper-history',{})).ack.history,[]);
  // Character sheet access is scoped to the campaign host. Stat changes are validated,
  // persistent, and only affect the requested character.
  assert((await event(b2,'dm-character-sheet',{id:aid})).ack.error);

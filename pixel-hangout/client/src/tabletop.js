@@ -25,7 +25,24 @@ export function setupTabletop(socket,getSelf){
  $('board-close').onclick=()=>hide();
  function show(){if(open)return;open=true;$('board-shell').hidden=false;$('board-tools').hidden=!dm;$('board-explore').hidden=!state.active||!getSelf();$('board-title').textContent=dm?'Dungeon Master table':'The campaign table';$('board-explore').textContent='Explore map';document.body.dataset.board='true';socket.timeout(4000).emit('board-open',{},(e,r)=>{if(!e&&r)receive(r)});resize();frame=requestAnimationFrame(render)}
  function hide(){open=false;exploring=false;keys.clear();socket.emit('board-leave');$('board-shell').hidden=true;document.body.dataset.board='false';cancelAnimationFrame(frame)}
- $('board-explore').onclick=()=>{if(exploring){exploring=false;socket.emit('board-leave');$('board-explore').textContent='Explore map';tell('Map view');return}request('board-enter',{},r=>{if(r){exploring=true;tool='select';$('board-explore').textContent='Exit exploration';tell('WASD or arrow keys move. Click near a door or resident to interact.');canvas.focus()}})};
+ $('board-explore').onclick=()=>{if(exploring){exploring=false;socket.emit('board-leave');$('board-explore').textContent='Explore map';tell('Map view');combatControls();return}request('board-enter',{},r=>{if(r){exploring=true;tool='select';$('board-explore').textContent='Exit exploration';tell('WASD or arrow keys move. Click near a door or resident to interact.');canvas.focus();combatControls()}})};
+ let attackPending=false,attackKey='';
+ function combatControls(){
+  const a=state.objects.find(o=>o.type==='token'&&o.id===state.activeTurn&&(dm||o.ownerId===getSelf()));
+  const targets=state.objects.filter(o=>o.type==='token'&&o.id!==a?.id&&(dm||!o.hidden)&&o.hp!==0);
+  const section=$('combat-action'),hidden=!open||exploring||!state.active||!state.round||!a;
+  if(section.hidden!==hidden){section.hidden=hidden;if(open)requestAnimationFrame(resize)}
+  if(hidden)return;
+  const spent=(a.attackRound||0)>=state.round,unavailable=a.hp===0||['Incapacitated','Paralyzed','Petrified','Stunned','Unconscious'].includes(a.condition);
+  $('combat-actor').textContent=(a.label||'Token')+(spent?' · Action used':unavailable?' · Cannot act':' · Attack');
+  const key=JSON.stringify(targets.map(o=>[o.id,o.label,o.ac]));
+  if(key!==attackKey){const select=$('combat-target'),previous=select.value;select.replaceChildren(new Option('Choose a target',''));for(const o of targets)select.append(new Option((o.label||'Token')+' · AC '+(o.ac??10),o.id));if(targets.some(o=>o.id===previous))select.value=previous;attackKey=key}
+  $('combat-target').disabled=spent||unavailable||attackPending;
+  $('combat-attack').disabled=spent||unavailable||attackPending||!$('combat-target').value;
+ }
+ $('combat-target').onchange=combatControls;
+ $('combat-attack').onclick=()=>{if(attackPending||!$('combat-target').value)return;attackPending=true;combatControls();request('board-attack',{attackerId:state.activeTurn,targetId:$('combat-target').value},()=>{attackPending=false;combatControls()})};
+ socket.on('board-attack-result',r=>{const line=document.createElement('div');line.className='combat-result '+(r.critical?'critical':r.hit?'hit':'miss');line.textContent=r.attack+' → '+r.target+' · '+(r.critical?'CRITICAL':r.hit?'Hit':'Miss')+' · d20 ['+r.rolls.join(', ')+'] '+(r.bonus>=0?'+':'')+r.bonus+' = '+r.total+' vs AC '+r.ac+(r.hit?' · '+r.damage+' damage · '+r.remaining+' HP':'');$('board-roll-log').prepend(line);while($('board-roll-log').children.length>12)$('board-roll-log').lastChild.remove();sound(r.hit?'join':'error')});
  function receive(s){const was=state.active;state=s;if(!state.objects)state.objects=[];$('board-open').hidden=!(dm||s.active);$('board-explore').hidden=!s.active||!getSelf();$('board-share').textContent=s.active?'Close map to players':'Open map to players';$('board-grid').value=s.grid||24;if(dm&&typeof s.notes==='string'&&document.activeElement!==$('map-notes'))$('map-notes').value=s.notes;
  if(!s.active&&!dm&&open)hide();if(s.active&&!was&&!dm&&getSelf())tell('The DM opened a battle map. Use Menu → Open battle map.');if(selected&&!s.objects.some(o=>o.id===selected))selected=null;
  const active=s.activeTurn,round=s.round||0,order=s.turns||[];
@@ -38,6 +55,7 @@ export function setupTabletop(socket,getSelf){
  $('turn-list').replaceChildren();for(const t of order){const row=document.createElement('div');row.className='initiative-chip';row.classList.toggle('current',t.id===active);if(t.id===active)row.setAttribute('aria-current','step');row.textContent=(state.objects.find(o=>o.id===t.id)?.label||'Token')+' · '+t.initiative;$('turn-list').append(row)}
  const own=state.objects.find(o=>o.type==='token'&&!o.hidden&&o.ownerId===getSelf());if(!dm&&own&&open&&!exploring&&s.active){const turn=round?(active===own.id?'Your turn · '+(Math.max(0,Math.floor((own.speed??30)/(own.condition==='Prone'?10:5))-(own.moveRound===round?(own.moveSpent||0):0))*5)+' ft remaining':'Waiting for your turn'):'Drag your token to move';tell(turn)}
  if(dm&&selected&&!s.objects.some(o=>o.id===selected))selected=null;if(!selected)tokenEditor.hidden=true;
+ combatControls();
  if(round&&!active){const row=document.createElement('div');row.className='initiative-chip';row.textContent='Waiting for the DM';$('turn-list').append(row)}
  }
  socket.on('board-state',receive);socket.on('board-explorers',p=>{people=p;local=people.find(v=>v.id===getSelf())||null});socket.on('board-map',url=>{if(!url){map=null;resize();return}const i=new Image();i.onload=()=>{map=i;resize()};i.src=url});socket.on('board-roll',r=>{const p=document.createElement('div');p.textContent=(r.private?'Private · ':'')+r.dice.length+'d'+r.sides+' ['+r.dice.join(', ')+'] '+(r.modifier>=0?'+':'')+r.modifier+' = '+r.total;$('board-roll-log').prepend(p);while($('board-roll-log').children.length>12)$('board-roll-log').lastChild.remove();sound('join')});
@@ -56,10 +74,11 @@ export function setupTabletop(socket,getSelf){
   for(const p of state.roster||[])select.append(new Option(p.name+' · Lv. '+p.level+' '+p.className,p.id));
   if(o.ownerId&&!Array.from(select.options).some(p=>p.value===o.ownerId))select.append(new Option('Assigned character (offline)',o.ownerId));
   select.value=o.ownerId||'';
-  $('token-hp').value=o.hp??10;$('token-maxhp').value=o.maxHp??10;$('token-ac').value=o.ac??10;$('token-speed').value=o.speed??30;$('token-condition').value=o.condition||'None';
+  $('token-hp').value=o.hp??10;$('token-maxhp').value=o.maxHp??10;$('token-ac').value=o.ac??10;$('token-speed').value=o.speed??30;$('token-condition').value=o.condition||'None';$('npc-attack-editor').hidden=!!o.ownerId;$('attack-bonus').value=o.attackBonus??3;$('attack-die').value=o.attackDie??6;$('attack-damage').value=o.attackDamage??1;$('attack-range').value=o.attackRange??5;
  }
  $('refresh-roster').onclick=()=>request('board-open',{},r=>{if(r){receive(r);editToken()}});
  $('assign-token').onclick=()=>{if(selected)update({action:'assign-token',id:selected,ownerId:$('token-owner').value||null},r=>{if(r){sound('join');const updated=state.objects.find(o=>o.id===selected);if(updated)$('board-label').value=updated.label;tell('Token controller updated.')}})};
+ $('save-token-attack').onclick=()=>{if(selected)update({action:'token-attack-config',id:selected,bonus:Number($('attack-bonus').value),die:Number($('attack-die').value),damage:Number($('attack-damage').value),range:Number($('attack-range').value)},r=>{if(r){sound('choose');tell('Attack saved.')}})};
  $('save-token-stats').onclick=()=>{if(selected)update({action:'token-stats',id:selected,hp:Number($('token-hp').value),maxHp:Number($('token-maxhp').value),ac:Number($('token-ac').value),speed:Number($('token-speed').value),condition:$('token-condition').value},r=>{if(r){sound('choose');tell('Token statistics saved.')}})};
  $('board-delete').onclick=()=>{if(selected){update({action:'delete',id:selected});selected=null;editToken()}};
  $('board-save-object').onclick=()=>{const o=state.objects.find(o=>o.id===selected);if(o)update({action:'upsert',object:{...o,label:$('board-label').value,color:$('board-color').value,hidden:$('board-private').checked}})};

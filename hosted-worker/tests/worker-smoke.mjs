@@ -106,6 +106,11 @@ try{
  assert((await event(b,'board-update',{action:'token-stats',id:'turn_a',hp:999,maxHp:999,ac:40,condition:'None'})).ack.error);
  assert((await event(b,'board-token-move',{id:'turn_b',x:.6,y:.6})).ack.error);
  assert((await event(a,'board-update',{action:'turn-step',step:'next'})).ack.ok);
+ assert((await event(a,'board-update',{action:'token-stats',id:'turn_b',hp:100,maxHp:100,ac:10,condition:'None'})).ack.ok);
+ assert((await event(b,'board-attack',{attackerId:'turn_b',targetId:'turn_a'})).ack.error);
+ assert((await event(b,'board-attack',{attackerId:'turn_a',targetId:'turn_secret'})).ack.error);
+ const attempts=await Promise.all([event(b,'board-attack',{attackerId:'turn_a',targetId:'turn_b'}),event(b,'board-attack',{attackerId:'turn_a',targetId:'turn_b'})]);assert.equal(attempts.filter(x=>x.ack.ok).length,1);
+ const combat=(await poll(a)).events.filter(e=>e.event==='board-attack-result');assert.equal(combat.length,1);assert.equal((await poll(a)).board.objects.find(o=>o.id==='turn_b').hp,100-combat[0].data.damage);
  assert((await event(b,'board-token-move',{id:'turn_a',x:.625,y:.5})).ack.ok);
  assert((await event(b,'board-token-move',{id:'turn_a',x:.8,y:.5})).ack.error);
  assert((await event(a,'board-update',{action:'turn-step',step:'next'})).ack.ok);

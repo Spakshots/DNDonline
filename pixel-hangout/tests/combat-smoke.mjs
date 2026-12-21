@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {resolveAttack,setTokenAttack,attackProfile} from '../shared/tabletop-tokens.js';
+import {newCharacter} from '../shared/rules.js';
+const p=newCharacter('Fighter'),a={id:'a',label:'Fighter',type:'token',ownerId:'p',x:.5,y:.5,hp:10,maxHp:10},t={id:'b',type:'token',label:'Goblin',x:.5,y:.5,hp:20,maxHp:20,ac:18},b={active:true,grid:24,round:1,activeTurn:'a'};
+const dice=(...n)=>s=>{const x=n.shift();assert(x>=1&&x<=s);return x;};
+assert.equal(attackProfile(a,p).name,'Longsword');
+assert(resolveAttack(b,a,t,'different',false,p,dice(20)).error);
+assert(resolveAttack(b,a,{...t,hidden:true},'p',false,p,dice(20)).error);
+assert(resolveAttack(b,a,{...t,x:1},'p',false,p,dice(20)).error);
+let r=resolveAttack(b,a,t,'p',false,p,dice(1));assert(!r.hit);assert.equal(t.hp,20);
+assert(resolveAttack(b,a,t,'p',false,p,dice(20)).error);
+b.round++;r=resolveAttack(b,a,t,'p',false,p,dice(20,8,8));assert(r.critical);assert.equal(r.damage,18);assert.equal(t.hp,2);
+b.round++;r=resolveAttack(b,a,t,'p',false,p,dice(20,8,8));assert.equal(t.hp,0);assert(r.hit);
+b.round++;assert(resolveAttack(b,a,t,'p',false,p,dice(20)).error);
+assert(setTokenAttack(a,{die:8,range:5,damage:3,bonus:3}));
+assert(!setTokenAttack(t,{die:8,range:5,damage:3,bonus:3}));
+assert.equal(attackProfile(t,null).die,8);
+console.log('PASS: attack ownership, hidden targets, range, natural 1, critical damage, one action, zero HP and DM attack configuration');

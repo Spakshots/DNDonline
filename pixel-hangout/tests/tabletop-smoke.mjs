@@ -38,6 +38,12 @@ try{
  assert((await turn({action:'token-stats',id:'visible_one',hp:28,maxHp:12,ac:15,condition:'None'})).error);
  assert((await req(player,'board-token-move',{id:'visible_two',x:.6,y:.6})).error);
  assert((await turn({action:'turn-step',step:'next'})).ok);
+ assert((await turn({action:'token-stats',id:'visible_two',hp:100,maxHp:100,ac:10,condition:'None'})).ok);
+ assert((await turn({action:'token-attack-config',id:'visible_two',die:8,bonus:4,damage:2,range:5})).ok);
+ assert((await req(player,'board-attack',{attackerId:'visible_two',targetId:'visible_one'})).error);
+ assert((await req(player,'board-attack',{attackerId:'visible_one',targetId:'secret_turn'})).error);
+ const hit=once(dm,'board-attack-result');assert((await req(player,'board-attack',{attackerId:'visible_one',targetId:'visible_two'})).ok);const result=await hit;assert.equal(result.weapon,'Longsword');assert.equal(result.remaining,100-result.damage);
+ assert((await req(player,'board-attack',{attackerId:'visible_one',targetId:'visible_two'})).error);
  assert((await req(player,'board-token-move',{id:'visible_one',x:.625,y:.5})).ok);
  assert((await req(player,'board-token-move',{id:'visible_one',x:.8,y:.5})).error);
  assert((await turn({action:'turn-step',step:'next'})).ok);

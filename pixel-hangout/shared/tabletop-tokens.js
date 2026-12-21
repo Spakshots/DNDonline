@@ -2,7 +2,7 @@
 export const tokenRoster=players=>players.map(p=>({id:p.id,name:p.name,race:p.race,level:p.level,className:p.className}));
 const integer=(x,a,b)=>Number.isInteger(x)&&x>=a&&x<=b;
 export function preserveTokenFields(item,previous){
- if(item.type==='token'&&previous?.type==='token')for(const key of ['ownerId','race','hp','maxHp','ac','speed','condition','moveRound','moveSpent'])if(previous[key]!==undefined)item[key]=previous[key];
+ if(item.type==='token'&&previous?.type==='token')for(const key of ['ownerId','race','hp','maxHp','ac','speed','condition','moveRound','moveSpent','attackRound','attackDie','attackRange','attackBonus','attackDamage'])if(previous[key]!==undefined)item[key]=previous[key];
  return item;
 }
 export function assignToken(o,p,ownerId,objects){
@@ -32,4 +32,50 @@ export function moveToken(b,o,ownerId,d){
   o.moveRound=b.round;o.moveSpent=spent+cells;
  }
  o.x=x;o.y=y;return null;
+}
+
+// Basic SRD 5.2.1 attack rolls adapted to one action per token per round.
+// Character starter equipment is server-owned; NPCs use DM-configured attacks.
+import {CLASSES,modifier,proficiency} from './rules.js';
+const WEAPONS={
+ Greataxe:[12,'STR',5],Rapier:[8,'finesse',5],Mace:[6,'STR',5],
+ Quarterstaff:[6,'STR',5],Longsword:[8,'STR',5],Longbow:[8,'DEX',150],Dagger:[4,'finesse',5]
+};
+export function attackProfile(o,p){
+ if(p&&CLASSES[p.className]){
+  const name=CLASSES[p.className].gear;
+  const [die,ability,range]=WEAPONS[name]||[4,'STR',5];
+  const mod=ability==='finesse'?Math.max(modifier(p.abilities.STR),modifier(p.abilities.DEX)):modifier(p.abilities[ability]);
+  return {name,die,range,bonus:mod+proficiency(p.level),damage:mod};
+ }
+ return {name:'Attack',die:o.attackDie??6,range:o.attackRange??5,bonus:o.attackBonus??3,damage:o.attackDamage??1};
+}
+export function setTokenAttack(o,d){
+ if(o?.type!=='token'||o.ownerId)return 'Select a DM-controlled token.';
+ if(![4,6,8,10,12].includes(d.die)||!integer(d.range,5,600)||d.range%5||!integer(d.bonus,-10,30)||!integer(d.damage,-10,30))return 'Invalid attack configuration.';
+ Object.assign(o,{attackDie:d.die,attackRange:d.range,attackBonus:d.bonus,attackDamage:d.damage});return null;
+}
+const unable=['Incapacitated','Paralyzed','Petrified','Stunned','Unconscious'];
+export function resolveAttack(b,a,t,actor,dm,owner,roll){
+ if(!b.active||!b.round||!a||a.type!=='token'||a.id!==b.activeTurn)return {error:'Wait for the attacking token’s turn.'};
+ if(!dm&&(a.hidden||a.ownerId!==actor))return {error:'You can only attack with your own visible token.'};
+ if(!t||t.type!=='token'||t.id===a.id||(!dm&&t.hidden))return {error:'Choose a valid target.'};
+ if(a.hp===0||unable.includes(a.condition))return {error:'This token cannot act.'};
+ if(t.hp===0)return {error:'That target is already at zero HP.'};
+ if((a.attackRound||0)>=b.round)return {error:'This token already attacked this round.'};
+ const profile=attackProfile(a,owner),n=b.grid||24;
+ const distance=Math.max(Math.abs(Math.round(a.x*n)-Math.round(t.x*n)),Math.abs(Math.round(a.y*n)-Math.round(t.y*n)))*5;
+ if(distance>profile.range)return {error:'Target is out of range ('+distance+' ft).'};
+ const advantage=(['Blinded','Paralyzed','Petrified','Stunned','Unconscious','Restrained'].includes(t.condition)||a.condition==='Invisible'||(t.condition==='Prone'&&distance<=5));
+ const disadvantage=(['Blinded','Poisoned','Prone','Restrained','Frightened'].includes(a.condition)||t.condition==='Invisible'||(t.condition==='Prone'&&distance>5));
+ const mode=advantage===disadvantage?'normal':advantage?'advantage':'disadvantage';
+ const rolls=mode==='normal'?[roll(20)]:[roll(20),roll(20)],natural=mode==='advantage'?Math.max(...rolls):mode==='disadvantage'?Math.min(...rolls):rolls[0];
+ const ac=t.ac??10,total=natural+profile.bonus,hit=natural!==1&&(natural===20||total>=ac);
+ const critical=hit&&(natural===20||(['Paralyzed','Unconscious'].includes(t.condition)&&distance<=5));
+ const damageDice=hit?Array.from({length:critical?2:1},()=>roll(profile.die)):[];
+ const damage=hit?Math.max(0,damageDice.reduce((s,x)=>s+x,profile.damage)):0;
+ const previous=t.hp??10;
+ a.attackRound=b.round;
+ if(hit){t.maxHp=t.maxHp??10;t.ac=ac;t.hp=Math.max(0,previous-damage)}
+ return {attack:a.label||'Token',target:t.label||'Token',weapon:profile.name,rolls,natural,mode,bonus:profile.bonus,total,ac,hit,critical,damage,damageDice,remaining:t.hp??previous};
 }

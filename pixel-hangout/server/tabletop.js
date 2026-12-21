@@ -1,6 +1,6 @@
 // Shared virtual tabletop. All privileged actions require authenticated server-side role.
 import {createHash,randomBytes,randomInt,timingSafeEqual} from 'node:crypto';
-import {tokenRoster,preserveTokenFields,assignToken,setTokenStats,moveToken} from '../shared/tabletop-tokens.js';
+import {tokenRoster,preserveTokenFields,assignToken,setTokenStats,moveToken,setTokenAttack,resolveAttack} from '../shared/tabletop-tokens.js';
 import {normalizeTurns,reconcileInitiative,changeTurn,visibleInitiative} from '../shared/initiative.js';
 import {boardNpcPosition} from '../shared/board-npc.js';
 import {SERVICES,service} from '../shared/rules.js';
@@ -71,9 +71,19 @@ export function attachTabletop(io,{getPlayer=()=>null,getPlayers=()=>[]}={}){
    }else if(d?.action==='turns'&&Array.isArray(d.turns)&&d.turns.length<=100){turns=normalizeTurns(d.turns,[...objects.values()])}
    else if(d?.action==='assign-token'){const error=assignToken(objects.get(d.id),getPlayer(d.ownerId),d.ownerId,[...objects.values()]);if(error)return ack({error})}
    else if(d?.action==='token-stats'){const error=setTokenStats(objects.get(d.id),d);if(error)return ack({error})}
-   else if(d?.action==='turn-step'&&['next','previous','reset'].includes(d.step)){const b=initiative();if(!changeTurn(b,d.step))return ack({error:'No turn in that direction'});syncInitiative(b);if(d.step==='reset')for(const o of objects.values()){delete o.moveRound;delete o.moveSpent}}
+   else if(d?.action==='token-attack-config'){const error=setTokenAttack(objects.get(d.id),d);if(error)return ack({error})}
+   else if(d?.action==='turn-step'&&['next','previous','reset'].includes(d.step)){const b=initiative();if(!changeTurn(b,d.step))return ack({error:'No turn in that direction'});syncInitiative(b);if(d.step==='reset')for(const o of objects.values()){delete o.moveRound;delete o.moveSpent;delete o.attackRound}}
    else return ack({error:'Invalid board action'});
    syncInitiative();sync();ack({ok:true});
+  });
+  s.on('board-attack',(d,ack)=>{
+   if(typeof ack!=='function')return;
+   const p=getPlayer(s.id);if(!p)return ack({error:'Join the realm first'});
+   const a=objects.get(d?.attackerId),t=objects.get(d?.targetId);
+   const result=resolveAttack({active,grid,round,activeTurn},a,t,p.id,!!s.data.dm,a?.ownerId?getPlayer(a.ownerId):null,n=>randomInt(1,n+1));
+   if(result.error)return ack(result);sync();
+   if(a.hidden||t.hidden){for(const socket of io.sockets.sockets.values())if(socket.data.dm)socket.emit('board-attack-result',result)}else io.emit('board-attack-result',result);
+   ack({ok:true});
   });
   s.on('board-token-move',(d,ack)=>{if(typeof ack!=='function')return;const p=getPlayer(s.id);if(!p)return ack({error:'Join the realm first'});const error=moveToken({active,grid,round,activeTurn},objects.get(d?.id),p.id,d);if(error)return ack({error});sync();ack({ok:true})});
   s.on('board-enter',(_,ack)=>{

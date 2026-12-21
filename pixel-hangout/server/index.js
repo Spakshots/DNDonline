@@ -61,7 +61,7 @@ io.on('connection', (socket) => {
     if (!player || !Number.isFinite(x) || !Number.isFinite(y) || !canStand(x,y,player.zone)|| (zone && zone!==player.zone)) return;
     if (!FACING.includes(facing)) return;
     const hunger=player.hunger;travel(player,Math.hypot(x-player.x,y-player.y));Object.assign(player,{x,y,facing,moving:Boolean(moving)});if(hunger!==player.hunger)socket.emit('profile',profilePlayer(player));
-    const now=Date.now();if(!player.ghost&&activeBigotTax(player,now)!==1&&now-(player._lastAvoidance||0)>=650){player._lastAvoidance=now;const r=applyNpcConductMotion(player,customNpcs,npcMotions,now,'avoid');if(r.changed.length)broadcastNpcMotion(player.zone)}
+    const now=Date.now();if(!player.ghost&&activeBigotTax(player,now)!==1&&now-(player._lastAvoidance||0)>=350){player._lastAvoidance=now;const r=applyNpcConductMotion(player,customNpcs,npcMotions,now,'avoid');if(r.changed.length)broadcastNpcMotion(player.zone)}
     if(!player.ghost)socket.to('world').emit('player', publicPlayer(player));
   });
 

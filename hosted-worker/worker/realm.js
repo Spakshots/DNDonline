@@ -288,7 +288,7 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
  if(event==='move'){
   if(!dir.has(d?.facing)||d.zone&&d.zone!==p.zone||!Number.isFinite(d.x)||!Number.isFinite(d.y)||!legalMove(p,d.x,d.y,now))return no('Invalid movement',{correction:publicPlayer(p)});
   travel(p,Math.hypot(d.x-p.x,d.y-p.y));Object.assign(p,{x:d.x,y:d.y,facing:d.facing,moving:!!d.moving,_moveAt:now,_updatedAt:now});
-  if(!p.ghost&&activeBigotTax(p,now)!==1&&!b.explorers[id]&&now-(p._lastAvoidance||0)>=650){s.npcMotions??={};p._lastAvoidance=now;applyNpcConductMotion(p,s.customNpcs||[],s.npcMotions,now,'avoid')}
+  if(!p.ghost&&activeBigotTax(p,now)!==1&&!b.explorers[id]&&now-(p._lastAvoidance||0)>=350){s.npcMotions??={};p._lastAvoidance=now;applyNpcConductMotion(p,s.customNpcs||[],s.npcMotions,now,'avoid')}
   return yes();
  }
  if(event==='interact'){const q=findInteraction(p.zone,d?.id,p.x,p.y);if(!q||!canStand(...q.arrival,q.destination))return no('Move closer');Object.assign(p,{zone:q.destination,x:q.arrival[0],y:q.arrival[1],moving:false,facing:'down',_moveAt:now,_updatedAt:now});const notice=explore(p,p.zone);return yes({player:privateProfile(p),notice})}

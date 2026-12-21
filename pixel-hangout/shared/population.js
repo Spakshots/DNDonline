@@ -160,7 +160,7 @@ export function avoidanceStep(zone,start,speaker,max=78){
 const motionNav=new Map();
 function navForMotion(zone){if(!motionNav.has(zone))motionNav.set(zone,navigation(zone));return motionNav.get(zone)}
 const atPoint=p=>({x:p.x,y:p.y});
-const walkSegments=(points,speed)=>points.slice(1).map((b,i)=>({a:atPoint(points[i]),b:atPoint(b),dir:direction(points[i],b),ms:distance(points[i],b)/speed*1000,moving:true})).filter(s=>s.ms>0);
+const walkSegments=(points,speed)=>points.slice(1).map((b,i)=>({a:atPoint(points[i]),b:atPoint(b),dir:direction(points[i],b),ms:distance(points[i],b)/(typeof speed==='function'?speed(points[i],b):speed)*1000,moving:true})).filter(s=>s.ms>0);
 const totalTime=ss=>ss.reduce((n,s)=>n+s.ms,0);
 const still=(p,ms)=>({a:atPoint(p),b:atPoint(p),dir:'down',ms,moving:false});
 function sampleSegments(ss,t){for(const s of ss){if(t<s.ms){const f=s.moving?t/s.ms:0;return {x:s.a.x+(s.b.x-s.a.x)*f,y:s.a.y+(s.b.y-s.a.y)*f,facing:s.dir,moving:s.moving}}t-=s.ms}const s=ss.at(-1);return s?{...s.b,facing:s.dir,moving:false}:null}
@@ -177,6 +177,12 @@ function routesFrom(zone,start,maxSteps=12){
  const routeTo=id=>{const path=[];for(let k=id;k!==null;k=parent.get(k))path.push(atPoint(nodes.get(k)));return [atPoint(start),...path.reverse()].filter((p,i,a)=>!i||distance(p,a[i-1])>.5)};
  return {nodes,gates,q,depth,routeTo}
 }
+// Magnetic distance response: near contact is a sprint; distant NPCs slow to a walk.
+export function conductFleeSpeed(distancePx,mode='avoid'){
+ const radius=mode==='panic'?130:80,low=mode==='panic'?74:42;
+ const pressure=Math.max(0,Math.min(1,1-distancePx/radius));
+ return low+(100-low)*Math.pow(pressure,1.18)
+}
 export function planConductMotion(zone,n,start,speaker,now,mode='panic'){
  const r=routesFrom(zone,start,mode==='panic'?11:8);if(!r)return null;
  const currentDistance=distance(start,speaker),candidates=r.q.map(k=>({k,p:r.nodes.get(k),depth:r.depth.get(k)})).filter(v=>v.depth>=2&&!nearGate(v.p,r.gates,22));
@@ -185,7 +191,7 @@ export function planConductMotion(zone,n,start,speaker,now,mode='panic'){
  scored.sort((a,b)=>b.score-a.score||a.depth-b.depth||a.k-b.k);
  const winner=scored.find(v=>distance(v.p,speaker)>=currentDistance+8)||scored.find(v=>v.depth>=3&&distance(v.p,speaker)>=currentDistance-8);if(!winner)return null;
  const route=r.routeTo(winner.k),end=route.at(-1),stationary=n.resident||!n.segments&&['Merchant','Innkeeper','Priest','Craftsperson'].includes(n.role);
- let segments=walkSegments(route,mode==='panic'?74:42),loop=[];
+ let segments=walkSegments(route,(a,b)=>conductFleeSpeed(distance({x:(a.x+b.x)/2,y:(a.y+b.y)/2},speaker),mode)),loop=[];
  if(stationary){const home=n.segments?npcPosition(n,now):n;const returnRoute=[...route].reverse();if(distance(returnRoute.at(-1),home)>.5&&clearSegment(zone,returnRoute.at(-1),home))returnRoute.push(atPoint(home));segments.push(still(end,Math.max(400,4200-totalTime(segments))),...walkSegments(returnRoute,46));}
  else{
   // Continue on a fresh wandering loop anchored at the new location, never at the old start.
@@ -203,7 +209,7 @@ export function nearbyConductActors(p,custom=[],motions={},now=Date.now(),radius
 export function applyNpcConductMotion(p,custom,motions,now,mode){
  const isAvoid=mode==='avoid',heard=nearbyConductActors(p,custom,motions,now,isAvoid?80:130,isAvoid);
  const changed=[];
- for(const {npc,pos} of heard){const current=motions[npc.id];if(isAvoid&&current&&now-current.at<550)continue;
+ for(const {npc,pos} of heard){const current=motions[npc.id];if(isAvoid&&current&&now-current.at<300)continue;
   const motion=planConductMotion(p.zone,npc,pos,p,now,mode);if(motion){motions[npc.id]=motion;changed.push(npc.id)}}
  return {heard:heard.map(o=>o.npc.id),changed}
 }

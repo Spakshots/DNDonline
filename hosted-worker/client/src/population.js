@@ -86,9 +86,9 @@ export class PopulationView {
    const clock=n.motionClock,delay=now-110,advance=Math.min(Math.max(0,delay-clock.t),dt*(clock.t<delay-300?1.35:1));
    const p=motionPosition(motion,clock.t+advance),dx=p.x-box.x,dy=p.y-box.y,d=Math.hypot(dx,dy);
    // Catch up at walking speed rather than snapping on receipt of a new route.
-   const step=Math.min(d,dt*.10),x=d?box.x+dx*step/d:box.x,y=d?box.y+dy*step/d:box.y;
+   const step=Math.min(d,dt*.14),x=d?box.x+dx*step/d:box.x,y=d?box.y+dy*step/d:box.y;
    if(canStand(x,y,this.zone)){box.setPosition(x,y).setDepth(y);if(d<Math.max(3,dt*.15))clock.t+=advance}
-   const dir=d>1?(Math.abs(dx)>Math.abs(dy)?'side':dy<0?'up':'down'):(p.facing==='left'||p.facing==='right'?'side':p.facing);sprite.setFlipX(d>1?dx<0:p.facing==='left');sprite.setFrame(d>1||p.moving?dir+Math.floor(now/125)%4:dir+'Idle0');
+   const dir=d>1?(Math.abs(dx)>Math.abs(dy)?'side':dy<0?'up':'down'):(p.facing==='left'||p.facing==='right'?'side':p.facing);sprite.setFlipX(d>1?dx<0:p.facing==='left');sprite.setFrame(d>1||p.moving?dir+Math.floor(now/Math.max(75,170-step/Math.max(1,dt)*600))%4:dir+'Idle0');
    return true
   }
   n.motionClock=null;return false

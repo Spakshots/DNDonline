@@ -1,5 +1,6 @@
 // Shared virtual tabletop. All privileged actions require authenticated server-side role.
 import {createHash,randomBytes,randomInt,timingSafeEqual} from 'node:crypto';
+import {controlEnemy} from '../shared/possession.js';
 import {triggerTransition} from '../shared/event-triggers.js';
 import {environmentFor} from '../shared/environment.js';
 import {visibleAbilities} from '../shared/custom-abilities.js';
@@ -52,6 +53,7 @@ export function attachTabletop(io,{getPlayer=()=>null,getPlayers=()=>[]}={}){
    attempts.delete(key);s.data.dm=true;ack({ok:true});s.emit('board-state',snapshot(true,s.id));s.emit('board-map',image);
   });
   s.on('board-open',(_,ack)=>{if(typeof ack==='function')ack(snapshot(!!s.data.dm,s.id));s.emit('board-map',image)});
+  s.on('dm-enemy-control',(d,ack)=>{if(typeof ack!=='function'||!requireDM(s,ack))return;const b={active,grid,round,activeTurn,turns,objects:[...objects.values()],encounter};const r=controlEnemy(b,Object.fromEntries(getPlayers().map(p=>[p.id,p])),s.id,true,d,n=>randomInt(1,n+1));if(r.error)return ack(r);if(r.actionResult)io.emit('board-action-result',r.actionResult);if(r.attackResult)io.emit('board-attack-result',r.attackResult);sync();ack({enemy:r.enemy,message:r.message})});
   s.on('dm-trigger',(d,ack)=>{
    if(typeof ack!=='function'||!requireDM(s,ack))return;
    const board={active,grid,round,activeTurn,turns,objects:[...objects.values()],encounter,encounterDraft,environment};

@@ -50,7 +50,7 @@ export class PopulationView {
   }
  }
  setCustom(list){const relevant=list.filter(n=>n.zone===this.zone);for(const old of this.custom.slice())if(!relevant.some(n=>n.id===old.npc.id&&n.race===old.npc.race)){old.box.destroy();this.custom.splice(this.custom.indexOf(old),1)}
-  for(const npc of relevant){const old=this.custom.find(n=>n.npc.id===npc.id);if(old){old.npc=npc;old.box.setPosition(npc.x,npc.y).setDepth(npc.y);continue}const race=RACES[npc.race]||RACES[0],shadow=this.scene.add.ellipse(0,-1,15,4,0x1a3329,.32),sprite=this.scene.add.sprite(0,0,'race'+npc.race,'downIdle0').setOrigin(.5,.95).setScale(race.size*.79),box=this.scene.add.container(npc.x,npc.y,[shadow,sprite]).setDepth(npc.y);this.custom.push({npc,box,sprite})}}
+  for(const npc of relevant){const old=this.custom.find(n=>n.npc.id===npc.id);if(old){old.npc=npc;continue}const race=RACES[npc.race]||RACES[0],shadow=this.scene.add.ellipse(0,-1,15,4,0x1a3329,.32),sprite=this.scene.add.sprite(0,0,'race'+npc.race,'downIdle0').setOrigin(.5,.95).setScale(race.size*.79),box=this.scene.add.container(npc.x,npc.y,[shadow,sprite]).setDepth(npc.y);this.custom.push({npc,box,sprite})}}
  setClaims(ids){
   if(!Array.isArray(ids))return;
   // Never reset an already-open cache on a stale private-profile packet.
@@ -78,7 +78,7 @@ export class PopulationView {
    sprite.setFrame(p.moving?dir+phase:dir+'Idle'+(this.scene.reduced?0:phase)).setFlipX(p.facing==='left');
    box.setPosition(p.x,p.y).setDepth(p.y);
   }
-  for(const {npc,sprite} of this.custom){const dir=npc.facing==='left'||npc.facing==='right'?'side':npc.facing||'down',phase=this.scene.reduced?0:Math.floor(now/600)%4;sprite.setFrame(dir+'Idle'+phase).setFlipX(npc.facing==='left')}
+  for(const {npc,sprite,box} of this.custom){const dir=npc.facing==='left'||npc.facing==='right'?'side':npc.facing||'down',walk=now-(npc.movedAt||0)<400||Math.hypot(box.x-npc.x,box.y-npc.y)>1,phase=this.scene.reduced?0:Math.floor(now/(walk?160:600))%4;sprite.setFrame(walk?dir+phase:dir+'Idle'+phase).setFlipX(npc.facing==='left');if(Math.hypot(box.x-npc.x,box.y-npc.y)>60)box.setPosition(npc.x,npc.y);else box.setPosition(box.x+(npc.x-box.x)*.2,box.y+(npc.y-box.y)*.2);box.setDepth(box.y)}
   for(const c of this.caches){
    const g=c.sparkle;g.clear();if(this.scene.reduced)continue;
    if(c.open){

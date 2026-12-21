@@ -38,7 +38,7 @@ export function editNpc(list,action,raw,id,generate){
  const npc=validNpcPayload(raw,id||'npc-'+generate(),list);if(!npc)return {error:'Choose a valid name, location, appearance, dialogue, clear location and valid shop/quest values.'};
  if(found<0)list.push(npc);else list[found]=npc;return {message:npc.name+' saved.',npc}
 }
-export function publicNpc(n){return {id:n.id,zone:n.zone,x:n.x,y:n.y,race:n.race,role:n.role,facing:n.facing||'down'}}
+export function publicNpc(n){return {id:n.id,zone:n.zone,x:n.x,y:n.y,race:n.race,role:n.role,facing:n.facing||'down',...(Number.isFinite(n._possessAt)?{movedAt:n._possessAt}: {})}}
 export function npcNearby(p,n,radius=44){
  if(!p||!n||p.zone!==n.zone||!point(p)||near(p,n)>radius||!canStand(p.x,p.y,p.zone))return false;
  const count=Math.max(1,Math.ceil(near(p,n)/4));for(let i=0;i<=count;i++){if(!canStand(p.x+(n.x-p.x)*i/count,p.y+(n.y-p.y)*i/count,p.zone))return false}return true;

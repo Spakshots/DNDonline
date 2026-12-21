@@ -245,3 +245,11 @@ body:has(#trigger-panel:not([hidden])) .scene-cue{top:55px}
 .spectator-caption{display:flex;justify-content:space-between;align-items:center;gap:8px;color:#ecd6a4;font-size:13px;margin:10px 0}.spectator-caption span{color:#a9d7ab;font-size:10px;text-align:right}
 #spectator-canvas{width:100%;max-height:48svh;object-fit:contain;image-rendering:pixelated;background:#142c23;border:1px solid #6f8e72;border-radius:8px}
 #spectator-status{font-size:12px;color:#ddcb9c;min-height:16px}
+#dm-possession-open{width:100%;margin-top:6px}
+#possession-panel{width:min(570px,94vw);max-height:87svh;overflow:auto;scrollbar-width:none}
+#possession-canvas{width:100%;max-height:32svh;object-fit:contain;image-rendering:pixelated;border-radius:8px;background:#142f25;border:1px solid #6c8668}
+.possession-pad{display:grid;grid-template-columns:repeat(3,42px);grid-template-rows:repeat(2,36px);justify-content:center;gap:5px;margin:9px auto}
+.possession-pad button{width:42px;min-height:36px;padding:0;font-size:19px}.possession-pad [data-possess-dir=up]{grid-column:2}.possession-pad [data-possess-dir=left]{grid-row:2;grid-column:1}.possession-pad [data-possess-dir=down]{grid-row:2;grid-column:2}.possession-pad [data-possess-dir=right]{grid-row:2;grid-column:3}
+#possession-speech:not([hidden]){display:grid;grid-template-columns:1fr auto;gap:7px}#possession-line{background:#102c22;color:#f5e4b9;min-width:0;padding:8px;border:1px solid #6c8668;border-radius:7px}#possession-combat .trigger-actions{margin-top:7px}
+#possession-status{font-size:12px;color:#dfca91;min-height:16px}
+#possession-panel button:disabled{opacity:.46;cursor:not-allowed;box-shadow:none}

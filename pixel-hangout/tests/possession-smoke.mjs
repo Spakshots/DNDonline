@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {controlNpc,controlEnemy} from '../shared/possession.js';
+import {SPAWN} from '../shared/map.js';
+const n={id:'npc-test',name:'Scout',x:SPAWN.x,y:SPAWN.y,zone:SPAWN.zone,facing:'down'},list=[n],ps={a:{id:'a',x:n.x,y:n.y,zone:n.zone},b:{id:'b',x:n.x,y:n.y,zone:'verdant'},offline:{id:'offline',x:n.x,y:n.y,zone:n.zone}},live=new Set(['a','b']);
+assert(controlNpc(list,ps,live,false,{id:n.id,action:'step',direction:'right'},1000).error);
+assert(controlNpc(list,ps,live,true,{id:'bad',action:'step',direction:'right'},1000).error);
+const old=n.x;assert(controlNpc(list,ps,live,true,{id:n.id,action:'step',direction:'right'},1000).npc);assert.equal(n.x,old+8);
+assert(controlNpc(list,ps,live,true,{id:n.id,action:'step',direction:'right'},1020).error);
+const spoken=controlNpc(list,ps,live,true,{id:n.id,action:'speak',message:'The bridge waits.'},1500);assert.deepEqual(spoken.recipients,['a']);assert.equal(spoken.speech.name,'Scout');
+const enemy={id:'enemy',type:'token',x:.5,y:.5,hp:10,maxHp:10,condition:'None',speed:30,attackRange:30,attackBonus:3,attackDamage:1,attackDie:6},hero={id:'hero',type:'token',ownerId:'a',x:.6,y:.5,hp:20,maxHp:20,ac:10,condition:'None'},board={active:true,round:1,activeTurn:'enemy',grid:20,objects:[enemy,hero],turns:[{id:'enemy'},{id:'hero'}]};
+const call=(data,dm=true)=>controlEnemy(board,ps,'host',dm,data,()=>20);
+assert(call({id:'hero',action:'step',direction:'right'}).error);assert(call({id:'enemy',action:'step',direction:'right'},false).error);
+assert(call({id:'enemy',action:'step',direction:'up'}).enemy);assert.equal(enemy.y,.45);assert.equal(enemy.moveSpent,1);
+board.activeTurn='hero';assert(call({id:'enemy',action:'step',direction:'up'}).error);board.activeTurn='enemy';
+const r=call({id:'enemy',action:'attack',targetId:'hero'});assert(r.attackResult.hit);assert(hero.hp<20);assert(call({id:'enemy',action:'attack',targetId:'hero'}).error);
+console.log('PASS: host-only NPC collision step/cooldown, local speech privacy, reject owned token possession, enemy turn/movement budget and action limits');

@@ -1,4 +1,5 @@
 // Worker-side pure realm/event logic. Used with an optimistic D1 transaction; no Node APIs.
+import {controlNpc,controlEnemy} from '../shared/possession.js';
 import {triggerTransition} from '../shared/event-triggers.js';
 import {environmentFor,validateEnvironment} from '../shared/environment.js';
 import {changeAbility,rollAbility,visibleAbilities} from '../shared/custom-abilities.js';
@@ -98,6 +99,17 @@ export function realmEvent(s,session,event,d,mapId,live,now=Date.now()){
  }
  // Read-only, in-game spectator view. No avatar movement, private profile,
  // chat, inventory, visited history, or ghosted player is exposed by this route.
+ if(event==='dm-npc-control'){
+  const r=controlNpc(s.customNpcs||[],s.players,live,dm,d,now);if(r.error)return no(r.error);
+  if(r.speech)for(const recipient of r.recipients)appendEvent(s,'npc-speech',r.speech,recipient);
+  return yes({npc:r.npc,message:r.message});
+ }
+ if(event==='dm-enemy-control'){
+  const r=controlEnemy(b,s.players,id,dm,d,rollInt);if(r.error)return no(r.error);
+  if(r.actionResult)appendEvent(s,'board-action-result',r.actionResult);
+  if(r.attackResult)appendEvent(s,'board-attack-result',r.attackResult);
+  b.revision++;return yes({enemy:r.enemy,message:r.message});
+ }
  if(event==='dm-spectate'){
   if(!dm)return no('Dungeon Master permission required.');
   const target=has(s.players,d?.id)?s.players[d.id]:null;

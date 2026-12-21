@@ -18,6 +18,13 @@ if(process.argv.includes('--seed')){
  const pal=await account('QAPal','203.0.113.31'),scout=await account('QAScout','203.0.113.32');
  for(const cookie of [pal,scout]){const r=await send('/campaign/join',{cookie,data:{code}});if(r.status!==303)throw Error('Fixture join failed')}
  for(const [cookie,name,race] of [[host,'QA DM',0],[pal,'QA Pal',1],[scout,'QA Scout',7]]){const r=await send('/api/event',{cookie,event:true,data:{event:'join',data:{name,race,className:'Fighter'},rid:'qa-seeded-character-'+race,since:0}});const j=await r.json();if(!j.ack?.id)throw Error('Fixture character failed: '+JSON.stringify(j.ack))}
+ // Optional safe, authored fixtures to exercise possession and future world backups.
+ const fixtureEvent=async(event,data,rid)=>{const r=await send('/api/event',{cookie:host,event:true,data:{event,data,rid,since:0}});const j=await r.json();if(r.status!==200||j.ack?.error)throw Error('Fixture '+event+' failed: '+JSON.stringify(j.ack));return j.ack};
+ if(process.argv.includes('--actors')){
+  await fixtureEvent('dm-npc',{action:'save',npc:{name:'Eira the Scout',dialogue:'Welcome to our little port.',role:'Scout',zone:'emberhaven',race:2,slot:0,stock:[],quest:null}},'qa-seed-npc-001');
+  await fixtureEvent('board-update',{action:'active',value:true},'qa-seed-board-001');
+  await fixtureEvent('board-update',{action:'upsert',object:{id:'qa-enemy',type:'token',x:.4,y:.4,label:'Forest scout',color:'red'}},'qa-seed-enemy-001');
+ }
  // Keep the two synthetic players online for spectator/targeted trigger tests only.
  setInterval(()=>{for(const cookie of [pal,scout])send('/api/poll',{cookie}).catch(()=>{})},10000).unref();
  console.log('QA seed: QAHost, QAPal, QAScout in one local realm.');

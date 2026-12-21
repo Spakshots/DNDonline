@@ -1,6 +1,7 @@
 import * as Phaser from '/vendor/phaser.esm.js';
 import { setupAbilityCreation } from './ability-creation.js';
 import { setupCustomNpcs } from './custom-npc-ui.js';
+import {setupPossession} from './possession-ui.js';
 import {setupSpectator} from './spectator.js';
 import {setupTriggers} from './event-trigger-ui.js';
 import {setupWhispers} from './whispers.js';
@@ -100,6 +101,7 @@ function openDMCharacter(player){
  $('dm-party-status').textContent='Loading character…';socket.timeout(5000).emit('dm-character-sheet',{id:player.id},(error,r)=>{if(error||!r?.character){$('dm-party-status').textContent=r?.error||'Could not load character.';return}dmSheet=r.character;modal('sheet-panel');sheet();$('dm-party-toggle').setAttribute('aria-expanded','false')});
 }
 let dmRoster=[],dmRosterKey='',dmBusy=false;
+const possession=setupPossession({socket,self:()=>selfId,names:()=>renamedLocations||{},onOpen:()=>{$('dm-advanced-panel').hidden=true},onClose:()=>{fillEnvironment(getEnvironment());$('dm-advanced-panel').hidden=false}});
 const spectator=setupSpectator({socket,self:()=>selfId,roster:()=>dmRoster,names:()=>renamedLocations||{},onOpen:()=>{$('dm-advanced-panel').hidden=true;$('dm-party-panel').hidden=true;$('dm-party-toggle').setAttribute('aria-expanded','false')},onClose:()=>{fillEnvironment(getEnvironment());$('dm-advanced-panel').hidden=false}});
 setupTriggers({socket,self:()=>selfId,roster:()=>dmRoster,names:()=>renamedLocations||{},onOpen:()=>{$('dm-advanced-panel').hidden=true},onClose:()=>{fillEnvironment(getEnvironment());$('dm-advanced-panel').hidden=false}});
 const whispers=setupWhispers({socket,self:()=>selfId,roster:()=>dmRoster,show:()=>{for(const id of ['dm-dropdown','dm-party-panel','inventory-panel','sheet-panel','service-panel','exploration-panel'])$(id).hidden=true;$('dm-menu').setAttribute('aria-expanded','false');$('dm-party-toggle').setAttribute('aria-expanded','false')}});
@@ -168,6 +170,7 @@ function buildingService(){drawBuildingService();modal('service-panel')}
 window.openBuildingService=buildingService;window.refreshProfile=refreshPlayer;
 window.worldLoot=(rewards,message)=>{log(message,true);status.replaceChildren(document.createTextNode('Found '));let highest='common';for(const [key,n] of Object.entries(rewards||{})){if(n>0){const gear=gearInfo(key);if(gear&&RARITIES[gear.rarity].bonus>RARITIES[highest].bonus)highest=gear.rarity;status.append(itemLabel(key,key==='gold'?n+' GP':key==='xp'?n+' XP':n+' × '+(ITEMS[key]?.name||gear?.name||key)))}}sound(highest==='common'?'join':'loot-'+highest);status.hidden=false;const value=status.textContent;setTimeout(()=>{if(status.textContent===value)status.hidden=true},4000)};
 window.worldNotice=message=>{log(message,true);show(message);setTimeout(()=>{if(status.textContent===message)status.hidden=true},3000)};
+socket.on('npc-speech',data=>{if(data?.name&&data?.message)window.worldNotice?.(data.name+': '+data.message)});
 socket.on('encounter-notice',data=>{if(data?.message)window.worldNotice?.(data.message)});
 socket.on('profile',p=>{refreshPlayer(p);const w=scene();if(w?.me&&Array.isArray(p.claimedLoot)){w.me.claimedLoot=p.claimedLoot;w.population?.setClaims(p.claimedLoot)}});
 
@@ -177,16 +180,16 @@ socket.on('disconnect',()=>{if(selfId){show('Connection lost. Reload to rejoin.'
 socket.on('chat',m=>{log(m.name+': '+m.text);scene()?.say?.(m.id,m.text);if(m.id===selfId)sound('chat')});
 socket.on('action',m=>{const action=RACES[m.race]?.actions?.[m.n];if(!action)return;log(m.name+' uses '+action,true);scene()?.act?.(m.id,action);sound('spell')});
 let lastAction=0,lastChat=0,lastJump=0;
-function jump(){if(spectator.isOpen())return;if(!selfId||!socket.connected||Date.now()-lastJump<540)return;const w=scene();if(!w?.avatars?.get(selfId)||w.travelPending)return;lastJump=Date.now();w.hop(selfId);socket.emit('jump');}
+function jump(){if(spectator.isOpen()||possession.isOpen())return;if(!selfId||!socket.connected||Date.now()-lastJump<540)return;const w=scene();if(!w?.avatars?.get(selfId)||w.travelPending)return;lastJump=Date.now();w.hop(selfId);socket.emit('jump');}
 $('jump').onclick=jump;
 socket.on('jump',m=>{if(m.id!==selfId)scene()?.hop(m.id)});
 $('character-toggle').onclick=e=>{const panel=$('action-dropdown');panel.hidden=!panel.hidden;$('character-toggle').setAttribute('aria-expanded',String(!panel.hidden));$('character-toggle').blur();};
 $('interact').onclick=()=>scene()?.interact();
-function cast(n){if(spectator.isOpen())return;if(!selfId||Date.now()-lastAction<600)return;lastAction=Date.now();socket.emit('action',n)}
+function cast(n){if(spectator.isOpen()||possession.isOpen())return;if(!selfId||Date.now()-lastAction<600)return;lastAction=Date.now();socket.emit('action',n)}
 $('chat').addEventListener('submit',e=>{e.preventDefault();const s=$('message').value.trim();if(!s)return;if(Date.now()-lastChat<600){sound('error');return}lastChat=Date.now();socket.emit('chat',s);$('message').value='';$('message').blur()});
 $('chat-toggle').onclick=()=>{const v=$('chat-body').hidden=!$('chat-body').hidden;$('chat-toggle').setAttribute('aria-expanded',String(!v))};
 document.addEventListener('keydown',e=>{
- if(spectator.isOpen()){if(e.key==='Escape')spectator.close();return}if(!$('trigger-panel').hidden){if(e.key==='Escape')$('trigger-close').click();return}if(!$('whisper-panel').hidden){if(e.key==='Escape')$('whisper-panel').hidden=true;return}if(!$('npc-editor-panel').hidden||!$('custom-npc-panel').hidden){if(e.key==='Escape'){$('npc-editor-panel').hidden=true;$('custom-npc-panel').hidden=true}return}if(!$('dm-advanced-panel').hidden){if(e.key==='Escape')$('dm-advanced-panel').hidden=true;return}if(!$('encounter-editor').hidden){if(e.key==='Escape')$('encounter-editor').hidden=true;return}if(!$('settings-panel').hidden){if(e.key==='Escape')$('settings-panel').hidden=true;return}if(!selfId||e.repeat||tabletop.isOpen()||e.ctrlKey||e.metaKey||e.altKey||e.isComposing)return;if(['inventory-panel','sheet-panel','service-panel','dm-party-panel','exploration-panel'].some(id=>!$(id).hidden)){if(e.key==='Escape'||(!$('inventory-panel').hidden&&isBinding(e,'inventory'))||(!$('exploration-panel').hidden&&isBinding(e,'map')))for(const id of ['inventory-panel','sheet-panel','service-panel','dm-party-panel','exploration-panel'])$(id).hidden=true;return;}if(document.activeElement?.matches('input,select,textarea')){if(e.key==='Escape')document.activeElement.blur();return}
+ if(possession.isOpen()){possession.handleKey(e);return}if(spectator.isOpen()){if(e.key==='Escape')spectator.close();return}if(!$('trigger-panel').hidden){if(e.key==='Escape')$('trigger-close').click();return}if(!$('whisper-panel').hidden){if(e.key==='Escape')$('whisper-panel').hidden=true;return}if(!$('npc-editor-panel').hidden||!$('custom-npc-panel').hidden){if(e.key==='Escape'){$('npc-editor-panel').hidden=true;$('custom-npc-panel').hidden=true}return}if(!$('dm-advanced-panel').hidden){if(e.key==='Escape')$('dm-advanced-panel').hidden=true;return}if(!$('encounter-editor').hidden){if(e.key==='Escape')$('encounter-editor').hidden=true;return}if(!$('settings-panel').hidden){if(e.key==='Escape')$('settings-panel').hidden=true;return}if(!selfId||e.repeat||tabletop.isOpen()||e.ctrlKey||e.metaKey||e.altKey||e.isComposing)return;if(['inventory-panel','sheet-panel','service-panel','dm-party-panel','exploration-panel'].some(id=>!$(id).hidden)){if(e.key==='Escape'||(!$('inventory-panel').hidden&&isBinding(e,'inventory'))||(!$('exploration-panel').hidden&&isBinding(e,'map')))for(const id of ['inventory-panel','sheet-panel','service-panel','dm-party-panel','exploration-panel'])$(id).hidden=true;return;}if(document.activeElement?.matches('input,select,textarea')){if(e.key==='Escape')document.activeElement.blur();return}
  if(e.key==='Enter'||isBinding(e,'chat')){e.preventDefault();$('chat-body').hidden=false;$('chat-toggle').setAttribute('aria-expanded','true');$('message').focus()}
  if(isBinding(e,'map')){e.preventDefault();openMap();return}if(isBinding(e,'inventory')){e.preventDefault();modal('inventory-panel');inventory();return}if(isBinding(e,'ability1')||isBinding(e,'ability2')){e.preventDefault();cast(isBinding(e,'ability1')?0:1)}if(isBinding(e,'interact')){e.preventDefault();scene()?.interact()}if(isBinding(e,'jump')){e.preventDefault();jump()}
 });

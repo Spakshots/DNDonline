@@ -306,6 +306,15 @@ assert(late.ack.id);assert.equal(late.snapshot.board.campaign.role,'player');ass
  assert((await event(d,'custom-npc-action',{id:createdNpc.id,action:'complete'})).ack.error);
  assert((await event(hostAgain,'dm-npc',{action:'save',id:createdNpc.id,npc:{...npcDraft,dialogue:'Quest done?',stock:[]}})).ack.npc);
  assert((await event(d,'custom-npc-action',{id:createdNpc.id,action:'complete'})).ack.error);
+ // Host controls an existing NPC without impersonating a player or moving DM avatar.
+ assert((await event(d,'dm-npc-control',{id:createdNpc.id,action:'step',direction:'right'})).ack.error);
+ assert((await event(c,'dm-npc-control',{id:createdNpc.id,action:'step',direction:'right'})).ack.error);
+ const beforeControl=(await poll(hostAgain)).profile;
+ const movedNpcDir=[['right',1,0],['left',-1,0],['down',0,1],['up',0,-1]].find(([_,dx,dy])=>Array.from({length:8},(_,i)=>canStand(createdNpc.x+dx*(i+1),createdNpc.y+dy*(i+1),createdNpc.zone)).every(Boolean));
+ assert(movedNpcDir);const steppedNpc=(await event(hostAgain,'dm-npc-control',{id:createdNpc.id,action:'step',direction:movedNpcDir[0]})).ack.npc;assert.equal(steppedNpc.x,createdNpc.x+movedNpcDir[1]*8);assert.equal(steppedNpc.y,createdNpc.y+movedNpcDir[2]*8);
+ const replicatedNpc=(await poll(d)).board.customNpcs.find(n=>n.id===createdNpc.id);assert.equal(replicatedNpc.x,steppedNpc.x);assert.equal(replicatedNpc.y,steppedNpc.y);assert.equal(replicatedNpc.name,undefined);
+ const phrase='Meet me near the door.';assert((await event(hostAgain,'dm-npc-control',{id:createdNpc.id,action:'speak',message:phrase})).ack.message);
+ assert((await poll(d)).events.some(e=>e.event==='npc-speech'&&e.data.message===phrase));assert(!JSON.stringify(await poll(c)).includes(phrase));assert.equal((await poll(hostAgain)).profile.x,beforeControl.x);
  assert((await event(hostAgain,'dm-npc',{action:'remove',id:createdNpc.id})).ack.message);assert(!(await poll(d)).board.customNpcs.some(n=>n.id===createdNpc.id));
  // Check-only lock does not block ordinary dice; host may roll checks on behalf.
  assert((await event(b2,'dm-character',{id:late.ack.id,action:'check-lock',enabled:true})).ack.error);
@@ -420,6 +429,13 @@ assert(late.ack.id);assert.equal(late.snapshot.board.campaign.role,'player');ass
  const ambush=(await sceneCall(hostAgain,'save',{trigger:{kind:'ambush',name:'Forest encounter',message:'Scouts approach.',preset:'scout',count:2,difficulty:3}})).ack.triggers.at(-1);
  const activated=await sceneCall(hostAgain,'fire',{id:ambush.id,confirm:true});assert(activated.ack.message);assert.equal((await poll(b2)).board.encounter.phase,'joining');assert.equal((await poll(c)).board.encounter.phase,'idle');
  const activeEncounter=(await poll(hostAgain)).board.encounter;assert.equal((await event(hostAgain,'encounter',{action:'end',data:{id:activeEncounter.id}})).ack.ok,true);
+ // Enemy possession operates only unowned visible tokens and retains board movement rules.
+ assert((await event(hostAgain,'board-update',{action:'upsert',object:{type:'token',id:'possessed_enemy_test',x:.125,y:.125,label:'Possession fixture'}})).ack.ok);
+ assert((await event(b2,'dm-enemy-control',{id:'possessed_enemy_test',action:'step',direction:'right'})).ack.error);
+ assert((await event(hostAgain,'dm-enemy-control',{id:'turn_a',action:'step',direction:'right'})).ack.error);
+ const enemyMove=(await event(hostAgain,'dm-enemy-control',{id:'possessed_enemy_test',action:'step',direction:'right'})).ack.enemy;assert(enemyMove&&enemyMove.x>.125);
+ assert.equal((await poll(b2)).board.objects.find(o=>o.id==='possessed_enemy_test').x,enemyMove.x);
+ assert((await event(hostAgain,'board-update',{action:'delete',id:'possessed_enemy_test'})).ack.ok);
  now+=31*24*60*60*1000;assert.equal((await req('/api/poll',{cookie:hostAgain})).status,401);
 
  console.log('PASS: invite → personal accounts → host/join, salted peppered password hashes, campaign roles and isolated maps/events/membership, private profiles, CAS concurrent markers/chat, board walk/interior/shop, server collision/travel, logout/relogin persistence beyond gate expiry, account session expiry, legacy database untouched');

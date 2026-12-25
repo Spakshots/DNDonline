@@ -1791,3 +1791,6 @@ body.playing #realm-location-tag:hover{background:#234639;border-color:#ebd4a2}b
 
 /* Explicit, collapsible host-only pending public roll controls in Player View. */
 #preview-roll-rulings{flex-shrink:0;border:1px solid #8e7953;background:#27382d;padding:6px 10px;border-radius:8px}#preview-roll-rulings[hidden]{display:none}#preview-roll-rulings>summary{color:#e9cd92;cursor:pointer;font-size:12px}#preview-roll-ruling-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:6px;max-height:30vh;overflow:auto;overscroll-behavior:contain;padding-top:6px}#preview-roll-ruling-list .roll-ruling-row{margin:0;min-width:0}
+
+/* Local experiences are searchable without burying the rest of the atlas. */
+.atlas-experience-list{display:grid;gap:5px;max-height:290px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#758d71 transparent;padding-right:3px}.atlas-experience-list .atlas-activity-row{margin:0}.atlas-experience-list .atlas-activity-row strong{min-width:0;overflow-wrap:anywhere}

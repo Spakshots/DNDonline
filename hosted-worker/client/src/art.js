@@ -1,3 +1,5 @@
+import {CROWN_FESTIVAL_ANCHORS} from './crown-festival.js';
+import {HARBOR_FOUNTAIN} from './harbor-fountain.js';
 import {paintSeaArch} from './gullrock-arch-art.js';
 import {cavernMineral,caveWallVeinPixels} from './cave-minerals.js';
 import {regionalTreeStyle,paintRegionalTree} from './regional-tree-art.js';
@@ -204,10 +206,15 @@ export function paintMap(c, includeTrees=true){
  for(let i=0;i<650;i++){const x=Math.floor(r()*W),y=336+Math.floor(r()*29);rect(c,i%3?'#b49c72':'#efcb8e',x,y,1+Math.floor(r()*2),1)}
  const harbor=zoneInfo('emberhaven');paintSettlementIdentity(c,harbor);
  // mosaic plaza and fountain in the original walkable center: flat decoration, no new collision.
- const cx=320,cy=212;rect(c,'#9f9372',cx-27,cy-27,54,54);rect(c,'#dcc69b',cx-25,cy-25,50,50);
+ const {x:cx,y:cy}=HARBOR_FOUNTAIN;rect(c,'#9f9372',cx-27,cy-27,54,54);rect(c,'#dcc69b',cx-25,cy-25,50,50);
  for(let a=-23;a<=23;a+=4)for(let b=-23;b<=23;b+=4){const border=Math.max(Math.abs(a),Math.abs(b));rect(c,border>=19?(a+b)%8?'#59796e':'#dfc89e':(a+b)%8?'#b29a67':'#d5bd91',cx+a,cy+b,3,3)}
  for(let q=0;q<5;q++){const radius=15-q*3;poly(c,['#695e4a','#e9d3a7','#78a5a0','#3e8382','#a5d4c1'][q],[[cx-radius,cy-6],[cx-6,cy-radius],[cx+6,cy-radius],[cx+radius,cy-6],[cx+radius,cy+6],[cx+6,cy+radius],[cx-6,cy+radius],[cx-radius,cy+6]])}
- rect(c,'#e5d6b1',cx-3,cy-3,6,6);rect(c,'#9cc8b9',cx-1,cy-2,2,4);
+ // Sea-glass compass petals around the shallow pool, with little brass
+ // drain grates and teal shell tiles along the four corners. These are
+ // flush mosaic tiles rather than decorative obstacles.
+ for(const [dx,dy] of [[-19,0],[19,0],[0,-19],[0,19]]){rect(c,'#725e48',cx+dx-3,cy+dy-3,6,6);rect(c,'#56867c',cx+dx-2,cy+dy-2,4,4);rect(c,'#c2e0c2',cx+dx-1,cy+dy-2,2,2)}
+ for(const [dx,dy] of [[-18,-18],[18,-18],[-18,18],[18,18]]){rect(c,'#486e68',cx+dx-2,cy+dy-2,5,5);rect(c,'#dec994',cx+dx-1,cy+dy-1,3,3);rect(c,'#b3d2bf',cx+dx,cy+dy,1,1)}
+ rect(c,'#a58a5e',cx-4,cy-4,8,8);rect(c,'#e5d6b1',cx-3,cy-3,6,6);rect(c,'#508b85',cx-2,cy-2,4,4);rect(c,'#d4ece0',cx-1,cy-1,2,2);
  for(const p of PIERS){tileRect(c,'#4d4834',p);const [x,y,w,h]=p.map(v=>v*TILE);rect(c,'#95714b',x+1,y,w-2,h);for(let b=0;b<h;b+=5){rect(c,'#4c4032',x,y+b,w,1);rect(c,'#b98d59',x+2,y+b+1,w-4,1)}for(let b=0;b<h;b+=13){rect(c,'#6a4e36',x-1,y+b,3,5);rect(c,'#6a4e36',x+w-2,y+b,3,5)}}
  for(const x of [190,420]){poly(c,'#352d2b',[[x,419],[x+48,419],[x+42,430],[x+8,432]]);rect(c,'#a4754b',x+6,421,35,5);rect(c,'#6f4c33',x+23,383,2,38);poly(c,'#e7d1a1',[[x+26,386],[x+42,415],[x+26,415]]);poly(c,'#a99578',[[x+22,391],[x+10,415],[x+22,415]])}
  // edge stone walls behind dense Mediterranean jungle, not on traversable paths.
@@ -1135,7 +1142,8 @@ export function paintCrownArcade(c,z){
  // The bell court's musician dais, vendor banners, bunting and festival
  // seating decorate the paving without imposing unexpected collision.
  for(const [x,y] of [[86,203],[550,203],[106,274],[530,274]]){rect(c,'#5f5142',x-4,y-19,8,25);rect(c,'#ceb894',x-3,y-21,6,5);rect(c,'#ecd19b',x-1,y-19,2,16);rect(c,'#836276',x+4,y-18,18,13);rect(c,'#d1ad76',x+4,y-18,18,2)}
- for(let x=40;x<600;x+=26){const y=155+3*Math.sin(x*.024);rect(c,'#746a59',x,y,27,1);poly(c,['#9b526e','#557d89','#d09e58'][Math.floor(x/26)%3],[[x,y],[x+18,y],[x+9,y+12]])}
+ // Brass-capped festival supports are on the existing solid prop tiles.
+ for(const {x,y,top} of CROWN_FESTIVAL_ANCHORS){rect(c,'#655b4b',x-7,y+1,14,6);rect(c,'#a89168',x-5,y-1,10,4);rect(c,'#685441',x-3,top,6,y-top+1);rect(c,'#c3aa79',x-2,top,2,y-top);rect(c,'#d4bc83',x-4,top-3,8,4);rect(c,'#efdcaa',x-2,top-4,4,2)}
  for(const [x,y] of [[55,187],[585,187],[55,371],[585,371]]){rect(c,'#564c43',x-9,y-5,18,8);rect(c,'#c1b083',x-7,y-9,14,5);rect(c,'#d9c48b',x-4,y-11,8,3)}
  for(let i=0;i<100;i++){const x=42+r()*556,y=191+r()*115;if(x>236&&x<404)continue;rect(c,['#b06a82','#d6b267','#759798'][i%3],x,y,2,2)}
  // The return arch, precisely aligned with the real traversal exit.

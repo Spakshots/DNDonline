@@ -11,5 +11,5 @@ export function clearSecondarySearches(panel,primary){
 }
 export function freshAtlasView({panel,viewport,zoom,input,resetSearch,render,focus=false}){
  zoom?.fit?.();resetPanelScroll(panel,viewport);resetSearch(input);clearSecondarySearches(panel,input);render?.();
- clearSecondarySearches(panel,input);resetSearch(input,{focus});resetPanelScroll(panel,viewport,...(panel?.querySelectorAll?.('.atlas-service-list')||[]));
+ clearSecondarySearches(panel,input);resetSearch(input,{focus});resetPanelScroll(panel,viewport,...(panel?.querySelectorAll?.('.atlas-service-list')||[]),...(panel?.querySelectorAll?.('.atlas-experience-list')||[]));
 }

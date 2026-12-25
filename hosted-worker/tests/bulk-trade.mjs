@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';import {service,newCharacter} from '../shared/rules.js';
+const p=newCharacter('Fighter');p.gold=1000;
+const z='interior:emberhaven:5',before=p.gold,initial=p.inventory.ration;
+assert(service(p,'shop','buy-ration',z,10,1.5,Math.random,5).message);
+assert.equal(p.gold,before-15);assert.equal(p.inventory.ration,initial+5);
+p.bigotTaxUntil=1000;assert(service(p,'shop','buy-ration',z,10,1.5,Math.random,5).message);assert.equal(p.gold,before-45);
+assert(service(p,'shop','sell:ration',z,10,10,Math.random,5).message);assert.equal(p.gold,before-40);assert.equal(p.inventory.ration,initial+5);
+const badGold=p.gold,badAmount=p.inventory.ration;
+for(const n of [0,-1,1.5,100,'2',NaN])assert(service(p,'shop','buy-ration',z,10,1,Math.random,n).error);
+assert(service(p,'inn','meal','interior:emberhaven:1',10,1,Math.random,2).error);
+assert(service(p,'shop','sell:Longsword','interior:emberhaven:3',10,1,Math.random,1).error);
+assert.equal(p.gold,badGold);assert.equal(p.inventory.ration,badAmount);
+p.inventory.ration=998;assert(service(p,'shop','buy-ration',z,10,1,Math.random,2).error);assert.equal(p.inventory.ration,998);
+console.log('PASS: atomic bulk trades, rounded unit prices, tax on buys only, inventory bounds, equip protection.');

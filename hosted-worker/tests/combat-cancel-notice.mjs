@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {realmEvent,freshRealm,snapshot} from '../worker/realm.js';
+import {resolveAttack} from '../shared/tabletop-tokens.js';
+const live=new Set(['dm','p']),s=freshRealm(),session=id=>({client_id:id,dm:id==='dm',host_id:'dm',campaign_id:'cancel-notice-test'});let now=Date.now();
+const event=(id,name,data)=>realmEvent(s,session(id),name,data,null,live,now+=1000);
+for(const id of live)assert(event(id,'join',{name:id,className:'Fighter',race:0}).changed);
+const a={id:'p1',ownerId:'p',type:'token',label:'Player',hp:11,maxHp:11,ac:13,speed:30,x:.5,y:.75},t={id:'foe',type:'token',label:'Visible foe',hp:30,maxHp:30,ac:5,speed:30,x:.5,y:.45},u={id:'hidden',type:'token',label:'Private foe',hp:30,maxHp:30,ac:5,speed:30,x:.3,y:.5,hidden:true,attackDie:6,attackBonus:10};
+Object.assign(s.board,{active:true,round:1,turnSequence:1,activeTurn:a.id,objects:[a,t,u],turns:[{id:a.id,initiative:20},{id:t.id,initiative:12},{id:u.id,initiative:8}],encounter:{phase:'active',id:'fight',name:'Battle',terrain:'forest',difficulty:3,members:['p'],tokenIds:[a.id,t.id,u.id],enemies:[]}});
+const notices=id=>snapshot(s,session(id),live,0,1).events.filter(e=>e.event==='board-damage-cancelled');
+const attack=resolveAttack(s.board,a,t,'p',false,s.players.p,()=>20,null,{id:'visible-roll',availableAt:now});assert(attack.awaitingDamage);assert.equal(attack.damageRollId,'visible-roll');
+assert(event('p','board-damage-cancel',{id:'visible-roll'}).ack.error);assert(event('dm','board-damage-cancel',{id:'visible-roll'}).changed);assert.equal(t.hp,30);assert.equal(notices('p').length,1);assert.equal(notices('p')[0].data.damageRollId,'visible-roll');assert.equal(notices('p')[0].data.private,false);assert(event('dm','board-damage-cancel',{id:'visible-roll'}).ack.error);
+s.board.round=2;s.board.turnSequence=2;s.board.activeTurn=u.id;
+const secret=resolveAttack(s.board,u,t,'dm',true,null,()=>20,null,{id:'private-roll',availableAt:now});assert(secret.awaitingDamage);assert(event('dm','board-damage-cancel',{id:'private-roll'}).changed);assert.equal(notices('p').length,1);assert.equal(notices('dm').at(-1).data.private,true);assert.equal(notices('dm').at(-1).data.damageRollId,'private-roll');
+s.board.round=3;s.board.turnSequence=3;s.board.activeTurn=a.id;
+assert(resolveAttack(s.board,a,t,'p',false,s.players.p,()=>20,null,{id:'ended-roll',availableAt:now}).awaitingDamage);
+assert(event('dm','encounter',{action:'end',data:{id:'fight'}}).changed);const ended=notices('p').at(-1);assert.equal(ended.data.damageRollId,'ended-roll');assert.equal(ended.data.reason,'Encounter ended');assert.equal(t.hp,30);
+console.log('PASS: public canceled rolls are reconciled, hidden cancellation stays host-only, encounter end cancels pending damage without harming target.');

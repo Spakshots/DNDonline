@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {hitRate,victoryPartySummary,victoryMvp,victoryCardStats} from '../client/src/victory-summary.js';
+assert.equal(hitRate(0,0),'—');assert.equal(hitRate(1,2),'33%');assert.equal(hitRate(3,1),'75%');assert.equal(hitRate(0,3),'0%');
+const a={damage:30,healing:0,hits:3,misses:1,support:1,defeats:1,taken:8},b={damage:0,healing:11,hits:0,misses:0,support:3,defeats:0,taken:2};
+assert.deepEqual(victoryPartySummary([a,b]),{damage:30,healing:11,hits:3,misses:1,support:4,defeats:1,taken:10,accuracy:'75%'});
+assert.equal(victoryPartySummary([{damage:NaN,hits:-5},{}]).accuracy,'—');assert.equal(victoryPartySummary([]).damage,0);
+const attacker={id:'a',...a},healer={id:'b',...b},tie={id:'c',damage:30,taken:999},tanker={id:'d',damage:2,taken:10000};
+assert.deepEqual(victoryMvp([attacker,healer,tanker]),{ids:['a'],damage:30,tied:false});
+assert.deepEqual(victoryMvp([attacker,healer,tie]),{ids:['a','c'],damage:30,tied:true});
+assert.deepEqual(victoryMvp([healer,{id:'x',damage:NaN}]),{ids:[],damage:0,tied:false});
+assert.deepEqual(victoryMvp([]),{ids:[],damage:0,tied:false});
+assert.deepEqual(victoryCardStats(attacker),[{label:'Damage done',value:'30'},{label:'Damage taken',value:'8'},{label:'Hit rate',value:'75%',title:'3 hits / 4 attacks'}]);
+assert.equal(victoryCardStats(healer)[2].value,'N/A');
+assert.equal(victoryCardStats({hits:0,misses:2})[2].value,'0%');
+assert.equal(victoryCardStats({})[2].title,'No attacks recorded');
+assert.equal(Object.keys(attacker).includes('mvp'),false);
+console.log('PASS party aggregate, three-stat cards, no-attempt N/A, highest actual damage MVP, equal ties and no fictitious MVP.');

@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import {fieldJournalView,setupFieldJournal} from '../client/src/field-journal-ui.js';
+import {privateProfile,publicPlayer} from '../worker/realm.js';
+import {newCharacter} from '../shared/rules.js';
+import {sheetStaticKey} from '../client/src/sheet-view-state.js';
+import {inspectionRevision,inspectionStructureKey} from '../shared/inspection-revision.js';
+const p={...newCharacter('Fighter'),id:'p',name:'Scout',vistaJournal:['gullrock','gullrock','unknown','story:emberhaven:0:belfry'],monumentJournal:['trail:0:2','unknown','trail:0:2'],naturalistJournal:{rabbit:'trail:0:1',wolf:'trail:0:1',otter:'invalid'}};
+const renamed={gullrock:'Shell Isle','trail:0:1':'Cypress Trail'};
+const v=fieldJournalView(p,renamed);assert.equal(v.recorded,4);assert.deepEqual(v.groups.map(g=>g.entries.length),[2,1,1]);
+assert(v.groups[0].entries.some(q=>q.name==='The Hollow Crown of Gullrock'&&q.location==='Shell Isle'&&q.id==='gullrock'));
+assert.equal(v.groups[2].entries[0].location,'Cypress Trail');assert(!JSON.stringify(v).includes('Mirror of Winter'));assert(!JSON.stringify(v).includes('wolf'));
+assert.equal(fieldJournalView({}).recorded,0);
+assert.equal(publicPlayer(p).vistaJournal,undefined);assert.equal(publicPlayer(p).monumentJournal,undefined);assert.equal(publicPlayer(p).naturalistJournal,undefined);
+assert.equal(fieldJournalView(privateProfile(p),renamed).recorded,4);
+const bare={...p,vistaJournal:[],monumentJournal:[],naturalistJournal:{}};
+assert.equal(sheetStaticKey(p,{},false,false),sheetStaticKey(bare,{},false,false));
+assert.equal(inspectionStructureKey(p),inspectionStructureKey(bare));assert.notEqual(inspectionRevision(p),inspectionRevision(bare));
+class Node{constructor(){this.children=[];this.dataset={};this.attrs={};this.open=false;this.draws=0;}getContext(){return{fillStyle:'',fillRect:()=>this.draws++,beginPath(){},moveTo(){},lineTo(){},closePath(){},fill:()=>this.draws++}}append(...n){this.children.push(...n)}replaceChildren(){this.children=[]}setAttribute(k,v){this.attrs[k]=v}contains(n){return n===this||this.children.some(c=>c.contains(n))}}
+globalThis.document={createElement:()=>new Node()};globalThis.window={realmLocations:renamed};
+const box=new Node(),clicks=[],log=setupFieldJournal(box,p,{showLocation:(...args)=>clicks.push(args)});box.append(log.panel);
+const [summary,body]=log.panel.children;assert.equal(summary.textContent,'Field journal · 4 recorded');assert.equal(log.panel.open,false);
+const first=body.children[0];first.open=true;first.ontoggle();assert.equal(box.dataset.fieldGroups,'vistas');
+const gull=first.children.find(q=>q.children[0]?.textContent==='The Hollow Crown of Gullrock');const actions=gull.children.at(-1),[postcardButton,button]=actions.children,canvas=gull.children.at(-2);assert(canvas.hidden&&canvas.draws===0);postcardButton.onclick();assert(!canvas.hidden&&canvas.draws>30&&postcardButton.attrs['aria-expanded']==='true');const painted=canvas.draws;postcardButton.onclick();assert(canvas.hidden&&canvas.draws===painted);postcardButton.onclick();assert.equal(canvas.draws,painted);button.onclick();
+assert.deepEqual(clicks,[['gullrock','The Hollow Crown of Gullrock · Shell Isle','Scenic view']]);
+log.panel.open=true;log.panel.ontoggle();assert.equal(box.dataset.fieldLogOpen,'true');
+log.update({...p,vistaJournal:[...p.vistaJournal,'district:frostglass-lake']});assert.equal(summary.textContent,'Field journal · 5 recorded');assert.equal(body.children[0].open,true);
+const dmBox=new Node(),dm=setupFieldJournal(dmBox,p);const dmCard=dm.panel.children[1].children[0].children[1];assert.equal(dmCard.children.at(-1).children.length,1);assert.equal(dmCard.children.at(-1).children[0].textContent,'View postcard');
+console.log('PASS personal recorded vistas, historic lore and naturalist sightings in one collapsed field journal, exact renamed map links, no undiscovered names, DM read-only inspection and stable live updates.');
+
+const unseen=setupFieldJournal(new Node(),{...p,vistaJournal:[]});assert(!unseen.panel.children[1].children[0].children.some(q=>q.children.some(c=>c.attrs?.['aria-label']?.includes('Illustrated postcard'))));
+console.log('PASS recorded postcard renders lazily, toggles without replaying or re-awarding, can be reopened without repaint, and is unavailable for undiscovered views.');

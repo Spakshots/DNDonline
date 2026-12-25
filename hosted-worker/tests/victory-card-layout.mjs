@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const js=readFileSync(new URL('../client/src/victory-report.js',import.meta.url),'utf8'),css=readFileSync(new URL('../client/style.css',import.meta.url),'utf8');
+assert.match(js,/victoryCardStats\(p\)/);
+assert.match(js,/mvp\.tied\?'Co-MVP':'MVP'/);
+assert.match(js,/card\.append\(head,stats\);content\.append\(card\)/);
+assert.doesNotMatch(js,/card\.append\(head,stats,reward\)/);
+assert.match(js,/content\.after\(receipts\)/);
+assert.match(js,/receiptRows\.append\(row\)/);
+assert.match(js,/receipts\.hidden=!report\.claimed/);
+assert.match(js,/if\(changed\)receipts\.open=false/);
+assert.match(js,/awardState\.begin\(\)/);
+assert.match(css,/#board-victory-report>header\{position:sticky;top:0/);
+assert.match(css,/#board-victory-report>footer\{position:sticky;bottom:0/);
+assert.match(css,/#victory-report-content \.victory-stats>div:last-child\{grid-column:auto/);
+console.log('PASS victory cards and receipts separated; MVP visible, reward flow unchanged, close/award controls stay sticky.');

@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';import {registerHooks} from 'node:module';import {pathToFileURL} from 'node:url';
+registerHooks({resolve(s,c,next){return next(s.startsWith('/shared/')?pathToFileURL(process.cwd()+s).href:s,c)}});
+class El{constructor(tag,text=''){this.tagName=tag;this.textContent=text;this.value='';this.hidden=false;this.disabled=false;this.children=[];this.style={};this.attrs={};this.dataset={};this.checked=false;this.events={}}append(...a){for(const x of a){x.parent=this;this.children.push(x);if(this.tagName==='select'&&this.children.length===1&&x.tagName==='option')this.value=x.value}}prepend(x){x.parent=this;this.children.unshift(x)}add(x){this.append(x)}replaceChildren(...a){this.children=[];this.append(...a)}remove(){this.parent.children=this.parent.children.filter(x=>x!==this)}setAttribute(k,v){this.attrs[k]=v}addEventListener(k,f){this.events[k]=f}querySelectorAll(tag){return this.find(x=>tag==='input:checked'?x.tagName==='input'&&x.checked:x.tagName===tag)}find(pred){return this.children.flatMap(x=>[...(pred(x)?[x]:[]),...x.find(pred)])}}
+const ids=Object.fromEntries(['dm-objectives-panel','dm-objectives-content','dm-objectives-status','dm-objectives-open','dm-objectives-close'].map(id=>[id,new El('div')]));
+ids['dm-objectives-panel'].hidden=true;globalThis.document={getElementById:id=>ids[id],createElement:tag=>new El(tag)};globalThis.Option=class extends El{constructor(text,value){super('option',text);this.value=value}};globalThis.localStorage={getItem(){return 'off'}};
+const {objectiveTransition,dmObjectiveList}=await import('../shared/campaign-objectives.js');const players={a:{id:'a',name:'A'},b:{id:'b',name:'B'}},list=[],calls=[],handlers={};
+const socket={on(k,f){handlers[k]=f},timeout(){return this},emit(k,d,cb){calls.push(d);if(d.action==='list'){cb(null,{objectives:dmObjectiveList(list,players),players:Object.values(players),locations:[{id:'highspire',name:'Highspire'}]});return}const r=objectiveTransition(list,players,d,null);cb(null,r)}};
+const {setupCampaignObjectives}=await import('../client/src/campaign-objectives-ui.js');let closeFromMap=null;const ui=setupCampaignObjectives({socket,onOpen(){},onClose(fromMap){closeFromMap=fromMap}});
+ids['dm-objectives-open'].onclick();assert(!ui.isOpen());handlers['board-state']({dm:true,campaign:{role:'host'}});ids['dm-objectives-open'].onclick();assert(ui.isOpen());
+const root=ids['dm-objectives-content'],button=text=>root.find(n=>n.tagName==='button'&&n.textContent===text)[0];
+let title=root.find(n=>n.tagName==='input'&&n.maxLength===80)[0];title.value='Find Highspire';title.oninput();const label=root.find(n=>n.attrs['aria-label']==='Objective step')[0];label.value='Reach the capital';label.oninput();const location=root.find(n=>n.attrs['aria-label']==='Automatic location step')[0];location.value='highspire';location.onchange();button('Add objective step').onclick();const stepLabels=root.find(n=>n.attrs['aria-label']==='Objective step');stepLabels[1].value='Report discoveries';stepLabels[1].oninput();
+button('Assign objective').onclick();assert.equal(list.length,1);assert.equal(list[0].steps[0].location,'highspire');assert.equal(list[0].steps[1].label,'Report discoveries');button('Mark complete').onclick();assert(list[0].steps[1].done);assert(button('Undo override'));ui.close();assert(!ui.isOpen());
+console.log('PASS: DM-only campaign editor, automatic visit and manual step creation, individual progress, manual completion and close.');
+
+assert(ui.openAt({id:'highspire',label:'Highspire Citadel'}));assert(ui.isOpen());
+assert.equal(root.find(n=>n.tagName==='details'&&n.className==='objective-create')[0].open,true);
+assert.equal(root.find(n=>n.attrs['aria-label']==='Objective title')[0].value,'Travel to Highspire Citadel');
+assert.equal(root.find(n=>n.attrs['aria-label']==='Objective step')[0].value,'Visit Highspire Citadel');
+assert.equal(root.find(n=>n.attrs['aria-label']==='Automatic location step')[0].value,'highspire');
+assert.equal(list.length,1,'opening map draft makes no campaign mutation');ui.close();assert.equal(closeFromMap,true);
+assert(ui.openAt({id:'highspire',label:'Highspire Citadel'}));button('Assign objective').onclick();assert.equal(list.length,2);assert.equal(list[0].steps[0].location,'highspire');assert.equal(list[0].title,'Travel to Highspire Citadel');
+ui.close();assert(ui.openAt({id:'deleted',label:'Gone'}));assert.match(ids['dm-objectives-status'].textContent,/no longer available/);assert.equal(root.find(n=>n.attrs['aria-label']==='Automatic location step')[0].value,'');ui.close();
+ids['dm-objectives-open'].onclick();assert.equal(root.find(n=>n.tagName==='input'&&n.maxLength===80)[0].value,'');ui.close();assert.equal(closeFromMap,false);
+handlers['board-state']({dm:false,campaign:{role:'player'}});assert.equal(ui.openAt({id:'highspire'}),false);assert(!ui.isOpen());
+console.log('PASS map objective shortcut creates an editable private draft only, preserves location, handles removed destination, clears draft next open and remains DM-only.');

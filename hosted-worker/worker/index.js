@@ -1,11 +1,13 @@
+import {maimCarryUsed,effectiveCarryLimit} from '../shared/maim.js';
 import {recoverInteriorPosition} from '../shared/map.js';
 // Cloudflare Worker ESM campaign entry point. Public assets remain gated; no third-party
 // login, remote DB, tunnel, or runtime Node process required. All secrets are bindings.
-import {inferWorldOutline,formatOutline} from '../shared/world-draft.js';
+import {inferWorldOutline,formatOutline,saveWorldDraft,worldPlanFromForm,worldPlanLines} from '../shared/world-draft.js';
 import {extractPDFText} from './pdf-text.js';
 import {ASSETS} from './assets.js';
 import {freshRealm,realmEvent,snapshot,privateProfile,roster} from './realm.js';
 import {campaignRules} from '../shared/rules.js';
+import {setupRealmInvites} from './invite-script.js';
 
 const encoder=new TextEncoder();
 const accountTtl=30*24*60*60*1000;
@@ -44,14 +46,14 @@ function accountPage(mode='login',note='',status=200){
 async function campaignPage(env,session,note='',status=200){
  const user=escapeHTML(session.username),signout='<form method="post" action="/logout"><button class="secondary" type="submit">Sign out</button></form>';
  const rows=(await env.DB.prepare('SELECT c.id,c.name,CASE WHEN c.host_account_id=? THEN 1 ELSE 0 END AS dm,m.joined_at FROM dnd_realm_memberships m JOIN dnd_campaigns c ON c.id=m.campaign_id WHERE m.account_id=? ORDER BY m.joined_at DESC,c.name').bind(session.client_id,session.client_id).all()).results||[];
- const cards=rows.map(row=>'<div class="realm-card '+(row.id===session.campaign_id?'current-realm':'')+'"><h2>'+escapeHTML(row.name)+'</h2><small>'+ (row.dm?'Dungeon Master':'adventurer')+(row.id===session.campaign_id?' · Last selected':'')+'</small>'+(row.dm?'<div class="realm-invite" data-realm="'+row.id+'"><button type="button" class="secondary invite-toggle" aria-expanded="false">Invite</button><div class="invite-details" hidden><p class="key" aria-label="Campaign join code"></p><button type="button" class="secondary invite-copy">Copy join code</button></div></div>':'')+'<form method="post" action="/campaign/select"><input type="hidden" name="realm" value="'+row.id+'"><button type="submit">Load realm</button></form></div>').join('');
+ const cards=rows.map(row=>'<div class="realm-card '+(row.id===session.campaign_id?'current-realm':'')+'"><h2>'+escapeHTML(row.name)+'</h2><small>'+ (row.dm?'Dungeon Master':'adventurer')+(row.id===session.campaign_id?' · Last selected':'')+'</small>'+(row.dm?'<div class="realm-invite" data-realm="'+row.id+'"><button type="button" class="secondary invite-toggle" aria-expanded="false">Invite</button><div class="invite-details" hidden><p class="key" aria-label="Campaign join code"></p><button type="button" class="secondary invite-copy">Copy join code</button></div><small class="invite-status" role="status" aria-live="polite"></small></div>':'')+'<form method="post" action="/campaign/select"><input type="hidden" name="realm" value="'+row.id+'"><button type="submit">Load realm</button></form></div>').join('');
  const canHost=rows.length<30;
  return accessPage(rows.length?'Your realms':'Choose a campaign','<p>Welcome, <strong>'+user+'</strong>. Your characters and progress are saved separately in every realm.</p><h2>Saved realms</h2>'+(cards||'<p>No saved realms yet.</p>')+'<div class="box"><h2>Join a new realm</h2><form method="post" action="/campaign/join"><label for="join-code">Host’s 8-character code</label><input id="join-code" name="code" maxlength="12" autocapitalize="characters" autocomplete="off" spellcheck="false" required><button class="secondary" type="submit">Join new realm</button></form></div>'+(canHost?'<div class="box"><h2>Host a campaign</h2><p>Create a realm for your friends.</p><a class="button" href="/campaign/setup">Host campaign</a><p class="sub">Set the starting level, progression and world rules first.</p></div>':'')+(rows.some(row=>row.dm)?'<script src="/invite-copy.js" defer></script>':'')+signout,note,status)
 }
 function campaignSetup(note='',status=200){
  const number=(label,key,value,min,max)=>'<label>'+label+'<input type="number" name="'+key+'" value="'+value+'" min="'+min+'" max="'+max+'" required></label>';
  const toggle=(label,key)=>'<label>'+label+'<select name="'+key+'"><option value="on">Enabled</option><option value="off">Disabled</option></select></label>';
- return accessPage('Campaign settings','<p>Shape your realm before your friends join. These settings apply to new characters in this campaign.</p><form method="post" action="/campaign/host"><label for="campaign-name">Campaign name</label><input id="campaign-name" name="name" maxlength="60" placeholder="The Coastal Realm" autocomplete="off"><div class="box"><h2>Character progression</h2><div class="rule-grid">'+number('Starting level','startLevel',1,1,20)+number('Level cap','maxLevel',20,1,20)+toggle('Subclasses','subclasses')+toggle('Multiclassing','multiclass')+'</div><p class="sub">Subclasses unlock at class level 3. Multiclassing requires total level 5 and ability prerequisites.</p><label for="progression">Leveling style</label><select id="progression" name="progression"><option value="xp">Experience points</option><option value="milestone">DM-granted milestones</option></select></div><div class="box"><h2>Travel & supplies</h2><div class="rule-grid">'+number('Starting gold (GP)','startingGold',15,0,5000)+number('Starting rations','startingRations',3,0,99)+toggle('Hunger tracking','hunger')+'</div><p class="sub">Survival tracking and the level-5 multiclass limit are realm-specific rules, not official tabletop requirements.</p></div><button type="submit">Create campaign</button><a class="button secondary" href="/campaign">Back</a></form>',note,status)
+ return accessPage('Campaign settings','<p>Shape your realm before your friends join. These settings apply to new characters in this campaign.</p><form method="post" action="/campaign/host"><label for="campaign-name">Campaign name</label><input id="campaign-name" name="name" maxlength="60" placeholder="The Coastal Realm" autocomplete="off"><div class="box"><h2>Character progression</h2><div class="rule-grid">'+number('Starting level','startLevel',1,1,20)+number('Level cap','maxLevel',20,1,20)+toggle('Subclasses','subclasses')+toggle('Multiclassing','multiclass')+'</div><p class="sub">Subclasses unlock at class level 3. Multiclassing requires total level 5 and ability prerequisites.</p><label for="progression">Leveling style</label><select id="progression" name="progression"><option value="xp">Experience points</option><option value="milestone">DM-granted milestones</option></select></div><div class="box"><h2>Travel & supplies</h2><div class="rule-grid">'+number('Starting gold (GP)','startingGold',15,0,5000)+number('Starting rations','startingRations',3,0,99)+toggle('Hunger tracking','hunger')+'</div><p class="sub">Survival tracking and the level-5 multiclass limit are realm-specific rules, not official tabletop requirements.</p></div><div id="campaign-world-plan"></div><script type="module" src="/src/world-plan-ui.js"></script><button type="submit">Create campaign</button><a class="button secondary" href="/campaign">Back</a></form>',note,status)
 }
 function parseCampaignSettings(form){
  const settings={};
@@ -138,19 +140,21 @@ async function campaignForm(req,env,url,session){
  if(req.method!=='POST'||!['/campaign/host','/campaign/join','/campaign/select'].includes(url.pathname))return campaignPage(env,session,'Method not allowed.',405);
  if(!sameOrigin(req))return campaignPage(env,session,'Invalid request origin.',403);
  if(!await rateAllowed(req,env,'campaign',12,150))return campaignPage(env,session,'Too many attempts. Wait a minute.',429);
- let form;try{form=new URLSearchParams(await body(req,4096))}catch{return campaignPage(env,session,'Invalid campaign details.',400)}
+ let form;try{form=new URLSearchParams(await body(req,32768))}catch{return campaignPage(env,session,'Invalid campaign details.',400)}
  const id=session.client_id,now=Date.now();
  if(url.pathname==='/campaign/select'){const cid=form.get('realm');if(!/^[a-f0-9]{32}$/.test(cid||'')||!await selectRealm(env,session,cid))return campaignPage(env,session,'Realm not found in your saved realms.',404);return redirect('/play')}
  if(url.pathname==='/campaign/host'){
   const max=await env.DB.prepare('SELECT COUNT(*) AS n FROM dnd_realm_memberships WHERE account_id=?').bind(id).first();if(max.n>=30)return campaignPage(env,session,'You have reached the 30 saved-realm limit.',429);
   const settings=parseCampaignSettings(form);if(!settings)return campaignSetup('Check the numerical ranges and make sure the level cap is at least the starting level.',400);
   const name=(form.get('name')||'The Coastal Realm').replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,60)||'The Coastal Realm';
+  const plan=worldPlanFromForm(form);if(!plan)return campaignSetup('Complete both the name and location for each planned entry.',400);
+  const initial=freshRealm(settings);if(worldPlanLines(plan).length){const r=saveWorldDraft(null,['World: '+name,...worldPlanLines(plan)].join('\n'),now);if(r.error)return campaignSetup(r.error,400);initial.worldDraft=r.draft;}
   for(let i=0;i<5;i++){const cid=rand(16),code=joinCode();try{
     await env.DB.batch([
      env.DB.prepare('INSERT INTO dnd_campaigns(id,join_code,name,host_account_id,created_at) SELECT ?,?,?,?,? WHERE (SELECT count(*) FROM dnd_realm_memberships WHERE account_id=?)<30').bind(cid,code,name,id,now,id),
      env.DB.prepare('INSERT OR IGNORE INTO dnd_realm_memberships(account_id,campaign_id,joined_at) SELECT ?,id,? FROM dnd_campaigns WHERE id=? AND host_account_id=?').bind(id,now,cid,id),
      env.DB.prepare('INSERT OR IGNORE INTO dnd_memberships(account_id,campaign_id,joined_at) SELECT ?,id,? FROM dnd_campaigns WHERE id=? AND host_account_id=?').bind(id,now,cid,id),
-     env.DB.prepare('INSERT OR IGNORE INTO dnd_campaign_state(campaign_id,version,payload) SELECT id,0,? FROM dnd_campaigns WHERE id=? AND host_account_id=?').bind(JSON.stringify(freshRealm(settings)),cid,id)
+     env.DB.prepare('INSERT OR IGNORE INTO dnd_campaign_state(campaign_id,version,payload) SELECT id,0,? FROM dnd_campaigns WHERE id=? AND host_account_id=?').bind(JSON.stringify(initial),cid,id)
     ]);
     if(await selectRealm(env,session,cid))return redirect('/campaign');return campaignPage(env,session,'Could not create realm. Check the saved-realm limit.',429)
    }catch(e){if(i===4)throw e}}
@@ -180,7 +184,7 @@ async function readState(env,campaignId){
 }
 function receiptAck(s,id,r,live){
  if(r.event==='join')return {id,players:roster(s,id,live)};
- const out={...r.ack};if(r.profile)out.profile=privateProfile(s.players[id]);if(r.player)out.player=privateProfile(s.players[id]);if(r.draft)out.draft=s.worldDraft||null;return out
+ const out={...r.ack};if(r.profile)out.profile=privateProfile(s.players[id],s.maimTable);if(r.player)out.player=privateProfile(s.players[id],s.maimTable);if(r.draft)out.draft=s.worldDraft||null;return out
 }
 function remember(s,id,rid,event,ack){
  const {profile,player,players,draft,...safe}=ack;
@@ -194,7 +198,12 @@ async function transact(env,session,event,data,mapId,live,rid){
   const {s,version}=await readState(env,session.campaign_id);
   const receipt=stable&&s.receipts[id]?.find(r=>r.rid===rid);
   if(receipt)return {s,version,ack:receipt.event===event?receiptAck(s,id,receipt,live):{error:'Request identifier already used'}};
+  const injured=Object.values(s.players).filter(p=>effectiveCarryLimit(p)!==null).map(p=>[p.id,maimCarryUsed(p)]);
   const result=realmEvent(s,session,event,data,mapId,live);
+  if(result.changed&&injured.some(([pid,before])=>{const p=s.players[pid],limit=effectiveCarryLimit(p);return limit!==null&&maimCarryUsed(p)>Math.max(before,limit)})){
+   const previous=await readState(env,session.campaign_id);
+   return {...previous,ack:{error:'A lingering injury limits carrying capacity. Make room before gaining more items.'}}
+  }
   if(!result.changed&&!(event==='roll-check'&&!result.ack.error))return {s,version,ack:result.ack};
   if(stable)remember(s,id,rid,event,result.ack);
   // Keep amplification bounded below the D1 single-row limit (map bytes are in R2).
@@ -251,7 +260,7 @@ async function action(req,env,session){
   const {s,version}=await readState(env,session.campaign_id);return json({ack,snapshot:snapshot(s,session,live,since,version)});
  }
  let mapId;
- if(event==='dm-world-draft-map'||event==='board-update'&&['build-map','map'].includes(d?.action)){
+ if(event==='dm-world-draft-map'||event==='dm-world-atlas-map'||event==='board-update'&&['build-map','map'].includes(d?.action)){
   if(!session.dm)return json({ack:{error:'Dungeon Master permission required'}});
   mapId=await storeMap(env,session,d.image);if(mapId===undefined)return json({ack:{error:'Invalid image or map storage unavailable'}});
  }
@@ -330,16 +339,25 @@ async function ownerRequests(req,env,url){
 const csp="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; media-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 function staticAsset(path,req){
  const a=ASSETS[path];if(!a)return new Response('Not found',{status:404,headers:noCache});
- let data=a.text===undefined?bytesFromBase64(a.base64):a.text;
- return new Response(req.method==='HEAD'?null:data,{headers:{'Content-Type':a.type,...noCache,...(path==='/index.html'?{'Content-Security-Policy':csp}:{})}});
+ // The caller has already verified the account and campaign for gated assets.
+ // Revalidate every reuse; never cache data-bearing HTML, maps, APIs or account pages.
+ const isPublic=['/favicon.svg','/social-card.jpg'].includes(path),cacheable=path!=='/index.html'&&!!a.etag;
+ const headers={'Content-Type':a.type,...noCache,...(path==='/index.html'?{'Content-Security-Policy':csp}:{}),...(cacheable?{'Cache-Control':isPublic?'public, max-age=300, must-revalidate':'private, no-cache, must-revalidate',ETag:a.etag,...(!isPublic?{Vary:'Cookie'}:{})}:{})};
+ if(cacheable){const tags=(req.headers.get('If-None-Match')||'').split(',').map(v=>v.trim().replace(/^W\//,''));if(tags.includes(a.etag)||tags.includes('*'))return new Response(null,{status:304,headers})}
+ if(req.method==='HEAD')return new Response(null,{headers});
+ return new Response(a.text===undefined?bytesFromBase64(a.base64):a.text,{headers});
 }
+
 export default {async fetch(req,env){
  try{
   const url=new URL(req.url),path=url.pathname;
-  // Once verified, move browser navigations to the owned hostname, never POST
-  // credentials across origins and never disrupt already-connected game APIs.
+  // The branded host is the only origin that serves accounts, game assets,
+  // or gameplay. Old browser bookmarks can navigate there, never forward a POST.
   const canonical=env.DND_CANONICAL_HOST;
-  if(req.method==='GET'&&canonical==='dnd.sankrillion.com'&&url.hostname!==canonical&&['/','/account','/campaign','/campaign/setup','/play','/enter','/index.html'].includes(path))return redirect('https://'+canonical+path+url.search);
+  if(canonical==='dnd.sankrillion.com'&&url.hostname!==canonical){
+   if(['GET','HEAD'].includes(req.method)&&['/','/account','/campaign','/campaign/setup','/play','/enter','/index.html'].includes(path))return redirect('https://'+canonical+path+url.search);
+   return json({error:'DNDonline is available at https://'+canonical+'/'},421);
+  }
 
   if(['/favicon.svg','/social-card.jpg'].includes(path)&&['GET','HEAD'].includes(req.method))return staticAsset(path,req);
   if(!env.DB||!accountPepper(env))return path.startsWith('/api/')?json({error:'Realm not configured'},503):accountPage('login','The realm host has not configured access yet.',503);
@@ -351,7 +369,8 @@ export default {async fetch(req,env){
   if(['/campaign','/campaign/setup','/campaign/host','/campaign/join','/campaign/select'].includes(path))return await campaignForm(req,env,url,session);
   if(!session){if(path.startsWith('/api/'))return json({error:'Personal account sign-in required'},401);if(path==='/'||path==='/index.html'||path==='/play'){return redirect('/account')}return new Response('Unauthorized',{status:401,headers:noCache})}
   if(path==='/campaign/invite'&&req.method==='GET'){const realm=url.searchParams.get('realm');if(!/^[a-f0-9]{32}$/.test(realm||''))return json({error:'Realm not found'},404);const row=await env.DB.prepare('SELECT join_code FROM dnd_campaigns WHERE id=? AND host_account_id=?').bind(realm,session.client_id).first();return row?json({code:row.join_code}):json({error:'Realm not found'},404)}
-  if(path==='/invite-copy.js'&&['GET','HEAD'].includes(req.method)&&(await env.DB.prepare('SELECT id FROM dnd_campaigns WHERE host_account_id=?').bind(session.client_id).first()))return new Response(req.method==='HEAD'?null:"for(const box of document.querySelectorAll('.realm-invite')){const button=box.querySelector('.invite-toggle'),detail=box.querySelector('.invite-details'),code=detail.querySelector('.key'),copy=detail.querySelector('.invite-copy');button.onclick=async()=>{if(!detail.hidden){detail.hidden=true;button.setAttribute('aria-expanded','false');return}button.disabled=true;try{const response=await fetch('/campaign/invite?realm='+encodeURIComponent(box.dataset.realm));if(!response.ok)throw Error('Unavailable');const data=await response.json();code.textContent=data.code;detail.hidden=false;button.setAttribute('aria-expanded','true')}catch{button.textContent='Try Invite again'}finally{button.disabled=false}};copy.onclick=async()=>{try{await navigator.clipboard.writeText(code.textContent);copy.textContent='Copied!'}catch{const range=document.createRange();range.selectNodeContents(code);const selection=getSelection();selection.removeAllRanges();selection.addRange(range);copy.textContent='Select & copy'}setTimeout(()=>copy.textContent='Copy join code',1600)}}",{headers:{'Content-Type':'application/javascript; charset=utf-8',...noCache}});
+  if(path==='/invite-copy.js'&&['GET','HEAD'].includes(req.method)&&(await env.DB.prepare('SELECT id FROM dnd_campaigns WHERE host_account_id=?').bind(session.client_id).first()))return new Response(req.method==='HEAD'?null:'('+setupRealmInvites.toString()+')();',{headers:{'Content-Type':'application/javascript; charset=utf-8',...noCache}});
+  if(path==='/src/world-plan-ui.js'&&['GET','HEAD'].includes(req.method))return staticAsset(path,req);
   if(!session.campaign_id){if(path.startsWith('/api/'))return json({error:'Host or join a campaign first'},403);if(path==='/'||path==='/index.html'||path==='/play')return redirect('/campaign');return new Response('Campaign required',{status:403,headers:noCache})}
   if(path==='/api/world-draft/pdf'){
    if(!session.dm)return json({error:'Dungeon Master permission required'},403);
@@ -367,14 +386,14 @@ export default {async fetch(req,env){
   }
   if(/^\/api\/world-draft\/map\/[a-f0-9]{64}$/.test(path)){
    if(!session.dm||req.method!=='GET')return json({error:'Dungeon Master permission required'},403);const id=path.split('/').at(-1),state=await readState(env,session.campaign_id);
-   if(!state.s.worldDraft?.zones.some(z=>z.map?.mapId===id)||!env.BUCKET)return json({error:'Draft map not found'},404);
+   if(!(state.s.worldDraft?.zones.some(z=>z.map?.mapId===id)||state.s.worldDraft?.atlas?.mapId===id)||!env.BUCKET)return json({error:'Draft map not found'},404);
    const object=await env.BUCKET.get('campaigns/'+session.campaign_id+'/maps/'+id);if(!object)return json({error:'Draft map not found'},404);
    return new Response(object.body,{headers:{'Content-Type':object.httpMetadata?.contentType||'image/jpeg',...noCache}})
   }
   if(/^\/api\/custom-world\/map\/[a-f0-9]{64}$/.test(path)){
    if(req.method!=='GET')return json({error:'Method not allowed'},405);
    const id=path.split('/').at(-1),{s}=await readState(env,session.campaign_id);
-   if(!s.customWorld?.zones.some(z=>z.mapId===id)||!env.BUCKET)return json({error:'Published map not found'},404);
+   if(!(s.customWorld?.zones.some(z=>z.mapId===id)||s.customWorld?.atlas?.mapId===id)||!env.BUCKET)return json({error:'Published map not found'},404);
    const image=await env.BUCKET.get('campaigns/'+session.campaign_id+'/maps/'+id);if(!image)return json({error:'Published map not found'},404);
    return new Response(image.body,{headers:{'Content-Type':image.httpMetadata?.contentType||'image/jpeg',...noCache}})
   }

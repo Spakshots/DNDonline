@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {encounterTransition,encounterView} from '../shared/encounter.js';
+let n=0;const id=()=>String(++n),roll=()=>1,b={objects:[],round:0,turns:[]},players={};
+const run=(action,data,dm=true)=>encounterTransition(b,players,'host',dm,action,data,id,roll);
+const d={name:'Moonfen Guardian',notes:'Secret second phase',siteId:'cave:crystal-vein',difficulty:7,rewards:{xp:160,gold:14,loot:false},enemies:[{preset:'guardian',name:'Stone Warden',hp:51,ac:16,attack:4,damage:2,die:8,range:5,speed:30}]};
+assert(run('save',d).ok);const working=b.encounterDraft.id;
+assert(run('library-add',d,false).error);assert(run('library-add',d).ok);assert(run('library-add',d).error);
+const summary=encounterView(b,true,'host').library[0];assert.equal(summary.name,d.name);assert.equal(summary.enemyCount,1);assert.equal(summary.notes,undefined);assert.equal(encounterView(b,false,'player').library,undefined);
+assert(run('library-read',{id:summary.id},false).error);const loaded=run('library-read',{id:summary.id}).libraryDraft;assert.equal(loaded.notes,d.notes);assert.equal(loaded.siteId,d.siteId);assert.deepEqual(loaded.rewards,d.rewards);loaded.enemies[0].hp=12;
+assert.equal(run('library-read',{id:summary.id}).libraryDraft.enemies[0].hp,51);assert.equal(b.encounterDraft.id,working);assert(run('library-remove',{id:summary.id},true).error);assert(run('library-remove',{id:summary.id,confirm:'REMOVE'},false).error);
+b.round=1;assert(run('library-add', {...d,name:'Second'}).error);assert(run('library-read',{id:summary.id}).error);b.round=0;
+for(let i=1;i<20;i++)assert(run('library-add',{...d,name:'copy '+i}).ok);
+assert(run('library-add',{...d,name:'extra'}).error);assert(run('library-remove',{id:summary.id,confirm:'REMOVE'}).ok);assert.equal(b.encounterDraft.id,working);
+assert(run('library-read',{id:summary.id}).error);assert(run('library-add',{...d,name:'extra'}).ok);assert.equal(b.encounterLibrary.length,20);
+console.log('PASS: private bounded library, exact draft/location/rewards, independent copies, no player access, no active combat change, duplicate and removal validation.');

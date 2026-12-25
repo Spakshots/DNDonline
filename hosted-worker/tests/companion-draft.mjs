@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict';
+import {createCompanionDraft,companionQuantity} from '../client/src/companion-draft.js';
+const d=createCompanionDraft();
+assert.deepEqual(d.name('Horse'),{base:'Horse',value:'Horse',conflict:false});
+d.setName('Moonwind');assert.deepEqual(d.name('Horse'),{base:'Horse',value:'Moonwind',conflict:false});
+assert.deepEqual(d.name('Sunbeam'),{base:'Horse',value:'Moonwind',conflict:true});
+d.acceptName('Sunbeam');assert.deepEqual(d.name('Sunbeam'),{base:'Sunbeam',value:'Sunbeam',conflict:false});
+assert.deepEqual(d.name('Dawn'),{base:'Dawn',value:'Dawn',conflict:false});
+d.setName('Cloud');assert.deepEqual(d.name('Cloud'),{base:'Cloud',value:'Cloud',conflict:false});
+assert.equal(d.quantity('deposit:ration'),'1');d.setQuantity('deposit:ration','3');assert.equal(d.quantity('deposit:ration'),'3');assert.equal(d.quantity('withdraw:ration'),'1');d.setQuantity('deposit:potion','');assert.equal(d.quantity('deposit:potion'),'');
+assert.deepEqual(companionQuantity('3',5,2),{count:3,limit:2,valid:false});
+assert(companionQuantity('3',5,4).valid);assert(!companionQuantity('',5,4).valid);assert(!companionQuantity('1.5',5,4).valid);assert(!companionQuantity('1',5,0).valid);
+d.clearQuantity('deposit:ration');assert.equal(d.quantity('deposit:ration'),'1');d.setChecked('request',true);assert(d.checked('request',false));d.reset();assert(!d.checked('request',false));assert.equal(d.quantity('deposit:potion'),'1');
+console.log('PASS: companion name and quantities survive live refresh; conflicting name edits require review; exact quantities and capacity guard; request checkboxes preserve choice.');
+
+const {readFileSync}=await import('node:fs');
+const ui=readFileSync(new URL('../client/src/companion-ui.js',import.meta.url),'utf8');
+const gift=readFileSync(new URL('../client/src/gift-ui.js',import.meta.url),'utf8');
+const css=readFileSync(new URL('../client/style.css',import.meta.url),'utf8');
+assert.match(ui,/function openFresh\(\)\{resetDraft\(\);panel\.hidden=false;panel\.scrollTop=0;panel\.scrollLeft=0;draw\(\);panel\.scrollTop=0;panel\.scrollLeft=0\}/);
+assert.match(ui,/selected=a\.id;wildlifeSelection=null;npcSelection=null;dmMode=false;openFresh\(\)/);
+assert.match(ui,/const restore=\(\)=>\{panel\.scrollTop=scroll/);
+assert.match(gift,/resetGiftScroll\(\);load\(\);resetGiftScroll\(\)/);
+assert.match(css,/#companion-panel \.companion-item>span:first-child\{grid-column:1\/-1/);
+console.log('PASS fresh pack and gift panel scroll, active draft preservation, readable narrow item rows.');
+assert.match(css,/:is\(#companion-panel,#dm-party-panel,#dm-maim-panel,#encounter-editor[^)]*\)>header\{\s*position:sticky;top:-18px/);
+console.log('PASS long companion and DM dialogs retain reachable dismiss controls.');

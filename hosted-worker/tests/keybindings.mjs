@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+const storage=new Map();globalThis.localStorage={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)};
+const old={inventory:'q',chat:'t',interact:'f',ability1:'1',ability2:'2',jump:' ',map:'m'};
+storage.set('dndonline.keybindings.v1',JSON.stringify(old));
+const {migrateBindings,DEFAULT_KEYS,getBindings,setBindings,isBinding,validBindings}=await import('../client/src/keybindings.js');
+assert.equal(DEFAULT_KEYS.sheet,'r');assert.equal(DEFAULT_KEYS.companion,'q');assert.equal(getBindings().inventory,'q');assert.equal(getBindings().sheet,'r');assert.notEqual(getBindings().companion,'q');assert(validBindings(getBindings()));assert.equal(migrateBindings({...DEFAULT_KEYS,companion:undefined}).companion,'q');
+const taken=migrateBindings({...old,inventory:'r'});assert.equal(taken.inventory,'r');assert.notEqual(taken.sheet,'r');assert(validBindings(taken));
+assert.equal(isBinding({key:'R'},'sheet'),true);assert.equal(isBinding({key:'r',ctrlKey:true},'sheet'),false);
+assert(!setBindings({...DEFAULT_KEYS,sheet:'e'}));assert(setBindings({...DEFAULT_KEYS,sheet:'k'}));assert(isBinding({key:'K'},'sheet'));assert.equal(JSON.parse(storage.get('dndonline.keybindings.v1')).sheet,'k');
+assert(validBindings(migrateBindings({inventory:'e',chat:'t',interact:'f',ability1:'1',ability2:'2',jump:' '})));
+console.log('PASS: default R, custom layouts preserved, key conflict validation, rebound key, and older map migration.');

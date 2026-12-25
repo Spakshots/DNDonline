@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import {freshRealm,realmEvent,snapshot} from '../worker/realm.js';
+import {populationFor,livingNpcPosition} from '../shared/population.js';
+const now=Date.now(),zone='emberhaven',npc=populationFor(zone).npcs.find(n=>!n.resident);
+assert(npc);
+const s=freshRealm(),other=freshRealm(),live=new Set(['dm','a','b']),session=(id,campaign='npc-qa')=>({client_id:id,dm:id==='dm',host_id:'dm',campaign_id:campaign});
+const event=(id,n,d,at=now,realm=s)=>realmEvent(realm,session(id,realm===s?'npc-qa':'other'),n,d,null,live,at);
+const action=(id,d,realm=s)=>event(id,'npc-encounter',d,now,realm);
+const pos=livingNpcPosition(npc,{},now);
+for(const realm of [s,other])for(const id of live){assert(event(id,'join',{name:id,race:0,className:'Fighter'},now,realm).changed);Object.assign(realm.players[id],{zone,x:pos.x,y:pos.y})}
+const request={action:'request',npcId:npc.id};
+assert(action('a',request).ack.error);
+assert(event('a','talk-npc',{id:npc.id}).changed);
+assert(action('a',{...request,npcId:'forged'}).ack.error);
+s.players.a.ghost=true;assert.match(action('a',request).ack.error,/ghost/);s.players.a.ghost=false;
+s.players.a.zone='juniper';assert(action('a',request).ack.error);s.players.a.zone=zone;
+s.board.round=1;assert(action('a',request).ack.error);s.board.round=0;
+// No redundant distance check after successful server-verified F interaction.
+s.players.a.x+=150;assert(action('a',request).changed);
+assert(action('a',request).ack.error);
+assert(event('b','talk-npc',{id:npc.id}).changed);assert(action('b',request).ack.error);
+const see=id=>snapshot(s,session(id),live,0,1).board.npcEncounters;
+const pending=see('a').pending;assert.equal(pending.name,npc.name);assert.equal(pending.npcId,npc.id);assert.equal(see('a').requests,undefined);assert.equal(see('b').pending,null);assert.equal(see('dm').requests.length,1);
+assert(action('b',{action:'withdraw',requestId:pending.id}).ack.error);
+assert(action('a',{action:'queue',requestId:pending.id}).ack.error);
+assert(action('dm',{action:'queue',requestId:pending.id},other).ack.error);
+assert(action('a',request,other).ack.error);
+s.players.a.ghost=true;assert(action('dm',{action:'queue',requestId:pending.id}).ack.error);s.players.a.ghost=false;
+assert(action('dm',{action:'queue',requestId:pending.id}).changed);
+assert.equal(s.board.encounter.phase,'joining');
+assert.equal(s.board.encounter.rally.key,zone);assert.equal(s.board.encounter.name,'NPC · '+npc.name);assert.equal(s.board.encounter.enemies[0].name,npc.name);
+assert.equal(s.board.encounter.soloSize,1);assert.equal(s.board.encounter.rewards.xp,0);assert.equal(s.board.encounter.rewards.gold,0);assert.equal(s.board.encounter.rewards.loot,false);
+assert(!see('a').pending);assert.equal(see('dm').requests.length,0);assert(action('dm',{action:'queue',requestId:pending.id}).ack.error);
+assert(populationFor(zone).npcs.some(n=>n.id===npc.id));
+assert(!other.board.encounter);
+console.log('PASS: authorized NPC conversation, no redundant distance check, ghost/combat/zone restrictions, exclusive pending requests, private campaign/DM queue, exact NPC name and zero default rewards.');

@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {blizzardSamples,BLIZZARD_SECONDS} from '../client/src/weather-audio.js';
+const rand=seed=>()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+const rate=8000,a=blizzardSamples(rate,rand(22)),b=blizzardSamples(rate,rand(23));
+const rms=(a,s=0,e=a.length)=>Math.sqrt(a.slice(s,e).reduce((n,v)=>n+v*v,0)/(e-s));
+assert.equal(a.length,BLIZZARD_SECONDS*rate);assert(BLIZZARD_SECONDS>=50);
+assert(a.every(v=>Number.isFinite(v)&&Math.abs(v)<.6));
+assert.equal(Math.abs(a[0]),0);assert.equal(Math.abs(a.at(-1)),0);
+assert.notDeepEqual(a,b);
+const levels=Array.from({length:BLIZZARD_SECONDS},(_,i)=>rms(a,rate*i,rate*(i+1)));
+assert(Math.max(...levels)>Math.min(...levels)*3,'strong and quiet gust variation');
+const differences=a.slice(1).map((v,i)=>v-a[i]);assert(rms(differences)<rms(a)*.6,'no sharp high-frequency hiss');
+console.log('PASS: 59-second irregular softened wind, distinct random-entry variations, natural gusts and quiet pauses without oscillator whine.');

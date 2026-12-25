@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict';
+import {freshRealm,realmEvent,snapshot,privateProfile,publicPlayer} from '../worker/realm.js';
+import {TRAILS,canStand} from '../shared/map.js';
+import {WILD_ANIMALS,encounterWildlife,nearbyEncounterWildlife} from '../shared/wildlife.js';
+import {ENEMY_PRESETS} from '../shared/encounter.js';
+import {paintEnemy} from '../client/src/enemy-art.js';
+import {paintAmbientWildlife} from '../client/src/wildlife-art.js';
+let now=Date.now(),sight=null;
+for(const z of Object.values(TRAILS)){let found=null;for(let dt=0;dt<48000;dt+=1000){const p=encounterWildlife(z.id,now+dt);if(!p)continue;assert(canStand(p.x,p.y,z.id));assert.equal(encounterWildlife(z.id,now+dt,[p.id]),null);found=p;if(!sight&&dt<18000){sight=p;now+=dt;break}}if(found)assert(WILD_ANIMALS[found.kind])}
+assert(sight);assert.equal(nearbyEncounterWildlife(sight.zone,sight.x,sight.y,now)?.id,sight.id);assert.equal(nearbyEncounterWildlife(sight.zone,-100,0,now),null);
+assert(!encounterWildlife('emberhaven',now));assert(!encounterWildlife('ferry:gullrock',now));
+for(const [kind,a] of Object.entries(WILD_ANIMALS)){assert(ENEMY_PRESETS[a.preset]);const draws=[];const ctx={fillStyle:'',fillRect(...d){draws.push(d)}};assert(paintEnemy(ctx,a.preset,0));assert(draws.length>=8);const g={fillStyle(){},fillRect(...d){assert(d.every(Number.isFinite));draws.push(d)}};const before=draws.length;paintAmbientWildlife(g,{kind,facing:'right',frame:1});assert(draws.length>before+2)}
+const s=freshRealm(),live=new Set(['dm','a','b']),session=id=>({client_id:id,dm:id==='dm',host_id:'dm',campaign_id:'wild-qa'});
+const event=(id,n,d,at=now)=>realmEvent(s,session(id),n,d,null,live,at);
+for(const id of live){assert(event(id,'join',{name:id,race:0,className:'Fighter'}).changed);Object.assign(s.players[id],{zone:sight.zone,x:sight.x,y:sight.y})}
+const req={action:'request',sightingId:sight.id},observe={action:'observe',sightingId:sight.id},preset=WILD_ANIMALS[sight.kind].preset;
+const before=JSON.stringify({xp:s.players.a.xp,gold:s.players.a.gold,hp:s.players.a.hp,inventory:s.players.a.inventory,claims:s.wildlifeClaims,requests:s.wildlifeRequests,dice:s.dice});
+assert(event('a','wildlife-encounter',{action:'observe'}).ack.error);
+assert(event('a','wildlife-encounter',{...observe,sightingId:'spoof',preset:'drake'}).ack.error);
+s.players.a.x=-100;assert(event('a','wildlife-encounter',observe).ack.error);s.players.a.x=sight.x;
+s.board.round=1;assert(event('a','wildlife-encounter',observe).ack.error);s.board.round=0;
+s.players.a.ghost=true;assert(event('a','wildlife-encounter',observe).ack.error);s.players.a.ghost=false;
+const recorded=event('a','wildlife-encounter',{...observe,preset:'drake',zone:'trail:fake'});assert.equal(recorded.changed,true);
+assert.equal(recorded.ack.profile.creatureJournal[preset].observed,1);assert.equal(recorded.ack.profile.creatureJournal[preset].lastSightingZone,sight.zone);assert.equal(recorded.ack.profile.creatureJournal.drake,undefined);
+assert.equal(recorded.ack.profile._wildlifeObservations,undefined);assert.equal(publicPlayer(s.players.a).creatureJournal,undefined);
+const replay=event('a','wildlife-encounter',observe);assert.equal(replay.changed,false);assert.equal(replay.ack.recorded,false);assert.equal(replay.ack.profile.creatureJournal[preset].observed,1);
+assert.equal(JSON.stringify({xp:s.players.a.xp,gold:s.players.a.gold,hp:s.players.a.hp,inventory:s.players.a.inventory,claims:s.wildlifeClaims,requests:s.wildlifeRequests,dice:s.dice}),before);
+assert(!s.players.b.creatureJournal?.[preset]);
+assert(event('a','wildlife-encounter',{...req,sightingId:'fake'}).ack.error);
+s.board.round=1;assert(event('a','wildlife-encounter',req).ack.error);s.board.round=0;
+s.players.a.ghost=true;assert(event('a','wildlife-encounter',req).ack.error);s.players.a.ghost=false;
+assert(event('a','wildlife-encounter',req).changed);assert(event('b','wildlife-encounter',observe).changed);assert.equal(privateProfile(s.players.b).creatureJournal[preset].observed,1);assert(event('a','wildlife-encounter',req).ack.error);assert(event('b','wildlife-encounter',req).ack.error);
+const see=id=>snapshot(s,session(id),live,0,1).board.wildlife;
+const pending=see('a').pending;assert.equal(pending.name,sight.name);assert(!see('b').pending);assert(!see('a').requests);assert.equal(see('dm').requests.length,1);
+assert(event('b','wildlife-encounter',{action:'withdraw',requestId:pending.id}).ack.error);
+assert(event('a','wildlife-encounter',{action:'queue',requestId:pending.id}).ack.error);
+assert(event('dm','wildlife-encounter',{action:'queue',requestId:pending.id}).changed);
+assert.equal(s.board.encounter.phase,'joining');assert.equal(s.board.encounter.rally.key,sight.zone);assert.equal(s.board.encounter.enemies[0].preset,WILD_ANIMALS[sight.kind].preset);assert.equal(s.board.encounter.rewards.loot,true);assert.equal(s.board.encounter.rewards.gold,null);
+assert(see('a').claims.includes(sight.id));assert(!see('a').pending);assert(!see('dm').requests.length);assert(event('dm','wildlife-encounter',{action:'queue',requestId:pending.id}).ack.error);
+const queued=s.board.encounter;assert(event('dm','encounter',{action:'begin',data:{id:queued.id,tuning:{...queued}}}).changed);
+assert.equal(s.board.encounter.phase,'active');assert(s.board.objects.some(o=>o.enemyPreset===WILD_ANIMALS[sight.kind].preset));assert.equal(s.players.a.creatureJournal[preset].observed,1);assert.equal(s.players.a.creatureJournal[preset].faced,1);assert.equal(s.players.a.creatureJournal[preset].lastSightingZone,sight.zone);assert(event('a','wildlife-encounter',observe).ack.error);
+console.log('PASS: peaceful private observation, exact sighting and duplicate checks, no rewards, real timed trail wildlife, collision/proximity, per-realm exclusive requests, DM-only rally queue, sighting consumption, actual battle, unique animal sprites.');

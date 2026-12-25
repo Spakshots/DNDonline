@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {selectWorldInteraction as pick} from '../client/src/world-interaction.js';
+const door={id:'door:emberhaven:2',label:'Enter Town Hall'},traveler={id:'npc:emberhaven:0',label:'Talk to Traveler'},gate={id:'gate:east',direction:'east'},animal={data:{name:'Horse'}},wild={name:'Deer'},loot={kind:'loot',label:'Open chest'};
+assert.deepEqual(pick({gate:door,population:traveler}),{kind:'population',value:traveler,visible:true});
+assert.equal(pick({gate:door,population:traveler,activeFish:true}).kind,'population');
+assert.equal(pick({gate,animal,wild,population:traveler,service:true,camp:true,resource:true}).value,gate);
+assert.equal(pick({gate:door,animal,wild,population:traveler}).kind,'animal');
+assert.equal(pick({gate:door,wild,population:loot}).kind,'wild');
+assert.equal(pick({gate:door,population:loot,service:true}).value,loot);
+assert.equal(pick({gate:door,service:true,camp:true,resource:true}).kind,'service');
+assert.equal(pick({gate:door,camp:true,resource:true}).kind,'camp');
+assert.equal(pick({gate:door,resource:true}).kind,'resource');
+assert.deepEqual(pick({gate:door,activeFish:true}),{kind:'fish',visible:false});
+assert.deepEqual(pick({gate:door}),{kind:'travel',value:door,visible:false});
+assert.deepEqual(pick({canFish:true}),{kind:'fish',visible:false});assert.equal(pick({}),null);
+console.log('PASS: visible F cue matches action even beside doors; gates keep priority, fishing fallback and natural doorway movement preserved.');

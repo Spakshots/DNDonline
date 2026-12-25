@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import {registerHooks} from 'node:module';
+import {pathToFileURL} from 'node:url';
+registerHooks({resolve(s,c,next){return next(s.startsWith('/shared/')?pathToFileURL(process.cwd()+s).href:s,c)}});
+const {merchantPurchaseRestriction:buy,merchantSaleRestriction:sell}=await import('../client/src/merchant-restrictions.js');
+import {newCharacter,service} from '../shared/rules.js';
+import {equipmentFor} from '../shared/equipment.js';
+const p={...newCharacter('Fighter'),gold:100,hunger:100};
+const weapon=equipmentFor(p).weapon;assert(p.inventory[weapon]);
+assert.match(sell(p,weapon,p.inventory[weapon]),/Unequip/);
+assert.match(service(p,'shop','sell:'+weapon,'interior:emberhaven:5',Date.now(),1,()=>.5,p.inventory[weapon]).error,/Unequip/);
+p.inventory[weapon]++;assert.equal(sell(p,weapon,1),'');assert.match(sell(p,weapon,p.inventory[weapon]+1),/Not enough/);
+assert.match(buy(p,{id:'meal'},2),/already full/i);
+assert.match(service(p,'inn','meal','interior:emberhaven:1').error,/Already full/i);
+p.hp=p.maxHp;assert.match(buy(p,{id:'blessing'},3),/full health/i);
+p.hp--;assert.equal(buy(p,{id:'blessing'},3),'');
+assert.match(buy(p,{id:'buy-ration'},101),/Not enough gold/);
+assert.match(buy(p,{id:'forge',blocked:'Requires unequipped armor'},0),/unequipped/);
+p.inventory.ration=999;assert.match(buy(p,{id:'buy-ration'},1),/Inventory limit/);
+assert.equal(buy(p,{id:'rest'},4),''); // rest also restores expended abilities
+console.log('PASS: built-in and custom shop restrictions explain equipped sale, affordability, capacity, full hunger/HP and blocked services without banning eligible sales.');

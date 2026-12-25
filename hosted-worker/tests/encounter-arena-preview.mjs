@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {arenaPreviewModel} from '../client/src/encounter-arena-model.js';
+import {enemyFormation,partyFormation} from '../shared/encounter.js';
+const enemy={name:'Storm Drake',preset:'drake',hp:62,ac:15,attack:7,die:12};
+const config={difficulty:5,terrain:'auto',soloAnchor:'auto',soloSize:5};
+let model=arenaPreviewModel(config,[enemy],6);
+assert.equal(model.terrain,'storm');assert.equal(model.enemies[0].bossScale,5);
+assert.deepEqual({x:model.enemies[0].x,y:model.enemies[0].y},{x:.5,y:.5});assert.equal(model.party.length,6);
+const l=enemyFormation([enemy],[],{x:.5,y:.5});assert.deepEqual(model.party,partyFormation(6,l.points.map(p=>({...p,type:'token'})),l.leader));
+model=arenaPreviewModel({...config,terrain:'snow',soloAnchor:'left',soloSize:2},[enemy],3);
+assert.equal(model.terrain,'snow');assert.equal(model.enemies[0].x,.24);assert.equal(model.enemies[0].bossScale,2);assert(model.party.every(p=>p.x>.6));
+model=arenaPreviewModel({...config,terrain:'auto'},[enemy],3,{hasMap:true});assert(!model.uploaded);model=arenaPreviewModel({...config,terrain:'map'},[enemy],3,{hasMap:true});assert(model.uploaded);
+model=arenaPreviewModel(config,[enemy,{...enemy,preset:'brute',name:'Large brute',hp:90}],3);assert.equal(model.boss,1);assert.equal(model.enemies[1].x,.5);
+const blocked=[{type:'wall',x:.4,y:.4,x2:.6,y2:.6}];model=arenaPreviewModel(config,[enemy],3,{objects:blocked});assert.equal(model.enemies[0].x,.5);assert.equal(model.enemies[0].y,.5);
+assert.equal(arenaPreviewModel(config,[],3),null);assert.deepEqual(arenaPreviewModel(config,[enemy],3,{partyRaces:[0,1,7]}).party.map(p=>p.race),[0,1,7]);
+console.log('PASS arena preview matches shared enemy/party placement and terrain, solo size/anchor, authored wall and uploaded-map mode.');

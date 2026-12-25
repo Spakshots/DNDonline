@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import {registerHooks} from 'node:module';
+import {pathToFileURL} from 'node:url';
+registerHooks({resolve(s,c,next){return next(s.startsWith('/shared/')?pathToFileURL(process.cwd()+s).href:s,c)}});
+import {GLASS_ZONE,GLASS_MARK,GLASS_REWARD,GLASS_XP,glassTarget,glassStart,validGlassTiles,glassNear,glassInteraction,solveGlassMosaic} from '../shared/glass-mosaic.js';
+import {canStand,interactions} from '../shared/map.js';
+import {ITEMS,newCharacter,awardXP} from '../shared/rules.js';
+import {freshRealm,realmEvent,snapshot} from '../worker/realm.js';
+import {selectWorldInteraction} from '../client/src/world-interaction.js';
+const {paintGlassTile,paintGlassStation}=await import('../client/src/glass-mosaic-art.js');
+assert.equal(ITEMS[GLASS_REWARD].rarity,'rare');assert(canStand(GLASS_MARK.x,GLASS_MARK.y,GLASS_ZONE));
+const charts=new Set();for(let i=0;i<50;i++){const t=glassTarget('player'+i),a=glassStart('player'+i);assert(validGlassTiles(t)&&validGlassTiles(a)&&a.every((v,j)=>v!==t[j]));charts.add(t.join(','));}assert(charts.size>5);
+for(const invalid of [[],null,Array(6),[0,1,2,3,4,,],[0,1,2,3,4,4],[1,2,3,4,5,6],[0,1,2,3,4,'5']])assert(!validGlassTiles(invalid));
+const p={...newCharacter('Fighter'),id:'glass-test',zone:GLASS_ZONE,...GLASS_MARK};const before=JSON.stringify(p),target=glassTarget(p.id),start=glassStart(p.id);
+assert(glassNear(p)&&glassInteraction(p));assert(solveGlassMosaic(p,start,awardXP).mistake);assert.equal(JSON.stringify(p),before);
+for(const q of [{...p,zone:'sunstone'},{...p,x:320,y:380},{...p,hp:0},{...p,ghost:true}])assert(solveGlassMosaic(q,target,awardXP).error);
+assert(solveGlassMosaic(p,target,awardXP).solved);assert.equal(p.inventory[GLASS_REWARD],1);assert.equal(p.xp,GLASS_XP);assert(p.glassMosaicSolved);const after=JSON.stringify(p);assert(solveGlassMosaic(p,target,awardXP).replay);assert.equal(JSON.stringify(p),after);
+assert(solveGlassMosaic({...p,id:'full',glassMosaicSolved:false,inventory:{[GLASS_REWARD]:999}},glassTarget('full'),awardXP).error);
+let art=0;paintGlassStation({fillStyle(){return this},fillRect(...a){assert(a.every(Number.isFinite));art++}},GLASS_MARK.x,GLASS_MARK.y,200);assert(art>18);
+const tileOps=[];for(let i=0;i<6;i++){const ops=[];paintGlassTile({canvas:{width:80,height:80},clearRect(){},fillStyle:'',fillRect(...r){assert(r.every(Number.isFinite));ops.push([this.fillStyle,...r])}},i);assert(ops.length>20);tileOps.push(JSON.stringify(ops))}assert.equal(new Set(tileOps).size,6);
+assert.equal(selectWorldInteraction({glass:glassInteraction(p),service:true}).kind,'glass');
+// Actual realm entry and authoritative legal walking route from Glassworks door.
+let now=1700000000000;const s=freshRealm(),live=new Set(['a','b']),session=id=>({client_id:id,host_id:'a',dm:id==='a',campaign_id:'glass-fixture'}),ev=(id,n,d,dt=100)=>realmEvent(s,session(id),n,d,null,live,now+=dt);
+for(const id of live)assert(ev(id,'join',{name:id,race:0,className:'Fighter'}).changed);
+const a=s.players.a,door=interactions('sunstone').find(q=>q.destination===GLASS_ZONE);Object.assign(a,{zone:'sunstone',x:door.x,y:door.y,_moveAt:now});assert(ev('a','interact',{id:door.id}).changed);assert.equal(a.zone,GLASS_ZONE);
+assert(ev('a','glass-mosaic',{tiles:glassTarget('a')}).ack.error);
+const key=(x,y)=>x+','+y,step=4,startPoint=[a.x,a.y],queue=[startPoint],parents=new Map([[key(...startPoint),null]]);let end;
+for(let i=0;i<queue.length;i++){const [x,y]=queue[i];if(Math.hypot(x-GLASS_MARK.x,y-GLASS_MARK.y)<13){end=queue[i];break}for(const [dx,dy] of [[step,0],[-step,0],[0,step],[0,-step]]){const n=[x+dx,y+dy],k=key(...n);if(!parents.has(k)&&canStand(...n,GLASS_ZONE)){parents.set(k,[x,y]);queue.push(n)}}}assert(end,'Station reachable from ordinary entry');
+const path=[];for(let n=end;n;n=parents.get(key(...n)))path.unshift(n);for(const [x,y] of path.slice(1)){const r=ev('a','move',{zone:GLASS_ZONE,x,y,facing:'up',moving:true});assert(r.ack.ok,JSON.stringify(r.ack))}
+assert(glassNear(a));const xp=a.xp,result=ev('a','glass-mosaic',{tiles:glassTarget('a')});assert(result.changed&&result.ack.solved);assert.equal(a.xp,xp+GLASS_XP);assert.equal(a.inventory[GLASS_REWARD],1);assert.equal(snapshot(s,session('a'),live,0,1).profile.glassMosaicSolved,true);assert(!JSON.stringify(snapshot(s,session('b'),live,0,1)).includes('glassMosaicSolved'));
+assert(ev('a','glass-mosaic',{tiles:glassTarget('a')}).ack.replay);assert.equal(a.inventory[GLASS_REWARD],1);
+console.log('PASS: private six-pane mosaic, 50 stable chart samples, valid physical door/walk, server validation, once-only rare reward, distinctive pixel artwork and atlas interaction.');

@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {createTurnCue} from '../client/src/battle-turn-cue.js';
+const cue=createTurnCue(),token={id:'token',type:'token',ownerId:'a'},npc={id:'enemy',type:'token'};
+const board={round:1,turnSequence:1,activeTurn:'enemy',encounter:{phase:'active',id:'encounter',participants:['token','enemy']},objects:[token,npc]};
+assert(!cue.observe(board,'a'));assert(!cue.observe(board,'a'));
+const own={...board,turnSequence:2,activeTurn:token.id};assert(cue.observe(own,'a'));assert(!cue.observe({...own},'a'));assert(!cue.observe(board,'a'));assert(!cue.observe(own,'a'));
+assert(!cue.observe({...own,turnSequence:3,objects:[{...token,hidden:true},npc]},'a'));
+assert(!cue.observe({...own,turnSequence:4,activeTurn:'enemy'},'a'));
+assert(cue.observe({...own,turnSequence:5},'a'));assert(!cue.observe({...own,turnSequence:5},'a'));
+assert(!cue.observe({...own,turnSequence:6,encounter:{...own.encounter,participants:['enemy']}},'a'));
+assert(cue.observe({...own,encounter:{...own.encounter,id:'new'}},'a'));
+assert(!cue.observe(own,'outsider'));
+cue.clear();assert(cue.observe(own,'a'));
+console.log('PASS: once per personal authoritative turn, no poll repeats, stale turns, outsider/hidden/unjoined/other-actor and new encounter isolation.');

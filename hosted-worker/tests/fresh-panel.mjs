@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {freshAtlasView,resetPanelScroll,clearSecondarySearches} from '../client/src/fresh-panel.js';
+const p={scrollTop:250,scrollLeft:28},map={scrollTop:170,scrollLeft:125},input={value:'old query',focused:false},zoom={fit(){this.fitted=true}},calls=[];
+freshAtlasView({panel:p,viewport:map,zoom,input,resetSearch:(i,{focus=false}={})=>{i.value='';i.focused=focus;calls.push(focus)},render(){p.scrollTop=100;map.scrollTop=40;input.value='stale'},focus:true});
+assert.equal(p.scrollTop,0);assert.equal(map.scrollTop,0);assert.equal(map.scrollLeft,0);assert.equal(input.value,'');assert(input.focused);assert(zoom.fitted);assert.deepEqual(calls,[false,true]);
+freshAtlasView({panel:p,viewport:map,zoom,input,resetSearch:(i,{focus=false}={})=>{i.value='';i.focused=focus}});assert(!input.focused);
+let filtered=0;const secondary={value:'healing',dispatchEvent(e){assert.equal(e.type,'input');assert(e.bubbles);filtered++}},view={querySelectorAll(){return [input,secondary]}};
+input.value='primary';clearSecondarySearches(view,input);assert.equal(input.value,'primary');assert.equal(secondary.value,'');assert.equal(filtered,1);
+secondary.value='old services';freshAtlasView({panel:view,input,resetSearch:i=>{i.value=''},render(){secondary.value='recreated service search'}});assert.equal(secondary.value,'');assert.equal(filtered,3);
+resetPanelScroll(null,{scrollTop:2});console.log('PASS: fresh map opens at top even after render, fits map, clears search, focuses only on keyboard open.');
+const serviceList={scrollTop:190,scrollLeft:15},atlas={scrollTop:90,querySelectorAll:s=>s==='.atlas-service-list'?[serviceList]:[]};
+freshAtlasView({panel:atlas,input,resetSearch:i=>{i.value=''}});
+assert.equal(serviceList.scrollTop,0);assert.equal(serviceList.scrollLeft,0);

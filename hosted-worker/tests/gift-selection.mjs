@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {createGiftReadGuard,reconcileGiftSelection} from '../client/src/gift-selection.js';
+const guard=createGiftReadGuard(),old=guard.start();
+assert(guard.current(old,true));assert(!guard.current(old,false));guard.cancel();
+assert(!guard.current(old,true), 'closing prevents old response from replacing inventory');
+const first=guard.start(),second=guard.start();assert(!guard.current(first,true));assert(guard.current(second,true));assert(!guard.current(second,false));
+const items=[{key:'gold',count:4},{key:'ration',count:3},{key:'armor',count:0}],people=[{id:'friend'}],previous=new Map([['gold',6],['ration',2],['armor',1],['vanished',4]]);
+const r=reconcileGiftSelection(items,people,previous,'friend');assert.deepEqual([...r.quantities],[['gold',4],['ration',2]]);assert.equal(r.target,'friend');
+assert.equal(reconcileGiftSelection(items,people,previous,'offline').target,'');assert.equal(reconcileGiftSelection([],[],previous,'friend').quantities.size,0);
+assert.equal(reconcileGiftSelection(items,people,new Map([['gold',NaN],['ration',-1]]),'friend').quantities.size,0);
+console.log('PASS: stale/closed gift options cannot overwrite normal inventory, newer reads win, rejected gifts retain affordable quantities and an online recipient.');

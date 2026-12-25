@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {newCharacter,service,servicesFor} from '../shared/rules.js';
+import {forgeOptions} from '../shared/forge.js';
+import {gearInfo,equipmentFor} from '../shared/equipment.js';
+const p=newCharacter('Fighter');p.gold=1000;
+assert(forgeOptions('interior:emberhaven:3',p).find(o=>o.input==='Longsword')?.blocked);
+assert(service(p,'shop','forge:Longsword','interior:emberhaven:3').error);
+p.inventory.Longsword=2;
+const offer=forgeOptions('interior:emberhaven:3',p).find(o=>o.input==='Longsword');
+assert.equal(offer.output,'Longsword:rare');const before=p.gold;
+assert(service(p,'shop','forge:Longsword','interior:emberhaven:3').forged);assert.equal(p.gold,before-offer.price);assert.equal(p.inventory.Longsword,1);assert.equal(p.inventory['Longsword:rare'],1);assert.equal(equipmentFor(p).weapon,'Longsword');
+assert(service(p,'shop','forge:Longsword:rare','interior:emberhaven:3').error);
+assert(service(p,'shop','forge:Longsword:rare','interior:frostfall:1').forged);assert.equal(p.inventory['Longsword:rare'],undefined);assert.equal(p.inventory['Longsword:epic'],1);
+assert(service(p,'shop','forge:Longsword:epic','interior:frostfall:1').error);assert(service(p,'shop','forge:Longsword','interior:sunstone:3').error);
+p.inventory.Dagger=1;p.bigotTaxUntil=1000;const dagger=forgeOptions('interior:sunstone:3',p).find(o=>o.input==='Dagger');const gold=p.gold;assert(service(p,'shop','forge:Dagger','interior:sunstone:3',10,1.5).forged);assert.equal(p.gold,gold-Math.round(dagger.price*3));
+assert(servicesFor('shop','interior:emberhaven:5',p).every(o=>!o.forge));
+console.log('PASS: local workshop rules, equipment preservation, exact costs, no Mythic crafting, tax and price multiplier.');

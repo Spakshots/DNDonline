@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict';
+import {freshRealm,realmEvent,snapshot} from '../worker/realm.js';
+import {playerPreviewModel} from '../client/src/player-preview-model.js';
+import {battleRollStages} from '../shared/dice-presentation.js';
+import {combatIntent} from '../shared/combat-intent.js';
+const live=new Set(['dm','a','b']),session=(id,cid='potions')=>({client_id:id,dm:id==='dm',host_id:'dm',campaign_id:cid});
+let now=Date.now();
+function setup(cid){
+ const s=freshRealm(),ev=(id,event,data)=>realmEvent(s,session(id,cid),event,data,null,live,now+=1000);
+ for(const id of live)assert(ev(id,'join',{name:'QA '+id,className:'Fighter',race:0}).changed);
+ const draft={name:'Potion trial',siteId:'emberhaven',terrain:'cave',difficulty:5,partyScale:false,rewards:{xp:10,gold:1,loot:false},enemies:[{preset:'crystal',name:'Crystal construct',hp:100,ac:15,attack:5,damage:3,die:8,range:5,speed:30}]};
+ assert(ev('dm','encounter',{action:'save-queue',data:{draft,includeHost:true}}).changed);
+ assert(ev('dm','encounter',{action:'begin',data:{id:s.board.encounter.id,tuning:draft}}).changed);
+ return s;
+}
+let s=setup('potions'),other=setup('other');
+const ev=(id,event,data)=>realmEvent(s,session(id),event,data,null,live,now+=1000),board=id=>snapshot(s,session(id),live,0,1).board;
+const token=id=>s.board.objects.find(o=>o.ownerId===id),a=()=>token('a');
+function nextTurn(id='a'){s.board.activeTurn=token(id).id;s.board.round++;s.board.turnSequence=(s.board.turnSequence||0)+1;}
+function use(id='a',target=a().id,key='potion',extra={}){return ev(id,'board-attack',{...combatIntent(s.board),attackerId:a().id,targetId:target,abilityId:'combat-potion:'+key,...extra})}
+s.players.a.inventory={potion:2,'greater-potion':1,'field-tonic':1,'sea-bass':1};
+s.players.b.inventory={potion:5};s.players.a.hp=a().hp=a().maxHp-1;
+nextTurn('b');assert(use().ack.error);assert.equal(s.players.a.inventory.potion,2);
+nextTurn();assert(use('b').ack.error);assert(use('a',token('b').id).ack.error);
+assert(use('a',a().id,'not-owned').ack.error);
+assert(ev('a','use-item',{id:'potion'}).ack.error);
+assert(ev('a','use-item',{id:'sea-bass'}).ack.error);
+assert(use('a',a().id,'potion',{sequence:s.board.turnSequence-1}).ack.error);
+assert(use('a',a().id,'potion',{encounterId:other.board.encounter.id}).ack.error);
+assert(!board('b').characterActions.a);
+const choices=board('a').characterActions.a.filter(q=>q.consumable);
+assert.equal(choices.length,3);assert(choices.find(q=>q.id==='combat-potion:potion').name.includes('×2'));assert(!choices.some(q=>q.id.includes('sea-bass')));
+const projected=ev('dm','board-player-preview',{playerId:'a'});assert(!projected.ack.error,projected.ack.error);
+const m0=playerPreviewModel(board('a'),'a'),m=playerPreviewModel(board('a'),'a',{turn:m0.turn,action:'combat-potion:potion'});
+assert.equal(m.attackLabel,'Drink potion');assert(m.canAttack);assert.deepEqual(m.targets.map(t=>t.id),[a().id]);assert.equal(m.targetId,a().id);assert(m.moveNote.includes('Restores 1 HP now'));assert.equal(m.rangeNote,'Self only · uses one action');assert(m.moveGuide.some(q=>q.name.includes('Healing potion')&&q.detail.includes('Restores 1 HP now')));
+assert(use().changed);assert.equal(s.players.a.inventory.potion,1);assert.equal(a().hp,a().maxHp);assert.equal(s.players.a.hp,a().hp);assert.equal(a().attackRound,s.board.round);assert.equal(a().lastAction,'potion');
+const result=s.events.filter(e=>e.event==='board-attack-result').at(-1).data;assert.equal(result.healing,1);assert.equal(result.kind,'heal');assert.equal(result.damageDice.length,2);assert.equal(battleRollStages('board-attack-result',result).length,1);
+assert(use().ack.error);assert.equal(s.players.a.inventory.potion,1);
+nextTurn();
+const full0=playerPreviewModel(board('a'),'a'),full=playerPreviewModel(board('a'),'a',{turn:full0.turn,action:'combat-potion:potion'});
+assert.equal(full.selection.action,'');assert(full.actions.some(q=>q.id==='combat-potion:potion'&&q.disabled&&q.label.includes('full HP')));assert(full.moveGuide.some(q=>q.id==='combat-potion:potion'&&q.disabled&&q.detail.includes('Already at full health')));
+assert(use().ack.error);assert.equal(s.players.a.inventory.potion,1);assert((a().attackRound||0)<s.board.round);
+s.players.a.hp=a().hp=1;
+s.players.a.ghost=true;assert(use().ack.error);s.players.a.ghost=false;
+s.board.dmOnlyRolls=true;assert(use().ack.error);s.board.dmOnlyRolls=false;
+assert(use('dm',a().id,'greater-potion',{previewPlayerId:'b'}).ack.error);
+assert(use('dm',a().id,'greater-potion',{previewPlayerId:'a'}).changed);assert(!Object.hasOwn(s.players.a.inventory,'greater-potion'));assert.equal(s.players.a.hp,a().hp);assert(a().hp>1);
+const hp=a().hp;assert.equal(other.players.a.inventory.potion,1);
+s=JSON.parse(JSON.stringify(s));assert.equal(s.players.a.hp,hp);assert.equal(a().hp,hp);assert.equal(s.players.a.inventory.potion,1);assert.equal(a().lastAction,'potion');assert(use().ack.error);
+s.players.a.inventory['frostroot-draught']=1;nextTurn();s.players.a.hp=a().hp=1;
+assert(board('a').characterActions.a.some(q=>q.id==='combat-potion:frostroot-draught'));
+assert(use('a',a().id,'frostroot-draught').changed);assert(!Object.hasOwn(s.players.a.inventory,'frostroot-draught'));assert(a().hp>1);const brewedHp=a().hp;assert.equal(s.players.a.hp,brewedHp);
+assert(ev('dm','encounter',{action:'end',data:{id:s.board.encounter.id,finish:'plain'}}).changed);assert.equal(s.players.a.hp,brewedHp);
+console.log('PASS: owned potion choices and self-targeting, authorized turn/DM preview, exactly one action/item, full-health/HP cap, roll presentation, no generic inventory healing bypass, ghost/stale/cross-campaign isolation and persisted HP/inventory.');

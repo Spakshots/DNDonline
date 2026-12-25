@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import {encounterTransition} from '../shared/encounter.js';
+import {newCharacter} from '../shared/rules.js';
+import {publicPlayer} from '../worker/realm.js';
+import {publicCustomWorld} from '../shared/campaign-world-session.js';
+const now=Date.now(),a={...newCharacter('Fighter'),id:'a',name:'A'},b={...newCharacter('Fighter'),id:'b',name:'B'},outsider={...newCharacter('Ranger'),id:'out',name:'Out'};
+const players={a,b,out:outsider};
+function battle(won=true,id='fight'){return {round:1,turns:[],active:true,objects:[{id:'a-token',type:'token',ownerId:'a',hp:a.hp},{id:'b-token',type:'token',ownerId:'b',hp:b.hp},{id:'e-token',type:'token',hp:won?0:10}],encounter:{phase:'active',name:'Battle',id,members:['a','b'],enemies:[{preset:'wolf',hp:10}],tokenIds:['a-token','b-token','e-token'],difficulty:2,priorTurns:[]}}}
+const board=battle();
+assert(encounterTransition(board,players,'host',true,'victory',{id:'fight'},()=>'',()=>100,null,now).ok);
+assert.equal(a.victoryAuraUntil,undefined);
+assert(encounterTransition(board,players,'host',true,'end',{id:'fight',finish:'plain'},()=>'',()=>100,null,now+50).ok);
+assert.equal(a.victoryAuraUntil,now+60050);assert.equal(b.victoryAuraUntil,a.victoryAuraUntil);assert.equal(outsider.victoryAuraUntil,undefined);
+assert.equal(publicPlayer(a).victoryAuraUntil,a.victoryAuraUntil);
+assert.equal(publicPlayer({...a,victoryAuraUntil:now-10}).victoryAuraUntil,undefined);
+const world={title:'Test',revision:1,start:'home',explorers:{a:{id:'a',active:true,zone:'home'},b:{id:'b',active:true,zone:'home'}}};
+assert.equal(publicCustomWorld(world,'a',new Set(['a','b']),players).peers[0].victoryAuraUntil,a.victoryAuraUntil);
+assert(encounterTransition(board,players,'host',true,'end',{id:'fight',finish:'plain'},()=>'',()=>100,null,now+1000).error);
+assert.equal(a.victoryAuraUntil,now+60050);
+const aborted=battle(false,'aborted');assert(encounterTransition(aborted,players,'host',true,'end',{id:'aborted',finish:'plain'},()=>'',()=>100,null,now+2000).ok);assert.equal(a.victoryAuraUntil,now+60050);
+const skipped=battle(true,'skipped');assert(encounterTransition(skipped,players,'host',true,'end',{id:'skipped',finish:'skip'},()=>'',()=>100,null,now+3000).ok);assert.equal(a.victoryAuraUntil,now+63000);
+assert.equal(JSON.parse(JSON.stringify(a)).victoryAuraUntil,now+63000);
+console.log('PASS aura only after actual victorious return, not award/abort/retry; 60 sec persisted and visible in live world and custom realm projection.');

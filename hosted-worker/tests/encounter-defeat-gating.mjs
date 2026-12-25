@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import {realmEvent,freshRealm,snapshot} from '../worker/realm.js';
+import {encounterView} from '../shared/encounter.js';
+import {resolveAttack} from '../shared/tabletop-tokens.js';
+const s=freshRealm(),live=new Set(['dm','p','q']),session=id=>({client_id:id,dm:id==='dm',host_id:'dm',campaign_id:'defeat-gating-test'});let now=Date.now();
+const event=(id,n,d)=>realmEvent(s,session(id),n,d,null,live,now+=1000);
+for(const id of live)assert(event(id,'join',{name:id,className:'Fighter',race:0}).changed);
+const a={id:'p1',ownerId:'p',type:'token',label:'Player',hp:11,maxHp:11,ac:13,speed:30,x:.5,y:.75};
+const t={id:'public-enemy',type:'token',label:'Visible brute',hp:5,maxHp:5,ac:10,speed:30,x:.5,y:.5};
+const u={id:'private-enemy',type:'token',label:'Private foe',hp:10,maxHp:10,ac:10,speed:30,x:.3,y:.5,hidden:true};
+const d=e=>({name:e.label,preset:'brute',hp:e.maxHp,ac:e.ac,attack:0,damage:1,die:6,range:5,speed:e.speed});
+Object.assign(s.board,{active:true,round:1,turnSequence:1,activeTurn:a.id,objects:[a,t,u],turns:[{id:a.id,initiative:20},{id:t.id,initiative:12},{id:u.id,initiative:8}],encounter:{phase:'active',id:'fight',name:'Two opponents',terrain:'forest',difficulty:3,members:['p'],tokenIds:[a.id,t.id,u.id],enemies:[d(t),d(u)]}});
+const stats=(o,hp)=>({action:'token-stats',id:o.id,hp,maxHp:o.maxHp,ac:o.ac,speed:o.speed});
+const view=id=>snapshot(s,session(id),live,0,1);
+const events=id=>view(id).events.filter(e=>e.event==='board-enemy-defeated');
+assert(event('p','board-update',stats(t,0)).ack.error);
+assert(event('dm','board-update',stats(t,0)).changed);
+assert.equal(events('p').length,1);assert.equal(events('p')[0].data.targetId,t.id);assert.equal(events('p')[0].data.cause,'ruling');
+assert.equal(view('p').board.encounter.victoryReady,false);assert.equal(view('p').board.encounter.report,undefined);
+assert(event('dm','board-update',stats(t,0)).changed);assert.equal(events('p').length,1);
+assert(event('dm','board-update',stats(u,0)).changed);
+assert.equal(events('p').length,1);assert.equal(events('dm').length,2);assert.equal(events('dm')[1].data.private,true);
+assert.equal(view('p').board.encounter.victoryReady,true);assert(view('p').board.encounter.report);
+const preview=event('dm','board-player-preview',{playerId:'p'}).ack.board.encounter;assert.equal(preview.won,true);assert.equal(preview.victoryReady,true);assert.equal(preview.rewarded,false);assert.equal(preview.report,undefined);assert(!JSON.stringify(preview).includes(u.id));
+assert(!view('q').board.encounter.report);assert(!view('p').board.objects.some(o=>o.id===u.id));
+assert(event('dm','board-update',stats(t,5)).changed);assert.equal(view('p').board.encounter.victoryReady,false);
+assert(event('dm','board-update',stats(t,0)).changed);assert.equal(events('p').length,2);assert.equal(view('p').board.encounter.victoryReady,true);
+assert.equal(encounterView(s.board,false,'p',null,s.players).victoryReady,true);
+// A hidden creature can damage a visible token without exposing its identity
+// or its private dice. The observer only receives the visible defeat itself.
+assert(event('dm','board-update',stats(t,1)).changed);assert(event('dm','board-update',stats(u,10)).changed);
+Object.assign(u,{attackDie:6,attackBonus:30,attackDamage:20});s.board.activeTurn=u.id;s.board.round=2;s.board.turnSequence=2;
+const hit=resolveAttack(s.board,u,t,'dm',true,null,()=>20,null,{id:'secret-damage',availableAt:now});assert(hit.awaitingDamage);
+const lost=event('dm','board-damage',{id:'secret-damage'});assert(lost.changed);assert.equal(t.hp,0);
+const observer=events('p').at(-1);assert.equal(observer.data.cause,'unseen');assert.equal(observer.data.targetId,t.id);assert(!Object.hasOwn(observer.data,'attackerId'));assert(!JSON.stringify(observer).includes(u.id));assert(!view('p').events.some(e=>e.event==='board-damage-result'&&e.data.attackerId===u.id));assert.equal(view('p').board.encounter.victoryReady,false);
+console.log('PASS: manual DM enemy defeat is announced once per life, private enemy identity/event stays private, authoritative victory waits for hidden foes, resurrection clears it, no player health-edit permission.');

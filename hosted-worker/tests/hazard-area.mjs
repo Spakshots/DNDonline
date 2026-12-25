@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {hazardAreaTargets,previewBattleHazard,applyBattleHazard} from '../shared/battle-hazards.js';
+import {drawHazardDraft} from '../client/src/battle-hazard-overlay.js';
+const a={id:'a',type:'token',ownerId:'p',hp:10,maxHp:10,x:12/24,y:12/24},b={id:'b',type:'token',hp:20,maxHp:20,x:14/24,y:14/24},c={id:'c',type:'token',hp:20,maxHp:20,x:16/24,y:12/24};
+const board={grid:24,active:true,round:1,turnSequence:1,encounter:{id:'e',phase:'active',tokenIds:['a','b','c','h']},objects:[a,b,c,{...b,id:'h',hidden:true}]},area={grid:24,cx:12,cy:12,radius:10};
+assert.deepEqual(hazardAreaTargets(board,area),['a','b']);assert.deepEqual(hazardAreaTargets(board,{...area,radius:20}),['a','b','c']);assert.equal(hazardAreaTargets(board,{...area,grid:25}),null);assert.deepEqual(hazardAreaTargets(board,area,{p:{ghost:true}}),['b']);
+const input={preset:'frost',amount:2,targetIds:['a','b'],area},plan=previewBattleHazard(board,input);assert(!plan.error);
+c.x=13/24;assert.match(applyBattleHazard(board,{...input,stamp:plan.stamp,confirm:true}).error,/area or affected/);assert.equal(a.hp,10);
+c.x=16/24;assert(applyBattleHazard(board,{...input,stamp:plan.stamp,confirm:true}).rows.length===2);assert.equal(a.hp,8);assert.equal(b.hp,18);assert.equal(c.hp,20);
+let calls=[];const ctx=new Proxy({},{get(o,k){return o[k]??((...a)=>calls.push([k,...a]))}});assert(drawHazardDraft(ctx,720,504,{area,ids:['a','b','h'],preset:'frost'},board.objects));assert.equal(calls.filter(c=>c[0]==='ellipse').length,2);assert(calls.filter(c=>c[0]==='ellipse').every(c=>c.length===8));assert(calls.some(c=>c[0]==='strokeRect'));assert(!drawHazardDraft(ctx,720,504,null,board.objects));
+console.log('PASS grid-radius targeting with actual grid distances, hidden/ghost exclusion, movement invalidation and DM-only overlay geometry.');

@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {CONDITION_GUIDE,conditionHelpRows} from '../client/src/condition-reference.js';
+import {CONDITION_NAMES,setConditionTimers,expireBoardConditions} from '../shared/conditions.js';
+assert.deepEqual(Object.keys(CONDITION_GUIDE),CONDITION_NAMES.slice(1));
+assert.deepEqual(conditionHelpRows(null,1),[]);
+assert.deepEqual(conditionHelpRows({condition:'None'},1),[]);
+assert.deepEqual(conditionHelpRows({condition:'Poisoned'},1).map(r=>r.name),['Poisoned']);
+let o={type:'token',id:'p',ownerId:'self',hp:11,condition:'None',grapple:{dc:14,sourceHidden:true}};
+assert.equal(setConditionTimers(o,['Poisoned','Grappled','Prone'],{Poisoned:4,Prone:2},1),null);
+let rows=conditionHelpRows(o,1);assert.equal(rows.length,3);
+assert.equal(rows.find(r=>r.name==='Poisoned').duration,'Until round 4 starts · 3 rounds left');
+assert.equal(rows.find(r=>r.name==='Prone').duration,'Until round 2 starts · 1 round left');
+assert.equal(rows.find(r=>r.name==='Grappled').duration,'No scheduled expiration');assert.match(rows.find(r=>r.name==='Grappled').description,/Escape DC 14/);assert(!JSON.stringify(rows).includes('sourceHidden'));
+expireBoardConditions({objects:[o],round:2});rows=conditionHelpRows(o,2);assert.equal(rows.length,2);assert(!rows.some(r=>r.name==='Prone'));assert.equal(rows.find(r=>r.name==='Poisoned').duration,'Until round 4 starts · 2 rounds left');
+assert.equal(conditionHelpRows({ownerId:'self',hp:0,condition:'Unconscious'},3)[0].duration,'Until recovered or adjudicated');
+for(const name of ['Charmed','Deafened','Exhaustion'])assert.match(CONDITION_GUIDE[name],/Dungeon Master adjudicates/);
+assert.match(CONDITION_GUIDE.Invisible,/does not hide your token/);assert.match(CONDITION_GUIDE.Prone,/half your speed/);
+console.log('PASS accurate condition descriptions, legacy states, timed expiration, hidden grappler privacy, incapacitation and narrative caveats.');

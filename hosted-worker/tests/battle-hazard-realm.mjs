@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {freshRealm,realmEvent} from '../worker/realm.js';
+import {newCharacter} from '../shared/rules.js';
+import {previewBattleHazard} from '../shared/battle-hazards.js';
+import {startConcentration,activeConcentration} from '../shared/concentration.js';
+const s=freshRealm(),p={...newCharacter('Fighter'),id:'p',name:'Hero',hp:6,tempHp:2},dm={...newCharacter('Fighter'),id:'dm',name:'DM'};
+s.players={p,dm};
+const a={type:'token',id:'hero',ownerId:'p',label:'Hero',hp:6,maxHp:p.maxHp,tempHp:2,x:.5,y:.8,ac:13},b={type:'token',id:'enemy',label:'Enemy',hp:12,maxHp:12,x:.5,y:.5,ac:13};
+s.board={...s.board,active:true,round:1,turnSequence:1,objects:[a,b],turns:[{id:'hero',initiative:10},{id:'enemy',initiative:5}],activeTurn:'hero',encounter:{id:'e',phase:'active',members:['p'],tokenIds:['hero','enemy'],enemies:[{}],contributions:{p:{damage:0,hits:0,misses:0,healing:0,support:0,defeats:0,taken:0}}}};
+const now=1700000000000,live=new Set(['p','dm']),host={client_id:'dm',host_id:'dm',campaign_id:'fixture',dm:true},guest={...host,client_id:'p',dm:false};
+const request=(input,session=host)=>realmEvent(s,session,'board-hazard',input,undefined,live,now);
+assert(!startConcentration(s.board,a,{label:'Bless'}).error);
+const first={preset:'lava',amount:4,targetIds:['hero']};const plan=previewBattleHazard(s.board,first,s.players);
+assert.match(request({...first,stamp:plan.stamp,confirm:true},guest).ack.error,/Dungeon Master/);assert.equal(p.hp,6);
+const activate=request({...first,stamp:plan.stamp,confirm:true});assert(activate.changed,JSON.stringify(activate));assert.equal(a.hp,4);assert.equal(p.hp,4);assert.equal(p.tempHp,0);assert.equal(s.board.encounter.contributions.p.taken,2);assert.equal(s.events.filter(e=>e.event==='board-hazard-result').length,1);assert.equal(activeConcentration(a).pending.damage,4);assert.match(request({...first,stamp:plan.stamp,confirm:true}).ack.error,/concentration/);delete a.concentration;
+const final={preset:'rockfall',amount:4,targetIds:['hero','enemy']},p2=previewBattleHazard(s.board,final,s.players);
+assert(request({...final,stamp:p2.stamp,confirm:true}).changed);assert.equal(a.hp,0);assert.equal(p.hp,0);assert.equal(a.deathStatus,'dying');assert.equal(b.hp,8);assert.equal(s.board.encounter.contributions.p.taken,6);assert(s.events.some(e=>e.event==='maim-prompt'&&e.target==='p'));
+console.log('PASS real realm hazard HP/THP reconciliation, death state, maim prompt, contribution and DM permission.');

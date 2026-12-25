@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {searchEncounterSites} from '../client/src/encounter-location-search.js';
+import {worldLocations} from '../shared/map.js';
+const sites=worldLocations().map(x=>({id:x.id,name:x.name,kind:x.kind}));
+assert(sites.length>100);
+assert.equal(searchEncounterSites(sites,'Frostglass Lake')[0].name,'Frostglass Lake');
+assert(searchEncounterSites(sites,'cloud shrine').some(s=>s.name.includes('Cloud Shrine')));
+assert(searchEncounterSites(sites,'frostfall library').some(s=>s.name.includes('Ice Library')));
+assert.deepEqual(searchEncounterSites(sites,'impossible-place'),[]);
+assert.deepEqual(searchEncounterSites(sites,''),[]);
+assert(searchEncounterSites(sites,'trail').length<=6);
+assert.equal(searchEncounterSites([{id:'custom:1',name:'Lantern Citadél'}],'lantern citadel')[0].id,'custom:1');
+console.log('PASS encounter search: authoritative site list, exact and multiword matching, accents, capped and empty results.');

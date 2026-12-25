@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import {freshRealm,realmEvent,snapshot} from '../worker/realm.js';
+import {companionPraiseAge,paintCompanionPraise,paintCompanion} from '../client/src/companion-art.js';
+import {SPECIES,stableAnimals} from '../shared/companions.js';
+const s=freshRealm(),live=new Set(['dm','a','b','c','ghost']),session=id=>({client_id:id,dm:id==='dm',host_id:'dm',campaign_id:'test'}),now=Date.now();
+const event=(id,event,data,t=now)=>realmEvent(s,session(id),event,data,null,live,t);
+for(const id of live)assert(event(id,'join',{name:id,race:0,className:'Fighter'}).changed);
+const a=s.players.a,b=s.players.b,c=s.players.c,ghost=s.players.ghost,horse=stableAnimals('emberhaven')[0];
+Object.assign(a,{zone:horse.zone,x:horse.x,y:horse.y,gold:100});Object.assign(b,{zone:horse.zone});c.zone='sunstone';ghost.ghost=true;ghost.zone=horse.zone;
+assert(event('a','companion-action',{action:'buy',id:horse.id,price:32}).ack.profile.companion);
+const before=JSON.stringify(a.companion),gold=a.gold,hp=a.hp,xp=a.xp,inventory=JSON.stringify(a.inventory),data={action:'praise',id:horse.id};
+assert(event('b','companion-action',data,now+1000).ack.error);
+a.ghost=true;assert(event('a','companion-action',data,now+1000).ack.error);a.ghost=false;
+a.hp=0;assert(event('a','companion-action',data,now+1000).ack.error);a.hp=hp;
+s.board.encounter={id:'fight',phase:'active',members:['a']};assert(event('a','companion-action',data,now+1000).ack.error);s.board.encounter=null;
+a.x=1;a.y=1;const first=event('a','companion-action',data,now+1000);
+assert(first.ack.message.includes('enjoys your attention'));assert.equal(first.ack.profile._lastCompanionPraise,undefined);
+assert.equal(JSON.stringify(a.companion),before);assert.equal(a.gold,gold);assert.equal(a.hp,hp);assert.equal(a.xp,xp);assert.equal(JSON.stringify(a.inventory),inventory);
+const signals=id=>snapshot(s,session(id),live,0,1).events.filter(e=>e.event==='companion-praise');
+assert.equal(signals('a').length,1);assert.equal(signals('b').length,1);assert.equal(signals('c').length,0);assert.equal(signals('ghost').length,0);
+const praise=signals('a')[0].data;assert.deepEqual(praise,signals('b')[0].data);assert.equal(praise.until-praise.at,2400);assert.equal(praise.ownerId,'a');assert.equal(praise.zone,horse.zone);
+assert.equal(event('a','companion-action',data,now+1500).ack.message,first.ack.message);assert.equal(signals('b').length,1);
+assert(event('a','companion-action',data,now+3500).ack.message);assert.equal(signals('b').length,2);
+assert.equal(companionPraiseAge(praise,praise.at+500,horse.zone,horse.id,'a'),500);
+for(const args of [[praise.at-1,horse.zone,horse.id,'a'],[praise.until,horse.zone,horse.id,'a'],[praise.at,'sunstone',horse.id,'a'],[praise.at,horse.zone,'wrong','a'],[praise.at,horse.zone,horse.id,'b']])assert.equal(companionPraiseAge(praise,...args),null);
+const record=()=>{const shapes=[];let color,alpha;return {shapes,fillStyle(c,a){color=c;alpha=a},fillRect(x,y,w,h){shapes.push({color,alpha,x,y,w,h})},fillEllipse(){}}};
+for(const species of Object.keys(SPECIES)){
+ const r=record(),l=record(),still=record(),later=record();
+ paintCompanionPraise(r,species,620,'right');paintCompanionPraise(l,species,620,'left');assert(r.shapes.length>0);assert(l.shapes.length===r.shapes.length);assert(r.shapes.every(({x,alpha,w,h})=>x>0&&alpha>0&&alpha<=1&&w>0&&h>0));assert(l.shapes.every(({x})=>x<0));
+ paintCompanionPraise(still,species,100,'right',true);paintCompanionPraise(later,species,2200,'right',true);assert.deepEqual(still.shapes,later.shapes);const expired=record();paintCompanionPraise(expired,species,2400,'right');assert.equal(expired.shapes.length,0);
+ const base=record(),animated=record();paintCompanion(base,species,false,0,true,'right');paintCompanion(animated,species,false,2,true,'right',false,true);assert.notDeepEqual(base.shapes,animated.shapes,species+' pet reaction changes pixels');
+}
+console.log('PASS personal companion praise: server permission, same-zone party-only visible gesture, rapid coalescing, no XP/HP/gold/inventory changes, reduced motion and species reaction art.');

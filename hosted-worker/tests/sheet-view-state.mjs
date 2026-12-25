@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {sheetStaticKey,sheetPackKey} from '../client/src/sheet-view-state.js';
+const p={id:'pal',name:'Pal',hp:11,hunger:100,gold:15,inventory:{ration:3},zone:'town',x:100,y:100,maim:{carryLimit:null,carryUsed:4}},gear={armor:'chain',weapon:'sword'};
+const base=sheetStaticKey(p,gear,false,false);
+const update={...p,gold:40,inventory:{ration:5},x:112,maim:{...p.maim,carryUsed:6}};
+assert.equal(sheetStaticKey(update,gear,false,false),base);assert.notEqual(sheetPackKey(p),sheetPackKey(update));
+assert.notEqual(sheetStaticKey({...p,hp:9},gear,false,false),base);
+assert.notEqual(sheetStaticKey({...p,hunger:98},gear,false,false),base);
+assert.equal(sheetStaticKey({...p,restStatus:{open:true}},gear,false,false),base);
+assert.notEqual(sheetStaticKey(p,{...gear,armor:'leather'},false,false),base);
+assert.notEqual(sheetStaticKey(p,gear,true,false),base);
+assert.notEqual(sheetStaticKey(p,gear,false,true),base);
+const limited={...p,maim:{carryLimit:20,carryUsed:4}};
+assert.notEqual(sheetStaticKey(limited,gear,false,false),sheetStaticKey({...limited,maim:{carryLimit:20,carryUsed:6}},gear,false,false));
+assert.notEqual(sheetStaticKey({...p,id:'other'},gear,false,false),base);
+console.log('PASS: live inventory-only edits preserve stat controls; actual stat, gear, permission or carry-limit changes invalidate the view.');

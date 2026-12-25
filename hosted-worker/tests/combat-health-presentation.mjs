@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';import {registerHooks} from 'node:module';import {pathToFileURL} from 'node:url';
+registerHooks({resolve(s,c,next){return next(s.startsWith('/shared/')?pathToFileURL(process.cwd()+s).href:s,c)}});
+const {createCombatHealthPresentation}=await import('../client/src/combat-health-presentation.js');
+const h=createCombatHealthPresentation(),board=(hp,thp=3,won=false)=>({encounter:{id:'arena',phase:'active',won,victoryReady:won},objects:[{id:'a',type:'token',hp:20,ownerId:'player'},{id:'b',type:'token',hp,tempHp:thp,conditions:hp===0?['Unconscious']:[]} ]});
+const roll=(seq,remaining,hpLost,absorbed=0,remainingTempHp=0,other={})=>({event:'board-damage-result',seq,data:{eventSeq:seq,encounterId:'arena',targetId:'b',attackerId:'a',attack:'Hero',target:'Boss',weapon:'Sword',hit:true,damageSides:6,damageDice:[6],damageBonus:0,damage:6,rawDamage:6,damageType:'Slashing',remaining,hpLost,absorbed,remainingTempHp,...other}});
+const a=roll(1,7,3,3,0),b=roll(2,1,6),c=roll(3,0,1);
+h.capture([a,b,c],board(10));assert(h.hasPending({playerPreview:true}));const raw=board(0,0,true);
+let view=h.project(raw);assert.equal(view.objects[1].hp,10);assert.equal(view.objects[1].tempHp,3);assert.deepEqual(view.objects[1].conditions,[]);assert(!view.encounter.won);assert.equal(raw.objects[1].hp,0);assert(raw.encounter.won);
+assert(h.release(a.data));assert.equal(h.project(raw).objects[1].hp,7);assert(h.release(b.data));assert.equal(h.project(raw).objects[1].hp,1);assert(h.release(c.data));assert.equal(h.project(raw).objects[1].hp,0);assert(h.project(raw).encounter.won);assert(!h.hasPending());
+h.capture([roll(4,2,6,0,0,{private:true})],board(8,0));assert.equal(h.project(board(2,0)).objects[1].hp,8);assert.equal(h.project(board(2,0),{playerPreview:true}).objects[1].hp,2);assert(h.hasPending());assert(!h.hasPending({playerPreview:true}));
+h.reconcile({encounter:{id:'next',phase:'active'}});assert(!h.hasPending());assert(!h.release({eventSeq:4}));
+h.capture([a],board(10));h.reset();assert(!h.hasPending());
+console.log('PASS batched attack visible HP/THP, kill, condition and victory wait for exact dice reveal; private preview and new encounter reset preserved.');

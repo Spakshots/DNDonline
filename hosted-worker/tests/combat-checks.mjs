@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict';
+import {newCharacter} from '../shared/rules.js';
+import {combatCheck,currentCombatToken} from '../shared/combat-checks.js';
+import {setConditions} from '../shared/conditions.js';
+import {effectiveAffinities,applyDamageAffinity} from '../shared/damage-affinities.js';
+import {freshRealm,realmEvent,snapshot} from '../worker/realm.js';
+const p={...newCharacter('Fighter'),id:'p',name:'Scout'},t={id:'t',type:'token',ownerId:'p',hp:10,maxHp:10,ac:12,speed:30};
+const b={active:true,round:1,objects:[t],turns:[{id:'t',initiative:20}],activeTurn:'t',explorers:{},revision:0};
+const rng=()=>{let i=0;return ()=>[.1,.9][i++]};
+const never=()=>{throw Error('Automatic save must not roll')};
+const check=(data,random=rng())=>combatCheck(b,p,data,random);
+assert.equal(currentCombatToken(b,p),t);
+assert.equal(check({ability:'STR'}).face,3);
+setConditions(t,['Poisoned','Frightened']);let r=check({kind:'skill',skill:'Athletics'});assert.equal(r.mode,'disadvantage');assert.equal(r.face,3);assert.match(r.conditionNote,/Poisoned.*Frightened|Frightened.*Poisoned/);assert.equal(check({ability:'DEX',mode:'advantage'}).rolls.length,1);
+assert.equal(check({kind:'save',ability:'CON'}).mode,'normal');
+setConditions(t,['Restrained']);assert.equal(check({kind:'save',ability:'DEX'}).mode,'disadvantage');assert.equal(check({kind:'save',ability:'STR'}).mode,'normal');
+for(const c of ['Paralyzed','Petrified','Stunned','Unconscious']){
+ setConditions(t,[c]);for(const ability of ['STR','DEX']){const r=check({kind:'save',ability,mode:'advantage'},never);assert.equal(r.automatic,true);assert.equal(r.total,null);assert.equal(r.passed,false);assert(!('face' in r));assert.match(r.conditionNote,new RegExp(c))}
+ assert.equal(check({kind:'save',ability:'WIS'}).automatic,undefined);
+}
+setConditions(t,['Petrified','Poisoned']);assert.equal(check({ability:'STR'}).mode,'normal');
+assert.equal(combatCheck({...b,active:false},p,{kind:'save',ability:'STR'},rng()).automatic,undefined);
+assert.equal(combatCheck({...b,encounter:{phase:'active',tokenIds:[]}},p,{kind:'save',ability:'STR'},rng()).automatic,undefined);
+t.damageAffinities={Fire:'vulnerable',Cold:'immune',Slashing:'resistant'};
+const eff=effectiveAffinities(t);assert.equal(eff.Fire,'both');assert.equal(eff.Cold,'immune');assert.equal(eff.Slashing,'resistant');assert.equal(eff.Force,'resistant');assert.equal(applyDamageAffinity(7,eff,'Fire').damage,6);assert.equal(applyDamageAffinity(7,eff,'Cold').damage,0);assert.equal(applyDamageAffinity(7,eff,'Slashing').damage,3);assert.equal(applyDamageAffinity(7,eff,'Force').damage,3);assert.deepEqual(t.damageAffinities,{Fire:'vulnerable',Cold:'immune',Slashing:'resistant'});
+setConditions(t,['Paralyzed']);
+const s=freshRealm(),live=new Set(['dm','p']),session=id=>({client_id:id,dm:id==='dm',host_id:'dm',campaign_id:'combatchecks'});let now=Date.now();
+const event=(id,n,d)=>realmEvent(s,session(id),n,d,null,live,now+=1500);
+for(const id of live)assert(event(id,'join',{name:id,race:0,className:'Fighter'}).changed);
+s.board={...b,turnSequence:1};
+const save={kind:'save',ability:'STR'};
+assert(event('p','roll-check',save).ack.roll.automatic);const entry=s.rollRulings[0];assert.equal(entry.total,null);assert(entry.automatic);
+assert(event('p','dm-roll-ruling',{rollId:entry.rollId,outcome:'success'}).ack.error);assert(event('dm','dm-roll-ruling',{rollId:entry.rollId,outcome:'success'}).changed);assert.equal(entry.outcome,'success');
+assert(event('dm','dm-roll-check',{...save,id:'p'}).ack.roll.automatic);
+s.board.dmOnlyRolls=true;assert(event('p','roll-check',save).ack.error);
+assert(event('dm','dm-request-check',{...save,id:'p',dc:19,showDC:false}).changed);
+let request=s.checkRequests.p;assert(event('p','accept-check-request',{id:request.id}).ack.roll.automatic);
+let publicEvent=s.events.findLast(e=>e.event==='check-result');assert.equal(publicEvent.data.dc,undefined);assert.equal(publicEvent.data.total,null);
+let hostEvent=s.events.findLast(e=>e.event==='check-request-outcome');assert.equal(hostEvent.target,'dm');assert.equal(hostEvent.data.dc,19);assert.equal(hostEvent.data.passed,false);
+assert(event('dm','dm-request-check',{...save,id:'p',dc:15,showDC:true}).changed);request=s.checkRequests.p;
+assert(event('dm','dm-fulfill-check',{id:'p',requestId:request.id}).ack.roll.automatic);
+publicEvent=s.events.findLast(e=>e.event==='check-result');assert.equal(publicEvent.data.dc,15);assert.equal(publicEvent.data.passed,false);
+assert.equal(snapshot(s,session('p'),live,0,1).board.rollRulings,undefined);
+console.log('PASS: condition-aware player, DM and directed checks; automatic failures never roll; advantage cancellation, hidden DC, DM rulings and petrified damage resistance.');

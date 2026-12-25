@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {worldNameLanes} from '../client/src/world-name-lanes.js';
+const crowd=Array.from({length:30},(_,i)=>({id:String(i),x:320+(i%2),y:200,width:42,height:8}));
+const result=worldNameLanes(crowd);assert.equal(result.size,30);assert.deepEqual(result,worldNameLanes([...crowd].reverse()));
+for(const v of result.values())assert.deepEqual(v,{dx:0,dy:0});
+const source=readFileSync(new URL('../client/src/world.js',import.meta.url),'utf8');
+assert(!source.includes('layoutPlayerNames'));assert.match(source,/p\.name, \{ fontFamily: 'Pixelify', fontSize: '6px'/);
+assert.match(source,/a\.label\.x=0;a\.label\.y=-31\*a\.sprite\.scaleY-height/);
+console.log('PASS 30 overlapping names remain static over their own characters; no automatic lifting or side drift, player names smaller.');

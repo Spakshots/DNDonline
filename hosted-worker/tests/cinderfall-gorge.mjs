@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';import {registerHooks} from 'node:module';import {pathToFileURL} from 'node:url';import {writeFileSync} from 'node:fs';
+import {DISTRICTS,interactions,canStand,zoneSolid,surfaceAt,zoneInfo,worldLocations,interiorServicePoint,interiorDesign,interiorLighting} from '../shared/map.js';
+import {nearbyGathering,gather} from '../shared/gathering.js';
+import {fishingSpot} from '../shared/fishing.js';
+import {populationFor} from '../shared/population.js';
+import {newCharacter,servicesFor,service,merchantProfile,useItem} from '../shared/rules.js';
+import {regionalVisit,regionalJournal} from '../shared/regional-services.js';
+import {forgeOptions} from '../shared/forge.js';
+import {localClimate,DEFAULT_ENVIRONMENT} from '../shared/environment.js';
+import {localeSamples} from '../client/src/locale-audio.js';
+registerHooks({resolve(s,c,next){return next(s.startsWith('/shared/')?pathToFileURL(process.cwd()+s).href:s,c)}});
+const id='district:cinderfall-forge',store='interior:'+id+':0',z=DISTRICTS[id],entry=interactions('trail:8:2').find(q=>q.volcanic);
+assert(entry.preservePopulation&&canStand(entry.x,entry.y,'trail:8:2')&&canStand(...entry.arrival,id));assert(worldLocations().some(q=>q.id===id));
+for(const [x,y,w,h] of z.lava)for(let a=x;a<x+w;a++)for(let b=y;b<y+h;b++){const bridge=z.bridges.some(([u,v,uw,vh])=>a>=u&&a<u+uw&&b>=v&&b<v+vh);assert.equal(zoneSolid(id,a,b),!bridge);assert(!fishingSpot(id,a*16+8,b*16+12));}
+for(const [x,y,w,h] of z.bridges)for(let b=y;b<y+h;b++){assert(canStand((x+1)*16+8,b*16+12,id));assert.equal(surfaceAt(id,(x+1)*16+8,b*16+12),'bridge')}
+assert(!fishingSpot(id,328,428));assert.equal(populationFor(id).npcs.length,2);assert.equal(populationFor(id).caches.length,0);
+assert.equal(merchantProfile(store).role,'Blacksmith');assert(servicesFor('shop',store).some(o=>o.id==='supply:mining-pick'));assert(servicesFor('shop',store).some(o=>o.name.includes('Emberward salve')));
+assert(canStand(interiorServicePoint(store).x,interiorServicePoint(store).y,store));assert.equal(interiorDesign(store).theme,'forge');assert(interiorDesign(store).fixtures.some(f=>f[4]==='forge'));assert(interiorDesign(store).fixtures.some(f=>f[4]==='anvil'));assert.equal(interiorLighting(interiorDesign(store)).color,'#ffc063');
+const p={...newCharacter(),zone:id,x:232,y:76,gold:1000};const at=nearbyGathering(id,p.x,p.y);assert.equal(at.item,'emberglass');assert.equal(at.label,'Mine emberglass');assert(gather(p,at.id,1000).error);
+assert(service(p,'shop','supply:mining-pick',store).message);assert(service(p,'shop','regional:accept',store).message);assert(service(p,'shop','regional:complete',store).error);
+regionalVisit(p,id);assert.equal(gather(p,at.id,1000).item,'emberglass');assert(gather(p,at.id,1001).error);assert(regionalJournal(p)[0].ready&&regionalJournal(p)[0].steps[1].label.includes('Emberglass'));
+let gold=p.gold,xp=p.xp;assert(service(p,'shop','regional:complete',store).message);assert.equal(p.gold,gold+14);assert.equal(p.xp,xp+195);assert.equal(p.inventory['emberward-salve'],1);assert.equal(p.inventory.emberglass,undefined);assert(service(p,'shop','regional:complete',store).error);
+p.x=328;p.y=92;const next=nearbyGathering(id,p.x,p.y);assert.equal(next.item,'emberglass');assert(gather(p,next.id,3000).item);p.inventory.potion=1;assert(service(p,'shop','regional:recipe',store).message);assert.equal(p.inventory['emberward-salve'],2);
+p.hp=1;assert(useItem(p,'emberward-salve',()=>0).message);assert.equal(p.hp,Math.min(10,p.maxHp));
+p.inventory['Dagger:rare']=1;const option=forgeOptions(store,p).find(x=>x.input==='Dagger:rare');assert.equal(option.output,'Dagger:epic');assert(service(p,'shop','forge:Dagger:rare',store).forged);assert(!p.inventory['Dagger:rare']&&p.inventory['Dagger:epic']);
+assert.deepEqual(localClimate(DEFAULT_ENVIRONMENT,z).localeLayers,['cinderfall-forge']);assert.deepEqual(localClimate({...DEFAULT_ENVIRONMENT,ambient:'off'},z).localeLayers,[]);assert.equal(localClimate(DEFAULT_ENVIRONMENT,z).weather,'clear');
+const sound=localeSamples('cinderfall-forge',8000,()=>.7);assert.equal(sound.length,59*8000);assert(sound.every(n=>Number.isFinite(n)&&Math.abs(n)<=1));
+const {paintZone}=await import('../client/src/art.js');let ops=[],pts=[];const ctx={fillStyle:'',fillRect(x,y,w,h){assert([x,y,w,h].every(Number.isFinite));ops.push('<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" fill="'+this.fillStyle+'"/>')},beginPath(){pts=[]},moveTo(x,y){pts.push([x,y])},lineTo(x,y){pts.push([x,y])},closePath(){},fill(){ops.push('<polygon points="'+pts.map(p=>p.join(',')).join(' ')+'" fill="'+this.fillStyle+'"/>')}};
+paintZone(ctx,id);assert(ops.length>2000);if(process.env.CINDER_QA_DIR)writeFileSync(process.env.CINDER_QA_DIR+'/cinder.svg','<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480" width="960" height="720">'+ops.join('')+'</svg>');
+console.log('PASS: lava is impassable and not fishable, two real bridge crossings, two mineral seams, distinct forge/rare upgrade, epic salve crafting, finite commission and audio/art.');

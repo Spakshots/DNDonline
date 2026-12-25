@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {deathStatus,rollDeathSave,afterTokenDamage,afterTokenHealing,stabilizeToken} from '../shared/death-saves.js';
+import {resolveAttack,setTokenStats,moveToken,tokenAction,preserveTokenFields} from '../shared/tabletop-tokens.js';
+const token=(id,ownerId,hp=0)=>({id,ownerId,type:'token',label:id,hp,maxHp:12,ac:10,speed:30,condition:'None',x:.5,y:.5,hidden:false});
+const a=token('a','A'),b=token('b','B',12),board={active:true,round:1,activeTurn:'a',grid:24,turns:[{id:'a'},{id:'b'}]};
+assert.equal(deathStatus(a),'dying');assert(rollDeathSave(board,a,'B',false,()=>10).error);assert.equal(rollDeathSave(board,a,'A',false,()=>10).successes,1);
+assert(rollDeathSave(board,a,'A',false,()=>20).error);board.round++;assert.equal(rollDeathSave(board,a,'A',false,()=>11).successes,2);board.round++;assert.equal(rollDeathSave(board,a,'A',false,()=>10).status,'stable');assert.equal(a.deathSuccesses,0);
+assert(rollDeathSave(board,a,'A',false,()=>20).error);afterTokenDamage(a,0,1,true);assert.equal(deathStatus(a),'dying');assert.equal(a.deathFailures,2);board.round++;assert.equal(rollDeathSave(board,a,'A',false,()=>3).status,'dead');
+assert(moveToken(board,a,'A',{x:0.5,y:0.5}));assert(tokenAction(board,a,'A',false,'dash').error);assert.equal(preserveTokenFields({type:'token'},a).deathStatus,'dead');
+const nat20=token('a','A');board.round++;assert.equal(rollDeathSave(board,nat20,'A',false,()=>20).status,'recovered');assert.equal(nat20.hp,1);
+const nat1=token('a','A');assert.equal(rollDeathSave(board,nat1,'A',false,()=>1).failures,2);
+const fatal=token('a','A');afterTokenDamage(fatal,2,14,false);assert.equal(deathStatus(fatal),'dead');
+const monster=token('m',null);afterTokenDamage(monster,2,99,true);assert.equal(deathStatus(monster),null);
+board.activeTurn='b';board.round++;const res=stabilizeToken(board,b,nat1,'B',false,()=>8,2);assert(res.passed&&deathStatus(nat1)==='stable');assert(stabilizeToken(board,b,nat1,'B',false,()=>20,0).error);
+nat1.hp=3;afterTokenHealing(nat1,0);assert.equal(deathStatus(nat1),null);assert.equal(nat1.condition,'None');
+const attacker=token('b',null,12);attacker.attackDie=6;attacker.attackBonus=5;attacker.attackDamage=1;board.round++;const dying=token('a','A');const got=resolveAttack(board,attacker,dying,'DM',true,null,()=>20);assert(got.critical&&deathStatus(dying)==='dead');
+const manually=token('a','A',12);assert.equal(setTokenStats(manually,{hp:0,maxHp:12,speed:30,ac:10,condition:'None'}),null);assert.equal(deathStatus(manually),'dying');assert.equal(setTokenStats(manually,{hp:2,maxHp:12,speed:30,ac:10,condition:'None'}),null);assert.equal(deathStatus(manually),null);
+console.log('PASS: 2024 death save rules, stable/dead/recovery, natural 1/20, critical damage, first aid, turn and ownership restrictions.');

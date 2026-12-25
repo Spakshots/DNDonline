@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {tokenPathBlocked,moveToken} from '../shared/tabletop-tokens.js';
+const wall={type:'wall',x:.45,y:.25,x2:.55,y2:.75},pt=(x,y)=>({x,y});
+assert(tokenPathBlocked([wall],pt(.25,.5),pt(.75,.5)));
+assert(tokenPathBlocked([wall],pt(.1,.1),pt(.9,.9)));
+assert(!tokenPathBlocked([wall],pt(.25,.1),pt(.75,.1)));
+assert(tokenPathBlocked([wall],pt(.25,.5),pt(.5,.5)));
+assert(!tokenPathBlocked([{...wall,hidden:true}],pt(.25,.5),pt(.75,.5)));
+assert(!tokenPathBlocked([{...wall,type:'rect'}],pt(.25,.5),pt(.75,.5)));
+assert(!tokenPathBlocked([wall],pt(.5,.5),pt(.53,.5)));
+assert(!tokenPathBlocked([wall],pt(.5,.5),pt(.65,.5)));
+assert(tokenPathBlocked([wall],pt(.5,.5),pt(.5,.55)));
+assert(!tokenPathBlocked([wall],pt(.5,.5),pt(.5,.5)));
+const a={id:'t',type:'token',ownerId:'p',x:.25,y:.5,hp:10,speed:30};const b={active:true,round:1,activeTurn:'t',grid:24,objects:[a,wall]};
+assert.match(moveToken(b,a,'p',pt(.5,.5)),/wall blocks/);
+assert.equal(a.x,.25);assert.equal(a.moveSpent,undefined);
+assert.equal(moveToken(b,a,'p',pt(.25,10/24)),null);assert.equal(a.moveSpent,2);
+console.log('PASS: swept tactical walls, diagonal and endpoint rejection, hidden/decorative exemption, safe wall egress, movement budget preserved.');

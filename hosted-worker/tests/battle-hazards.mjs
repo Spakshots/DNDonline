@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {previewBattleHazard,applyBattleHazard,hazardEligible} from '../shared/battle-hazards.js';
+const a={type:'token',id:'a',ownerId:'p',label:'Hero',hp:10,maxHp:10,tempHp:3,damageAffinities:{Fire:'resistant'}};
+const b={type:'token',id:'b',label:'Enemy',hp:6,maxHp:6,damageAffinities:{Fire:'vulnerable'}};
+const board={active:true,round:1,turnSequence:5,encounter:{id:'e',phase:'active',tokenIds:['a','b','hidden']},objects:[a,b,{...b,id:'hidden',hidden:true}]};
+const input={preset:'lava',amount:8,targetIds:['a','b']},preview=previewBattleHazard(board,input);
+assert.deepEqual(preview.rows.map(r=>[r.damage,r.absorbed,r.hpLost,r.remaining]),[[4,3,1,9],[16,0,6,0]]);
+assert.equal(a.hp,10);assert.equal(b.hp,6);assert.deepEqual(hazardEligible(board).map(o=>o.id),['a','b']);
+for(const config of [{...input,targetIds:['hidden']},{...input,targetIds:['a','a']},{...input,amount:51},{...input,preset:'constructor'}])assert(previewBattleHazard(board,config).error);
+assert(previewBattleHazard({...board,pendingDamage:{}},input).error);
+assert(previewBattleHazard({...board,encounter:{...board.encounter,phase:'joining'}},input).error);
+assert(previewBattleHazard(board,input,{p:{ghost:true}}).error);
+assert(applyBattleHazard(board,{...input,stamp:preview.stamp}).error);
+assert(applyBattleHazard({...board,turnSequence:6},{...input,stamp:preview.stamp,confirm:true}).error);
+assert(applyBattleHazard(board,{...input,stamp:preview.stamp,confirm:true}).rows.length===2);
+assert.equal(a.hp,9);assert.equal(a.tempHp,0);assert.equal(b.hp,0);
+assert(applyBattleHazard(board,{...input,stamp:preview.stamp,confirm:true}).error);
+console.log('PASS explicit typed hazard, resistance/vulnerability/THP, preview-only, stale sequence/health, hidden and ghost exclusion.');

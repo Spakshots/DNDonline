@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {appendTownLog} from '../client/src/town-chat-log.js';
+const c={children:[],scrollTop:0,clientHeight:100,get scrollHeight(){return this.children.length*20},get firstChild(){return this.children[0]},append(row){row.parent=this;this.children.push(row)}};
+const doc={createElement(){return {textContent:'',className:'',dataset:{},remove(){this.parent.children.splice(this.parent.children.indexOf(this),1)}}}};
+const add=(text,sys,key)=>appendTownLog(c,text,sys,key,doc);
+add('Adventurer: hello',false);add('Adventurer: hello',false);assert.equal(c.children.length,2);
+const verdict=add('d20: 17 · DM ruling: Success',true,'ruling:5');
+assert.equal(c.children.length,3);
+assert.equal(add('d20: 17 · DM ruling: Failure',true,'ruling:5'),verdict);assert.equal(c.children.length,3);assert.match(verdict.textContent,/Failure$/);
+add('d20: 17 · DM ruling: Success',true,'ruling:6');assert.equal(c.children.length,4);
+for(let i=0;i<20;i++)add('Message '+i,false);c.scrollTop=50;
+add('Player rolled 8',true);assert.equal(c.scrollTop,50,'reading history does not jump to bottom');
+add('Updated ruling 5',true,'ruling:5');assert.equal(c.scrollTop,50);
+c.scrollTop=c.scrollHeight-c.clientHeight;add('New event',true);assert.equal(c.scrollTop,c.scrollHeight);
+for(let i=0;i<60;i++)add('Message '+i,false);assert.equal(c.children.length,50);assert(!c.children.includes(verdict));
+console.log('PASS: each corrected outcome replaces only its own log record, repeated player text stays distinct, scroll history and 50-entry limit preserved.');

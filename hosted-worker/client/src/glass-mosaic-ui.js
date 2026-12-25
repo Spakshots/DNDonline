@@ -1,0 +1,13 @@
+import {GLASS_TILES,glassTarget,glassStart,validGlassTiles} from '/shared/glass-mosaic.js';
+import {paintGlassTile} from './glass-mosaic-art.js';
+export function setupGlassMosaic({panel,reference,board,status,submit,profile,open,send,sound,onProfile}){
+ let target=[],tiles=[],pick=-1,busy=false,solved=false,serial=0;
+ const refs=[],buttons=[];
+ function makeCell(container,interactive,i){const n=document.createElement(interactive?'button':'div');n.className='glass-tile';if(interactive)n.type='button';const canvas=document.createElement('canvas');canvas.width=canvas.height=80;canvas.setAttribute('aria-hidden','true');const text=document.createElement('span');n.append(canvas,text);container.append(n);if(interactive)n.onclick=()=>select(i);return {n,canvas,text}}
+ for(let i=0;i<6;i++){refs.push(makeCell(reference,false,i));buttons.push(makeCell(board,true,i))}
+ function redraw(){for(let i=0;i<6;i++){const t=target[i],v=tiles[i];paintGlassTile(refs[i].canvas.getContext('2d'),t);refs[i].text.textContent=GLASS_TILES[t].name;paintGlassTile(buttons[i].canvas.getContext('2d'),v);buttons[i].text.textContent=GLASS_TILES[v].name;buttons[i].n.setAttribute('aria-label','Position '+(i+1)+': '+GLASS_TILES[v].name);buttons[i].n.setAttribute('aria-pressed',String(pick===i));buttons[i].n.disabled=busy||solved;buttons[i].n.classList.toggle('glass-selected',pick===i);}
+  board.classList.toggle('glass-complete',solved);submit.disabled=busy||solved;submit.textContent=solved?'Masterpiece recorded':'Check mosaic';}
+ function select(i){if(busy||solved)return;if(pick===i){pick=-1;status.textContent='Selection cleared.'}else if(pick<0){pick=i;status.textContent=GLASS_TILES[tiles[i]].name+' selected. Choose another piece to swap.'}else{[tiles[pick],tiles[i]]=[tiles[i],tiles[pick]];pick=-1;status.textContent='Pieces swapped.'}sound('choose');redraw()}
+ submit.onclick=()=>{if(busy||solved||panel.hidden||!validGlassTiles(tiles))return;busy=true;pick=-1;const token=serial;redraw();send([...tiles],(err,r)=>{if(!err&&r?.profile)onProfile(r.profile);if(token!==serial||panel.hidden)return;busy=false;status.textContent=err?'Could not reach the realm. Try again.':r?.error||r?.message||'Try again.';if(!err&&(r?.solved||r?.replay)){solved=true;sound('discover')}else sound(r?.mistake?'choose':'error');redraw()})};
+ return {open(){if(!panel.hidden)return;const p=profile();if(!p?.id)return;serial++;pick=-1;busy=false;solved=!!p.glassMosaicSolved;target=glassTarget(p.id);tiles=solved?[...target]:glassStart(p.id);status.textContent=solved?'Your restored masterpiece is already recorded.':'Choose two pieces to swap their positions.';open();redraw()},close(){if(panel.hidden)return;serial++;busy=false;panel.hidden=true}};
+}

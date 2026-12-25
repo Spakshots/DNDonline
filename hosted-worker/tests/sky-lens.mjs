@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import {SKY_LENS_ZONE,SKY_LENS_MARK,SKY_LENS_REWARD,SKY_LENS_XP,skyLensTarget,skyLensStart,skyLensNear,skyLensInteraction,solveSkyLens,validSkyLensRings} from '../shared/sky-lens.js';
+import {canStand,interactions,zoneInfo} from '../shared/map.js';
+import {ITEMS,newCharacter,awardXP} from '../shared/rules.js';
+import {paintSkyChart,paintLensStand} from '../client/src/sky-lens-art.js';
+import {selectWorldInteraction} from '../client/src/world-interaction.js';
+assert(canStand(SKY_LENS_MARK.x,SKY_LENS_MARK.y,SKY_LENS_ZONE));assert(interactions(SKY_LENS_ZONE).some(q=>q.destination==='interior:skywatch:0'));
+assert.equal(ITEMS[SKY_LENS_REWARD].rarity,'rare');
+const player={...newCharacter('Fighter'),id:'qa-observer',zone:SKY_LENS_ZONE,...SKY_LENS_MARK},target=skyLensTarget(player.id),start=skyLensStart(player.id);
+assert(validSkyLensRings(target)&&validSkyLensRings(start)&&start.every((v,i)=>v!==target[i]));assert(skyLensNear(player)&&skyLensInteraction(player));
+assert.notDeepEqual(skyLensTarget('different-player'),target);
+const before=JSON.stringify(player);assert(solveSkyLens(player,start,awardXP).mistake);assert.equal(JSON.stringify(player),before);
+for(const rings of [[],Array(3),[8,0,0],[1,2.3,3],[0,0,0,0],null])assert(solveSkyLens(player,rings,awardXP).error);
+for(const p of [{...player,zone:'emberhaven'},{...player,x:320,y:124},{...player,ghost:true},{...player,hp:0}]){assert(solveSkyLens(p,target,awardXP).error);assert(!skyLensInteraction(p))}
+const result=solveSkyLens(player,target,awardXP);assert(result.solved);assert.equal(result.xp,SKY_LENS_XP);assert.equal(player.inventory[SKY_LENS_REWARD],1);assert(player.skyLensSolved);
+const post=JSON.stringify(player);assert(solveSkyLens(player,target,awardXP).replay);assert.equal(JSON.stringify(player),post);
+const full={...newCharacter('Fighter'),id:'full',zone:SKY_LENS_ZONE,...SKY_LENS_MARK,inventory:{[SKY_LENS_REWARD]:999}};assert(solveSkyLens(full,skyLensTarget(full.id),awardXP).error);assert(!full.skyLensSolved);
+const drawings=r=>{const ops=[];paintSkyChart({fillStyle:'',fillRect(...a){assert(a.every(Number.isFinite));ops.push([this.fillStyle,...a])}},r);return ops};assert.notDeepEqual(drawings(start),drawings(target));assert.deepEqual(drawings(target),drawings(target));
+let art=0;paintLensStand({fillStyle(){},fillRect(){art++}},SKY_LENS_MARK.x,SKY_LENS_MARK.y);assert(art>8);
+assert.equal(selectWorldInteraction({lens:skyLensInteraction(player),service:true}).kind,'lens');
+console.log('PASS: reachable Skywatch lens, distinct private charts and controls, correct/wrong alignment, strict physical and life validation, once-only reward, finite deterministic art and interaction priority.');

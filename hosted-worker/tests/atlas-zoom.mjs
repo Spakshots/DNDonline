@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {atlasZoomCenter,setupAtlasZoom} from '../client/src/atlas-zoom.js';
+assert.deepEqual(atlasZoomCenter({width:310,height:390},{width:930,height:680},{x:880,y:640}),{left:620,top:290});
+assert.deepEqual(atlasZoomCenter({width:310,height:390},{width:930,height:680},{x:2,y:18}),{left:0,top:0});
+assert.deepEqual(atlasZoomCenter({width:310,height:390},{width:100,height:200}),{left:0,top:0});
+const events={},attrs={},classes=new Set(),map={getBoundingClientRect:()=>({left:0,top:0,width:930,height:680}),querySelector:()=>({getBoundingClientRect:()=>({left:395,top:200,width:10,height:10})})};
+const viewport={dataset:{},scrollLeft:0,scrollTop:0,addEventListener:(n,f)=>events[n]=f,setAttribute:(k,v)=>attrs[k]=v,removeAttribute:k=>delete attrs[k],getBoundingClientRect:()=>({width:310,height:390}),querySelector:()=>map,classList:{add:c=>classes.add(c),remove:c=>classes.delete(c)},setPointerCapture(){}};
+const button={setAttribute(k,v){this[k]=v}},hint={};
+const zoom=setupAtlasZoom({viewport,button,hint,raf:fn=>fn()});assert(!zoom.isZoomed()&&hint.hidden);button.onclick();assert(zoom.isZoomed()&&!hint.hidden);assert.equal(viewport.scrollLeft,245);assert.equal(viewport.scrollTop,10);
+const event={pointerType:'mouse',pointerId:1,button:0,clientX:200,clientY:100,target:{closest:()=>null},preventDefault(){}};
+events.pointerdown(event);events.pointermove({...event,clientX:160,clientY:80});assert.equal(viewport.scrollLeft,285);assert.equal(viewport.scrollTop,30);assert(classes.has('atlas-panning'));events.pointerup();assert(!classes.has('atlas-panning'));
+events.pointerdown({...event,target:{closest:()=>({})}});events.pointermove({...event,clientX:100});assert.equal(viewport.scrollLeft,285,'do not intercept clickable markers');
+zoom.fit();assert(!zoom.isZoomed()&&hint.hidden&&viewport.scrollLeft===0&&viewport.scrollTop===0);assert(!attrs.tabindex);
+console.log('PASS bounded zoom centering, native scroll reset, mouse dragging, and never intercept clickable map markers.');

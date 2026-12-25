@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {createBattlePostureTracker,proneSpriteGeometry,bossPostureScale} from '../client/src/battle-posture.js';
+const tracker=createBattlePostureTracker();
+assert.deepEqual(tracker.sample('a',false,0),{progress:0,changed:false});
+assert.deepEqual(tracker.sample('b',true,0),{progress:1,changed:false});
+assert.deepEqual(tracker.sample('a',true,100),{progress:0,changed:true});
+const middle=tracker.sample('a',true,220);assert.equal(middle.changed,false);assert(Math.abs(middle.progress-.5)<1e-9);
+assert.deepEqual(tracker.sample('a',false,220),{progress:.5,changed:true});assert.equal(tracker.sample('a',false,560).progress,0);
+assert.deepEqual(tracker.sample('a',true,561,true),{progress:1,changed:true});assert.equal(tracker.sample('a',false,562,true).progress,0);
+tracker.prune(['a']);assert.equal(tracker.sample('b',false,600).changed,false);tracker.clear();assert.equal(tracker.sample('a',true,601).progress,1);
+const upright=proneSpriteGeometry(32,36,100,0),prone=proneSpriteGeometry(32,36,100,1);
+assert.equal(upright.top,68);assert.equal(upright.centerY,86);assert.equal(upright.angle,0);assert.equal(prone.angle,Math.PI/2);assert(Math.abs(prone.boundW-36)<1e-8);assert(Math.abs(prone.boundH-32)<1e-8);assert(Math.abs(prone.centerY-84)<1e-8);assert(Math.abs(prone.top-68)<1e-8);
+assert.deepEqual(bossPostureScale(0),{sx:1,sy:1,tilt:-0});assert.equal(bossPostureScale(1).sy,.64);assert(bossPostureScale(1).sx>1);
+console.log('PASS: posture starts at true state, falls/stands smoothly, handles reversal and reduced motion, prunes stale tokens, preserves grid anchor and pixel-aligned endpoints.');

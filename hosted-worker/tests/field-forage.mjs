@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import {registerHooks} from 'node:module';import {pathToFileURL} from 'node:url';
+registerHooks({resolve(s,c,next){return next(s.startsWith('/shared/')?pathToFileURL(process.cwd()+s).href:s,c)}});
+const {FIELD_FORAGE,GATHER_ITEMS,gatheringNodes,gatheringAvailability,nearbyGathering,gather,GATHER_COOLDOWN}=await import('../shared/gathering.js');
+const {newCharacter,ITEMS,useItem,servicesFor}=await import('../shared/rules.js');
+const {zoneInfo,canStand,interactions,worldInteractions,TILE}=await import('../shared/map.js');
+const {populationFor}=await import('../shared/population.js');
+const {vistaPoint}=await import('../shared/vista-journal.js');
+const {trailFloraPlan}=await import('../client/src/trail-flora.js');
+const {paintFieldForage,paintGatheringMarker}=await import('../client/src/gathering-markers.js');
+const {knownActivityEntries}=await import('../client/src/atlas-activities.js');
+const {itemDetails,ICON_KEYS}=await import('../client/src/item-icons.js');
+const {hikeProjectionFor,hikePoint}=await import('../client/src/hike-projection.js');
+const {combatPotionActions}=await import('../shared/combat-potions.js');
+const kinds=new Set(),colors=new Set(),nodeIDs=new Set();
+const hasTile=(r,x,y)=>(r||[]).some(([a,b,w,h])=>x>=a&&x<a+w&&y>=b&&y<b+h);
+for(const [zone,v] of Object.entries(FIELD_FORAGE)){
+ const z=zoneInfo(zone),n=gatheringNodes(zone).find(n=>n.field);assert(n);nodeIDs.add(n.id);assert(z.trail&&canStand(n.x,n.y,zone));
+ assert(!hasTile(z.paths,v.tx,v.ty)&&!hasTile(z.water,v.tx,v.ty)&&!hasTile(z.cliffs,v.tx,v.ty)&&!hasTile(z.bridges,v.tx,v.ty));
+ assert(worldInteractions(zone).every(g=>Math.hypot(g.x-n.x,g.y-n.y)>42));assert(populationFor(zone).caches.every(c=>Math.hypot(c.x-n.x,c.y-n.y)>42));
+ const vista=vistaPoint(zone);assert(!vista||Math.hypot(vista.x-n.x,vista.y-n.y)>42);
+ assert(!trailFloraPlan(z).some(p=>p.x===v.tx&&p.y===v.ty),'no overlap with static trail flowers');
+ const gate=interactions(zone).find(g=>g.auto||g.direction);assert(gate);const queue=[[gate.x,gate.y]],seen=new Set([gate.x+','+gate.y]);let reached=false;
+ for(let i=0;i<queue.length;i++){const [x,y]=queue[i];if(Math.hypot(x-n.x,y-n.y)<18&&nearbyGathering(zone,x,y)?.id===n.id){reached=true;break}for(const [dx,dy] of [[4,0],[-4,0],[0,4],[0,-4]]){const a=x+dx,b=y+dy,key=a+','+b;if(!seen.has(key)&&canStand(a,b,zone)&&canStand(x+dx/2,y+dy/2,zone)){seen.add(key);queue.push([a,b])}}}
+ assert(reached,'reachable field forage '+zone);
+ const p={...newCharacter('Fighter'),zone,x:n.x,y:n.y,hp:1,hunger:30},other={...p,inventory:{...p.inventory}},now=123456,oldXP=p.xp,oldGold=p.gold,item=ITEMS[v.item];
+ assert.deepEqual(item,GATHER_ITEMS[v.item]);assert(item.food>0&&item.food<=2&&item.dice===1&&item.healBonus<=2&&item.price===1);assert(ICON_KEYS.includes(v.item));assert.match(itemDetails(v.item)[0],/HP/);assert.match(itemDetails(v.item)[1],/Eat/);
+ Object.assign(other,{x:gate.x,y:gate.y});assert(gather(other,n.id,now).error);Object.assign(other,{x:n.x,y:n.y});
+ p.ghost=true;assert(gather(p,n.id,now).error);p.ghost=false;p.hp=0;assert(gather(p,n.id,now).error);p.hp=1;
+ assert.equal(gather(p,n.id,now).item,n.item);assert.equal(p.inventory[n.item],1);assert.equal(p.hp,1);assert.equal(p.xp,oldXP);assert.equal(p.gold,oldGold);
+ assert(gather(p,n.id,now+2000).error);assert(gatheringAvailability(other,n,now).ready);
+ assert(useItem(p,n.item,()=>0).message);assert.equal(p.hp,Math.min(p.maxHp,2+item.healBonus));assert.equal(p.hunger,30+item.food);
+ assert.equal(gather(p,n.id,now+GATHER_COOLDOWN).item,n.item);assert.equal(p.inventory[n.item],1);assert(!combatPotionActions(p).some(a=>a.id.includes(n.item)));
+ const discovered=knownActivityEntries(p,zone,[zone]);assert(discovered.some(q=>q.name.includes(item.name)&&q.status.includes('3 min')));assert(!knownActivityEntries(p,'emberhaven',['emberhaven']).some(q=>q.name.includes(item.name)));
+ assert(!servicesFor('shop','interior:emberhaven:3',p).some(o=>o.item===n.item));
+ const xy=hikePoint(hikeProjectionFor(zone),n.x,n.y);assert(Number.isFinite(xy.x)&&Number.isFinite(xy.y));const record=()=>{let color,alpha;const ops=[];return {ops,fillStyle(c,a){color=c;alpha=a},fillRect(x,y,w,h){assert([x,y,w,h].every(Number.isFinite)&&w>0&&h>0);ops.push([color,alpha,x-xy.x,y-xy.y,w,h])}}};
+ const ripe=record(),empty=record();paintFieldForage(ripe,v.kind,xy.x,xy.y,{ready:true});paintFieldForage(empty,v.kind,xy.x,xy.y,{ready:false});assert(ripe.ops.length>empty.ops.length&&empty.ops.length>0);const markers=record();paintGatheringMarker(markers,v.kind,xy.x,xy.y,{ready:true},123,false);assert(markers.ops.length>0);
+ kinds.add(v.kind);colors.add(JSON.stringify(ripe.ops.map(a=>a[0])));
+}
+assert.equal(nodeIDs.size,8);assert.equal(kinds.size,4);assert.equal(colors.size,4);
+console.log('PASS eight unique safe, physically reachable and nonoverlapping field forage patches; private 3min regrowth; four unique pixel plants, actual inventory, small bounded HP and hunger restoration, atlas discovery, no combat or merchant stock changes.');

@@ -3,7 +3,7 @@
 import {worldLocations,zoneInfo,teleportSpots,canStand,interactions} from './map.js';
 import {populationFor,npcPosition,TAX_DIALOGUE_REACH} from './population.js';
 import {RACES} from './races.js';
-import {ITEMS,addItem,awardXP,marketPrice,activeBigotTax,conductDialogue} from './rules.js';
+import {ITEMS,addItem,awardXP,marketPrice,activeBigotTax,conductDialogue,unitQuoteMatches,PRICE_CHANGED} from './rules.js';
 import {BASE_GEAR,RARITIES,gearInfo,gearKey,equipmentFor} from './equipment.js';
 const own=(o,k)=>Object.hasOwn(o,k),integer=(n,min,max)=>Number.isInteger(n)&&n>=min&&n<=max,point=(p)=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y);
 const clean=(v,n)=>typeof v==='string'?v.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,n):'';
@@ -13,7 +13,7 @@ export const NPC_ITEMS=[...Object.keys(ITEMS),...Object.keys(BASE_GEAR).flatMap(
 export const itemName=key=>ITEMS[key]?.name||gearInfo(key)?.name||key;
 const near=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 export function npcSpots(zone,existing=[],omit=null){
- const candidates=teleportSpots(zone,30)||[],pop=populationFor(zone),gates=interactions(zone);
+ const candidates=teleportSpots(zone,30)||[],pop=populationFor(zone),gates=interactions(zone,{legacy:true});
  return candidates.filter(p=>!gates.some(g=>near(p,g)<32)&&!pop.caches.some(g=>near(p,g)<20)&&!pop.npcs.some(n=>near(p,npcPosition(n,Date.now()))<18)&&!existing.some(n=>n.id!==omit&&n.zone===zone&&near(p,n)<20))
 }
 export function validNpcPayload(raw,id,existing=[]){
@@ -50,7 +50,7 @@ export function questJournal(p,npcs=[],locationNames={},world=null){
   const n=npcs.find(q=>q.id===id),record=p.customQuestRecords?.[id],q=record?.quest||n?.quest,zone=n?.zone||record?.zone||null;
   if(!q){entries.push({id,title:'Archived quest',status:state,available:false,npcName:n?.name||record?.npcName||'Unavailable'});continue}
   const have=q.requiredItem?Math.min(q.requiredCount,p.inventory?.[q.requiredItem]||0):0,equipped=q.requiredItem&&Object.values(equipmentFor(p)).includes(q.requiredItem)&&(p.inventory?.[q.requiredItem]||0)<=q.requiredCount,ready=!!n&&have>=(q.requiredCount||0)&&!equipped;
-  entries.push({id,title:q.title,description:q.description,status:state,available:!!n,npcName:n?.name||record?.npcName||'Unavailable',location:locationNames[zone]||zoneInfo(zone)?.name||zone||'Unknown',requiredItem:q.requiredItem,requiredName:q.requiredItem?itemName(q.requiredItem):null,requiredCount:q.requiredCount||0,owned:have,ready,...(equipped?{blockedReason:'Unequip the requested item before turning it in.'}:{}),gold:q.gold,xp:q.xp,rewardItem:q.rewardItem,rewardName:q.rewardItem?itemName(q.rewardItem):null,acceptedAt:record?.acceptedAt||0,completedAt:record?.completedAt||0})
+  entries.push({id,title:q.title,description:q.description,status:state,available:!!n,npcName:n?.name||record?.npcName||'Unavailable',location:locationNames[zone]||zoneInfo(zone)?.name||zone||'Unknown',...(n&&zoneInfo(zone)?{locationId:zone}:{}),requiredItem:q.requiredItem,requiredName:q.requiredItem?itemName(q.requiredItem):null,requiredCount:q.requiredCount||0,owned:have,ready,...(equipped?{blockedReason:'Unequip the requested item before turning it in.'}:{}),gold:q.gold,xp:q.xp,rewardItem:q.rewardItem,rewardName:q.rewardItem?itemName(q.rewardItem):null,acceptedAt:record?.acceptedAt||0,completedAt:record?.completedAt||0})
  }
  for(const key of new Set(p?.quests||[])){const built=zoneInfo(key),custom=world?.zones.flatMap(z=>z.buildings.map(b=>({...b,region:z.name}))).find(b=>b.interior?.serviceKey===key);if(!built&&!custom)continue;entries.push({id:'commission:'+key,title:'Town exploration commission',description:'Commission collected.',status:'complete',available:true,npcName:'Steward',location:custom?custom.region+' · '+custom.name:locationNames[key]||built.name,gold:3,xp:100,requiredCount:0,owned:0,acceptedAt:0,completedAt:0})}
  return entries.sort((a,b)=>Number(a.status==='complete')-Number(b.status==='complete')||(b.acceptedAt||0)-(a.acceptedAt||0)||a.title.localeCompare(b.title))
@@ -61,9 +61,9 @@ export function customNpcInfo(p,n,multiplier=1,now=Date.now()){
  const q=p.customQuests?.[n.id]||null,definition=questDefinition(p,n),quest=definition?{...definition,accepted:!!q,completed:q==='complete'}:null;
  return {customNpc:{...publicNpc(n),name:n.name,dialogue:conductDialogue(p,n.id,now)||n.dialogue,stock:n.stock.filter(s=>gearInfo(s.key)?.rarity!=='mythic').map(s=>({...s,basePrice:s.price,price:marketPrice(s.price,multiplier,activeBigotTax(p,now)),name:itemName(s.key)})),quest}};
 }
-export function customNpcAction(p,n,action,key,multiplier=1,now=Date.now()){
+export function customNpcAction(p,n,action,key,multiplier=1,now=Date.now(),quotedUnitPrice){
  if(!npcNearby(p,n))return {error:'Move closer to this NPC.'};if(p.ghost)return {error:'Exit ghost mode before trading or accepting quests.'};
- if(action==='buy'){const line=n.stock.find(s=>s.key===key);if(!line||line.count<1||gearInfo(key)?.rarity==='mythic')return {error:'Item unavailable. Mythic gear is earned in major encounters.'};const price=marketPrice(line.price,multiplier,activeBigotTax(p,now));if(p.gold<price)return {error:'Not enough gold.'};if((p.inventory[key]||0)>=999)return {error:'Inventory limit reached.'};p.gold-=price;line.count--;addItem(p,key);return {...customNpcInfo(p,n,multiplier,now),message:'Purchased '+itemName(key)+' for '+price+' GP.'}}
+ if(action==='buy'){const line=n.stock.find(s=>s.key===key);if(!line||line.count<1||gearInfo(key)?.rarity==='mythic')return {error:'Item unavailable. Legendary gear is earned in major encounters.'};const price=marketPrice(line.price,multiplier,activeBigotTax(p,now));if(!unitQuoteMatches(quotedUnitPrice,price))return {error:PRICE_CHANGED};if(p.gold<price)return {error:'Not enough gold.'};if((p.inventory[key]||0)>=999)return {error:'Inventory limit reached.'};p.gold-=price;line.count--;addItem(p,key);return {...customNpcInfo(p,n,multiplier,now),message:'Purchased '+itemName(key)+' for '+price+' GP.'}}
  const definition=questDefinition(p,n);if(!definition)return {error:'No quest available.'};p.customQuests??={};if(p.customQuests[n.id]==='complete')return {error:'Quest already completed.'};
  if(action==='accept'){if(p.customQuests[n.id])return {error:'Quest already accepted.'};p.customQuests[n.id]='accepted';rememberQuest(p,n,definition,now);return {...customNpcInfo(p,n,multiplier,now),message:'Quest accepted: '+n.quest.title}}
  if(action!=='complete'||p.customQuests[n.id]!=='accepted')return {error:'Accept the quest first.'};const q=definition;

@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {rulingNotificationPolicy,notificationLifetime} from '../client/src/ruling-notification-policy.js';
+assert.deepEqual(rulingNotificationPolicy(),{timed:false,seconds:10});
+assert.equal(notificationLifetime({dm:true,hasRuling:true}),null);
+assert.equal(notificationLifetime({dm:true,hasRuling:true,settings:{timed:true,seconds:10}}),10000);
+assert.equal(notificationLifetime({dm:true,hasRuling:true,settings:{timed:true,seconds:22}}),22000);
+assert.equal(notificationLifetime({dm:true,hasRuling:true,outcome:'failure'}),4200);
+assert.equal(notificationLifetime({dm:false,hasRuling:true}),3200);
+assert.equal(notificationLifetime({dm:true,hasRuling:false,ordinary:3800}),3800);
+assert.equal(rulingNotificationPolicy({timed:true,seconds:999}).seconds,60);
+for(const seconds of ['', ' ', null, undefined, 'not a number', true, false])assert.equal(rulingNotificationPolicy({timed:true,seconds}).seconds,10);
+assert.equal(rulingNotificationPolicy({timed:true,seconds:'1'}).seconds,1);
+assert.equal(rulingNotificationPolicy({timed:true,seconds:1}).seconds,1);
+assert.equal(notificationLifetime({dm:true,hasRuling:true,settings:{timed:true,seconds:''}}),10000);
+console.log('PASS: persistent pending DM dice by default, optional adjustable timed dismissal, ordinary player and resolved roll behavior preserved.');

@@ -1,9 +1,11 @@
 // Deterministic, shared inhabitants and adventure caches. All coordinates are world pixels;
 // only the server's authoritative character may claim rewards. NPC position is computed
 // against wall-clock time so separate players see the same traveler on a shared trail.
-import {TILE,COLS,ROWS,SPAWN,zoneInfo,interactions,canStand,interiorServicePoint,nearInteriorService} from './map.js';
-import {lootGear,gearInfo} from './equipment.js';
+import {TILE,COLS,ROWS,SPAWN,zoneInfo,interactions,canStand,interiorServicePoint,nearInteriorService,shapedRoomCacheAnchor} from './map.js';
+import {gearInfo} from './equipment.js';
+import {scaledCacheReward,ordinaryCacheSubset} from './loot-progression.js';
 import {PRESERVED_INTERIORS} from './interior-preserved.js';
+import {localNpcGreeting} from './local-dialogue.js';
 import {ITEMS,addItem,awardXP,learnNpc,merchantProfile,conductDialogue,activeBigotTax} from './rules.js';
 
 const memo=new Map(), WIDTH=COLS*TILE, HEIGHT=ROWS*TILE;
@@ -18,6 +20,7 @@ const greetings={
  snow:['The pass is cold, but the snow remembers every step.','A warm bed is worth more than gold some nights.','The highland crossings can be treacherous.'],
  pine:['Listen carefully at the edge of the woods.','The highlands are quiet, apart from the travelers.','Look beyond the beaten path; there is much to find.'],
  swamp:['Lanterns and fireflies will guide you after sunset.','There are old crossings amongst these reeds.','Some moss-covered corners hide useful things.'],
+ cave:['The lanterns show where the stone is safe.','The echoes travel much farther than you might expect.','Watch your step near the dark pools.'],
  default:['May the road be kind.','There is always more to discover.','The nearby homes hold their own stories.']
 };
 const racePools={coast:[0,1,7,8,11,14,28,30],jungle:[0,3,11,15,27,28,36,37],mediterranean:[0,1,3,8,9,11,12,45],desert:[0,17,18,26,28,33,34,45],snow:[0,8,9,10,22,32,36],pine:[0,1,3,8,10,15,36],swamp:[0,4,6,23,26,27,35,40],default:[0,1,3,8,11,14,28]};
@@ -44,7 +47,7 @@ function navigation(zone){
   const other=nodes.get(key(p.tx+dx,p.ty+dy));if(other&&clearSegment(zone,p,other))p.links.push(key(other.tx,other.ty));
  }
  // Only generate entities in a component accessible from a real doorway/gate.
- const info=zoneInfo(zone), gates=interactions(zone);
+ const info=zoneInfo(zone), gates=interactions(zone,{legacy:true}).filter(g=>!g.preservePopulation&&(!g.stair||info.story)&&(!g.expansion||info.settlement));
  const anchor=info?.biome==='interior'?{x:320,y:380}:zone==='emberhaven'?SPAWN:(gates[0]||{x:WIDTH/2,y:HEIGHT/2});
  let start=null;for(const p of nodes.values())if(start===null||distance(p,anchor)<distance(start,anchor))start=p;
  if(!start)return {nodes:new Map(),gates};
@@ -70,7 +73,7 @@ function makeSegments(route,speed){
  for(let i=points.length-2;i>=0;i--)segments.push({a:points[i+1],b:points[i],dir:direction(points[i+1],points[i]),ms:distance(points[i+1],points[i])/speed*1000,moving:true});
  return segments;
 }
-function inPath(info,p){return info.paths.some(([x,y,w,h])=>p.tx>=x&&p.ty>=y&&p.tx<x+w&&p.ty<y+h)}
+function inPath(info,p){return (info.legacyPaths||info.paths).some(([x,y,w,h])=>p.tx>=x&&p.ty>=y&&p.tx<x+w&&p.ty<y+h)}
 function makeNpc(zone,info,id,anchor,other,nodes,r,role,stationary=false){
  const race=pick(stationary?(byRole[info.building.kind]||byRole.home):(racePools[info.biome]||racePools.default),r),
  name=names[(seedOf(zone)+id*11)%names.length],route=stationary?[anchor]:shortestPath(nodes,anchor,other),
@@ -94,28 +97,28 @@ function chestReward(info,r){
 export function ordinaryCacheReward(reward){const out={};for(const [key,n] of Object.entries(reward||{})){const g=gearInfo(key),k=g?.rarity==='mythic'?g.base+':epic':key;out[k]=(out[k]||0)+n}return out}
 export function populationFor(zone){
  if(memo.has(zone))return memo.get(zone);
- if(Object.hasOwn(PRESERVED_INTERIORS,zone)){const old=PRESERVED_INTERIORS[zone],at=interiorServicePoint(zone);const value={caches:old.caches.map(c=>({...c,reward:ordinaryCacheReward(c.reward)})),npcs:old.npcs.map(n=>({...n,role:merchantProfile(zone)?.role||n.role,segments:n.segments.map(seg=>({...seg,a:{...at},b:{...at}}))}))};memo.set(zone,value);return value}
- const info=zoneInfo(zone);if(!info)return {npcs:[],caches:[]};
+ if(Object.hasOwn(PRESERVED_INTERIORS,zone)){const old=PRESERVED_INTERIORS[zone],at=interiorServicePoint(zone);const value={caches:ordinaryCacheSubset(zone,old.caches.map(c=>({...c,reward:scaledCacheReward(c.reward,zone,c.id)}))),npcs:old.npcs.map(n=>({...n,role:merchantProfile(zone)?.role||n.role,segments:n.segments.map(seg=>({...seg,a:{...at},b:{...at}}))}))};memo.set(zone,value);return value}
+ const info=zoneInfo(zone);if(!info||info.transport||info.noNpcs||info.storyStyle==='spiral')return {npcs:[],caches:[]};
  const r=rng(seedOf(zone)),{nodes,gates}=navigation(zone),all=[...nodes.values()];
  const npcs=[],caches=[];
  if(!all.length){const value={npcs,caches};memo.set(zone,value);return value}
  const indoor=info.biome==='interior';
- if(indoor){
+ if(indoor&&info.service!==false){
   // Preserve established service centre (320,185). Keep the actual resident close to
   // it with a clear aisle, rather than standing in or behind inaccessible furniture.
-  const target={x:320,y:173};
-  const at=all.filter(p=>distance(p,target)<45&&p.y<=185).sort((a,b)=>distance(a,target)-distance(b,target))[0]||all.sort((a,b)=>distance(a,target)-distance(b,target))[0];
-  npcs.push(makeNpc(zone,info,0,at,at,nodes,r,roles[info.building.kind]||'Resident',true));
- }else{
+  const target=interiorServicePoint(zone)||{x:320,y:173};
+  const at=all.sort((a,b)=>distance(a,target)-distance(b,target))[0];
+  npcs.push(makeNpc(zone,info,0,at,at,nodes,r,merchantProfile(zone)?.role||roles[info.building.kind]||'Resident',true));
+ }else if(!indoor){
   const eligible=all.filter(p=>!nearGate(p,gates,45)&&p.links.length>=2&&inPath(info,p));
   const spots=eligible.length>=8?eligible:all.filter(p=>!nearGate(p,gates,40)&&p.links.length>=2);
-  const count=info.trail?3:7;
+  const count=info.trail?3:(info.population||7);
   for(let i=0;i<count&&spots.length;i++){
    const options=spots.filter(p=>!npcs.some(n=>distance(n.segments[0].a,p)<45));
    const start=pick(options.length?options:spots,r);
    const destinations=spots.filter(p=>distance(start,p)>65&&distance(start,p)<170);
    const end=pick(destinations.length?destinations:spots,r);
-   npcs.push(makeNpc(zone,info,i,start,end,nodes,r,info.trail?'Traveler':townJobs[i%townJobs.length]));
+   npcs.push(makeNpc(zone,info,i,start,end,nodes,r,info.ruinStyle?info.npcRole:info.elevated?'Canopy Warden':info.cave?(info.npcRole||'Miner'):info.ferry?'Deckhand':info.trail?'Traveler':townJobs[i%townJobs.length]));
   }
  }
  // Caches are small, low-key objects to discover. Avoid the centre of an indoor aisle,
@@ -123,18 +126,18 @@ export function populationFor(zone){
  const eligible=all.filter(p=>!nearGate(p,gates,50)&&!npcs.some(n=>n.resident&&distance(n.segments[0].a,p)<70)&&
   (indoor?(p.y>210&&Math.abs(p.x-320)>70):(!inPath(info,p)&&p.tx>2&&p.tx<COLS-3&&p.ty>2&&p.ty<ROWS-3)));
  const preferred=eligible.length?eligible:all.filter(p=>!nearGate(p,gates,45)&&!npcs.some(n=>n.resident&&distance(n.segments[0].a,p)<70));
- const count=indoor?1:info.trail?2:2;
+ const count=info.ferry||info.storyCache===false&&!info.storyLoot?0:indoor?1:2;
  for(let i=0;i<count&&preferred.length;i++){
   const spaced=preferred.filter(p=>!caches.some(c=>distance(c,p)<85));
   if(!spaced.length)break;
   // Deterministic selection; no need to send caching coordinates over the network.
-  const p=pick(spaced,r);
-  caches.push({id:`cache:${zone}:${i}`,x:p.x,y:p.y,style:indoor?'chest':info.trail?'stash':'chest',reward:{...chestReward(info,r),...(()=>{const gear=lootGear('gear:'+zone+':'+i);const roll=rng(seedOf('supplies:'+zone+':'+i))(),supply=roll<.12?'greater-potion':roll<.3?'hearty-meal':roll<.52?'trail-bread':null;return {...(gear?{[gear]:1}:{}),...(supply?{[supply]:1}:{})}})()}});
+  const candidate=pick(spaced,r),anchor=shapedRoomCacheAnchor(zone,i),p=anchor&&canStand(anchor.x,anchor.y,zone)?anchor:candidate;
+  caches.push({id:`cache:${zone}:${i}`,x:p.x,y:p.y,style:indoor?'chest':info.trail?'stash':'chest',reward:scaledCacheReward({...chestReward(info,r),...(()=>{const roll=rng(seedOf('supplies:'+zone+':'+i))(),supply=roll<.12?'greater-potion':roll<.3?'hearty-meal':roll<.52?'trail-bread':null;return supply?{[supply]:1}:{}})()},zone,'cache:'+zone+':'+i)});
  }
  // Keep generation order intact, including chest placement and rewards, so only
  // displayed traveler populations change. Interior service NPCs are preserved.
- const sparse=indoor?npcs:info.trail?(seedOf('traveler:'+zone)%3===0?npcs.slice(0,1):[]):npcs.slice(0,5);
- const value={npcs:sparse,caches};memo.set(zone,value);return value;
+ const sparse=indoor?npcs:info.trail?(seedOf('traveler:'+zone)%3===0?npcs.slice(0,1):[]):npcs.slice(0,info.population||5);
+ const value={npcs:sparse,caches:info.storyLoot?caches:ordinaryCacheSubset(zone,caches)};memo.set(zone,value);return value;
 }
 export function npcPosition(npc,now=Date.now()){
  if(!npc?.segments?.length)return null;
@@ -181,29 +184,60 @@ function routesFrom(zone,start,maxSteps=12){
 export function conductFleeSpeed(distancePx,mode='avoid'){
  const radius=mode==='panic'?130:80,low=mode==='panic'?74:42;
  const pressure=Math.max(0,Math.min(1,1-distancePx/radius));
- return low+(100-low)*Math.pow(pressure,1.18)
+ return low+((mode==='panic'?100:200)-low)*Math.pow(pressure,1.18)
 }
 export const NPC_SPACING=20;
+// A newly loaded scene may sample independent patrols at the exact moment
+// they cross. Pick a nearby collision-free visual spawn before the first
+// frame; subsequent crowdSafeStep keeps actors naturally separated.
+export function crowdSpawnPoint(zone,desired,occupied,spacing=NPC_SPACING){
+ const free=p=>canStand(p.x,p.y,zone)&&!occupied.some(o=>distance(p,o)<spacing-1e-5);
+ if(free(desired))return atPoint(desired);
+ for(let radius=4;radius<=48;radius+=2)for(let i=0;i<16;i++){
+  const angle=i*Math.PI/8,q={x:desired.x+Math.cos(angle)*radius,y:desired.y+Math.sin(angle)*radius};
+  if(free(q)&&clearSegment(zone,desired,q))return q;
+ }
+ // Dense/cornered groups may need a safe reachable lane around a wall.
+ const route=routesFrom(zone,desired,8);
+ if(route){const candidates=route.q.map(k=>route.nodes.get(k)).filter(free).sort((a,b)=>distance(desired,a)-distance(desired,b));if(candidates.length)return atPoint(candidates[0])}
+ return atPoint(desired);
+}
+export function initialCrowdPositions(zone,actors,spacing=NPC_SPACING){
+ const placed=[],out=new Map(),ordered=[...actors].sort((a,b)=>Number(!!b.fixed)-Number(!!a.fixed)||String(a.id).localeCompare(String(b.id)));
+ for(const actor of ordered){const position=crowdSpawnPoint(zone,actor,placed,spacing);placed.push(position);out.set(actor.id,position)}
+ return out;
+}
+
 // During continuous animation, a candidate step may never approach an already
 // overlapping actor or enter its personal space. Sideways candidates let
 // roamers pass one another in a corridor. Stationary service actors need not yield.
-export function crowdSafeStep(zone,from,target,others,maxStep=5,spacing=NPC_SPACING){
+export function crowdSafeStep(zone,from,target,others,maxStep=5,spacing=NPC_SPACING,steering=null){
  const d=distance(from,target),near=others.filter(o=>distance(from,o)<spacing+maxStep+2),overlap=near.some(o=>distance(from,o)<spacing-1e-5);
- if(d<.01&&!overlap)return atPoint(from);
- const aim=Math.atan2(target.y-from.y,target.x-from.x);
- const legal=p=>clearSegment(zone,from,p)&&!near.some(o=>{const before=distance(from,o),after=distance(p,o);return before>=spacing?after<spacing-1e-5:after<before-1e-5});
- // The direct authoritative movement is always preferred. A nearby NPC who
- // is not actually blocking the next footstep cannot influence this actor.
- if(d>.001&&!overlap){const f=Math.min(maxStep/d,1),p={x:from.x+(target.x-from.x)*f,y:from.y+(target.y-from.y)*f};if(legal(p))return p}
- const step=Math.min(maxStep,Math.max(d,maxStep*.65));if(step<=0)return atPoint(from);
- const options=[0,Math.PI/6,-Math.PI/6,Math.PI/3,-Math.PI/3,Math.PI/2,-Math.PI/2,Math.PI*.75,-Math.PI*.75,Math.PI,...Array.from({length:16},(_,i)=>i*Math.PI/8-aim)];
- let best=null,score=-Infinity;
- for(const off of options)for(const factor of [1,.5]){const p={x:from.x+Math.cos(aim+off)*step*factor,y:from.y+Math.sin(aim+off)*step*factor};if(!legal(p))continue;
-  const gain=d-distance(p,target),clearance=near.length?Math.min(...near.map(o=>distance(p,o))):spacing+10,lateral=Math.sin(off)*step*factor;
-  // Deterministic passing side only when the direct movement is blocked.
-  const v=overlap?Math.min(clearance,spacing+3)*4+gain*.15:gain+Math.abs(lateral)*1.35+lateral*.35;
-  if(v>score){best=p;score=v}
+ if(d<.01&&!overlap){if(steering)steering.side=0;return atPoint(from)}
+ const aim=Math.atan2(target.y-from.y,target.x-from.x),legal=p=>clearSegment(zone,from,p)&&!near.some(o=>{const before=distance(from,o),after=distance(p,o);if(before<spacing)return after<before-1e-5;const dx=p.x-from.x,dy=p.y-from.y,t=Math.max(0,Math.min(1,((o.x-from.x)*dx+(o.y-from.y)*dy)/(dx*dx+dy*dy||1)));return Math.hypot(from.x+t*dx-o.x,from.y+t*dy-o.y)<spacing-1e-5});
+ const blockedTarget=near.some(o=>distance(target,o)<spacing-1);
+ if(d>.001&&!overlap){
+  const f=Math.min(maxStep/d,1),p={x:from.x+(target.x-from.x)*f,y:from.y+(target.y-from.y)*f};
+  if(legal(p)){if(steering)steering.side=0;return p}
  }
+ // If the desired point itself is occupied, approach its boundary and yield.
+ // Orbiting around an occupied target creates a perpetual two-frame shimmy.
+ // A moving route's clock is allowed to advance past that waypoint instead.
+ if(blockedTarget&&!overlap){
+  for(const f of [.5,.25,.125]){const step=Math.min(maxStep*f,d),p={x:from.x+Math.cos(aim)*step,y:from.y+Math.sin(aim)*step};if(step>.05&&legal(p))return p}
+  return atPoint(from)
+ }
+ const step=Math.min(maxStep,Math.max(d,maxStep*.65));if(step<=0)return atPoint(from);
+ const side=steering?.side||1,options=[0,side*Math.PI/6,side*Math.PI/3,side*Math.PI/2,side*Math.PI*.75,-side*Math.PI/6,-side*Math.PI/3,-side*Math.PI/2,-side*Math.PI*.75,Math.PI,...Array.from({length:16},(_,i)=>i*Math.PI/8-aim)];
+ let best=null,score=-Infinity,bestSide=0;
+ for(const off of options)for(const factor of [1,.5]){const p={x:from.x+Math.cos(aim+off)*step*factor,y:from.y+Math.sin(aim+off)*step*factor};if(!legal(p))continue;
+  const gain=d-distance(p,target),clearance=near.length?Math.min(...near.map(o=>distance(p,o))):spacing+10,lateral=Math.sin(off)*step*factor,nextSide=Math.sign(lateral);
+  // A stable right-hand passing direction prevents mutually mirrored choices.
+  // Only switch when geometry genuinely prevents continuing on that side.
+  const v=overlap?Math.min(clearance,spacing+3)*4+gain*.15:gain+Math.abs(lateral)*.8+(nextSide===side?step*.65:0);
+  if(v>score){best=p;score=v;bestSide=nextSide}
+ }
+ if(steering&&best&&bestSide)steering.side=bestSide;
  return best||atPoint(from)
 }
 function crowdClear(plan,crowd,now){
@@ -217,7 +251,7 @@ function crowdClear(plan,crowd,now){
  }return true
 }
 export function planConductMotion(zone,n,start,speaker,now,mode='panic',crowd=[]){
- const r=routesFrom(zone,start,mode==='panic'?11:8);if(!r)return null;
+ const r=routesFrom(zone,start,mode==='panic'?11:10);if(!r)return null;
  const currentDistance=distance(start,speaker),candidates=r.q.map(k=>({k,p:r.nodes.get(k),depth:r.depth.get(k)})).filter(v=>v.depth>=2&&!nearGate(v.p,r.gates,22));
  // Sideways nodes are allowed, and graph search can turn around a wall/corner.
  const crowdedEndpoint=v=>crowd.length?Math.min(...crowd.map(o=>distance(v.p,livingNpcPosition(o.npc,o.motions,now+1800)))):100;
@@ -315,5 +349,39 @@ export function talkToNpc(p,id,now=Date.now(),motions={}){
  const rebuke=conductDialogue(p,npc.id,now),serviceNear=npc.resident&&nearInteriorService(p.zone,p.x,p.y),range=rebuke?TAX_DIALOGUE_REACH+7:TALK_REACH+7;
  if(!serviceNear&&(npc.resident&&!rebuke||!closeEnough(p,livingNpcPosition(npc,motions,now),range)))return {error:'Move closer to talk'};
  if(rebuke)return {message:npc.name+' · '+npc.role+': '+rebuke,resident:!!serviceNear,name:npc.name,role:npc.role,shunned:true};
- const lesson=learnNpc(p,npc.role);return {message:npc.name+' · '+npc.role+': '+(npc.resident?'Welcome. How can I help you?':npc.greeting)+(lesson?' · '+lesson.label+': +1 '+lesson.ability:''),resident:npc.resident,name:npc.name,role:npc.role,...(lesson?{lesson}:{})};
+ const lesson=learnNpc(p,npc.role);return {message:npc.name+' · '+npc.role+': '+localNpcGreeting(zoneInfo(p.zone),npc,now,p)+(lesson?' · '+lesson.label+': +1 '+lesson.ability:''),resident:npc.resident,name:npc.name,role:npc.role,...(lesson?{lesson}:{})};
+}
+
+// A small opt-in social Easter egg. Explicit affectionate phrases invite a
+// nearby roaming actor to approach a fixed spot and offer a cartoon heart;
+// no player position, inventory, or stats are altered.
+export function affectionateChat(message){
+ if(typeof message!=='string')return false;
+ const s=message.toLowerCase().normalize('NFKC').replace(/[’']/g,'').replace(/[^a-z\s]/g,' ').replace(/\s+/g,' ').trim();
+ if(/\b(?:not|dont|never|hate|no|stop|unless|except|pretend)\b/.test(s))return false;
+ return /\b(?:love (?:you|u|ya|yall|everyone|all of you)|sending love|much love|you are loved)\b/.test(s)
+}
+export function planAffectionApproach(p,custom,motions,now=Date.now()){
+ if(!p||p.ghost||p.hp<=0||activeBigotTax(p,now)!==1||zoneInfo(p.zone)?.biome==='interior')return null;
+ const all=[...populationFor(p.zone).npcs,...custom.filter(n=>n.zone===p.zone)];
+ const candidates=all.filter(n=>n.segments&&!n.resident&&(!motions[n.id]||now-motions[n.id].at>=motions[n.id].duration)).map(n=>({npc:n,pos:livingNpcPosition(n,motions,now)})).filter(v=>distance(p,v.pos)>=20&&distance(p,v.pos)<=106).sort((a,b)=>distance(p,a.pos)-distance(p,b.pos));
+ for(const {npc,pos} of candidates){
+  const r=routesFrom(p.zone,pos,8);if(!r)continue;
+  const crowd=all.filter(n=>n.id!==npc.id).map(n=>({npc:n,motions}));
+  const possible=r.q.map(k=>({k,p:r.nodes.get(k),depth:r.depth.get(k)})).filter(v=>v.depth>=1&&distance(v.p,p)>=20&&distance(v.p,p)<=36&&!nearGate(v.p,r.gates,28));
+  possible.sort((a,b)=>Math.abs(distance(a.p,p)-25)-Math.abs(distance(b.p,p)-25)||a.depth-b.depth);
+  for(const goal of possible.slice(0,12)){
+   const route=r.routeTo(goal.k);if(route.some(pt=>distance(pt,p)<17))continue;
+   const end=route.at(-1),segments=walkSegments(route,44),arrival=totalTime(segments);if(!segments.length||arrival>2900)continue;
+   const hold={...still(end,2100),dir:direction(end,p)};segments.push(hold);
+   // Continue naturally along a fresh patrol rather than snapping back or
+   // chasing the player. Only a one-shot greeting is planned.
+   const next=routesFrom(p.zone,end,6),options=next?.q.map(k=>({k,p:next.nodes.get(k),d:next.depth.get(k)})).filter(v=>v.d>=2&&v.d<=5&&distance(v.p,p)>45&&!nearGate(v.p,next.gates,26))||[];
+   const goal2=options.sort((a,b)=>distance(b.p,p)-distance(a.p,p))[0];if(!goal2)continue;const loop=makeSegments(next.routeTo(goal2.k),29);
+   const plan={id:npc.id,zone:p.zone,at:now,segments,duration:totalTime(segments),loop,stationary:false,mode:'affection',version:2};
+   if(!crowdClear(plan,crowd,now))continue;
+   return {plan,arrivalAt:now+arrival,until:now+arrival+2100,npcId:npc.id,x:p.x,y:p.y}
+  }
+ }
+ return null
 }

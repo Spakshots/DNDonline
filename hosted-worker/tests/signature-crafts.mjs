@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict';
+import {REGIONAL_CRAFTS,REGIONAL_CRAFT_GEAR} from '../shared/regional-craft-data.js';
+import {gearInfo,gearKey,equipGear,armorClass,BASE_GEAR} from '../shared/equipment.js';
+import {newCharacter,service,servicesFor,marketPrice,ITEMS} from '../shared/rules.js';
+import {forgeOptions} from '../shared/forge.js';
+import {zoneInfo,interiorServicePoint} from '../shared/map.js';
+import {freshRealm,realmEvent} from '../worker/realm.js';
+import {MONSTER_GEAR} from '../shared/monster-loot.js';
+const palette=new Set();for(const [zone,r] of Object.entries(REGIONAL_CRAFTS)){
+ assert(zoneInfo(zone)?.building.kind==='shop');
+ assert(!Object.hasOwn(BASE_GEAR,r.name)&&!Object.hasOwn(MONSTER_GEAR,r.name));assert(Object.hasOwn(REGIONAL_CRAFT_GEAR,r.name));
+ const p=newCharacter('Fighter');p.gold=1000;
+ const input=gearKey(r.base,r.inputRarity),output=gearKey(r.name,r.rarity),g=gearInfo(output);palette.add(g.regionalAccent);
+ assert.equal(g.base,r.base);assert.equal(g.rarity,r.rarity);assert.equal(g.regionalCraft,r.id);assert.equal(g.bonus,r.rarity==='rare'?1:2);assert(!g.monsterPreset);
+ for(const k of Object.keys(r.materials))assert(ITEMS[k]);
+ let opt=forgeOptions(zone,p).find(o=>o.signature);assert(opt.blocked);
+ assert(service(p,'shop',opt.id,zone).error);assert(service(p,'shop',opt.id,'interior:emberhaven:6').error);
+ p.inventory[input]=1;p.equipment={weapon:null,armor:null,shield:null};
+ for(const [key,n] of Object.entries(r.materials))p.inventory[key]=n;
+ opt=forgeOptions(zone,p).find(o=>o.signature);assert(!opt.blocked,opt.blocked);assert(opt.materialSummary.includes('/'));
+ assert(!servicesFor('shop',zone,p).some(o=>o.gear===output));
+ assert(equipGear(p,input).message);assert(forgeOptions(zone,p).find(o=>o.signature).blocked);assert(service(p,'shop',opt.id,zone).error);
+ p.equipment={weapon:null,armor:null,shield:null};const balance=p.gold;
+ assert(service(p,'shop',opt.id,zone,10,1.5,Math.random,1,{quotedUnitPrice:1}).error);assert.equal(p.gold,balance);
+ const res=service(p,'shop',opt.id,zone,10,1.5,Math.random,1,{quotedUnitPrice:marketPrice(opt.price,1.5)});
+ assert(res.forged&&res.gear===output);assert.equal(p.gold,balance-marketPrice(opt.price,1.5));assert.equal(p.inventory[output],1);assert(!p.inventory[input]);for(const k of Object.keys(r.materials))assert(!p.inventory[k]);
+ assert(service(p,'shop',opt.id,zone).error);assert.equal(p.inventory[output],1);assert(equipGear(p,output).message);assert(Number.isFinite(armorClass(p)));
+}
+assert.equal(palette.size,8);
+const s=freshRealm(),live=new Set(['a']),session={client_id:'a',dm:false,host_id:'a',campaign_id:'craft-test'};let now=1700000000000;const ev=(event,data)=>realmEvent(s,session,event,data,null,live,now+=100);
+assert(ev('join',{name:'Craftsman',race:0}).changed);
+const p=s.players.a,r=REGIONAL_CRAFTS['interior:emberhaven:3'],zone=r.zone,input=gearKey(r.base,r.inputRarity);p.gold=200;p.inventory[input]=1;p.inventory['sea-glass']=1;Object.assign(p,{zone:'emberhaven',x:320,y:248});assert(ev('building-service',{id:'signature:tideglass'}).ack.error);
+Object.assign(p,{zone,...interiorServicePoint(zone)});
+const a=ev('building-service',{id:'signature:tideglass',quantity:2});assert(a.ack.error);
+const b=ev('building-service',{id:'signature:tideglass',quantity:1});assert(b.changed&&b.ack.gear==='Tideglass Buckler:rare');assert(!p.inventory['sea-glass']);
+assert(ev('building-service',{id:'signature:tideglass',quantity:1}).ack.error);
+console.log('PASS eight distinct locally crafted weapons/armor/shields with regional color identity, real stats, atomic material/gear/GP cost, equipped gear protection, stale quotes, exact site and no normal stock/replay.');

@@ -1,7 +1,5 @@
-client/
-shared/
-dist/
-node_modules/
+dist
 .env*
 !.env.example
-.wrangler/
+node_modules
+.wrangler

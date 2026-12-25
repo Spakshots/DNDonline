@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import {newCharacter,levelUp} from '../shared/rules.js';
+import {hitDiceFor,restView,dmRestTransition,spendHitDie,REST_WINDOW_MS} from '../shared/party-rest.js';
+const a={...newCharacter('Fighter'),id:'a'},b={...newCharacter('Wizard'),id:'b'},c={...newCharacter('Ranger'),id:'c'},players={a,b,c},state={current:null,receipts:[]},now=100000;
+a.hp=2;b.hp=1;c.hp=1;
+const begin={action:'short',recipients:['a','b'],requestId:'short-rest-001',confirm:'REST'};
+assert(dmRestTransition(state,players,begin,now).message);assert(dmRestTransition(state,players,begin,now).replay);assert(!restView(state.current,c,now).open);assert.equal(restView(state.current,c,now).restId,null);
+assert.equal(hitDiceFor(a)[0].remaining,1);
+const roll={restId:begin.requestId,className:'Fighter',requestId:'hit-die-000001'};
+assert(spendHitDie(c,state,roll,()=>6,now).error);
+const result=spendHitDie(a,state,roll,()=>5,now);assert.equal(result.natural,5);assert.equal(a.hp,2+result.healed);assert.equal(hitDiceFor(a)[0].remaining,0);
+const hp=a.hp;assert(spendHitDie(a,state,roll,()=>1,now).replay);assert.equal(a.hp,hp);
+assert(spendHitDie(a,state,{...roll,requestId:'hit-die-000002'},()=>6,now).error);
+assert(!restView(state.current,b,now+REST_WINDOW_MS).open);
+const long={action:'long',recipients:['a','b'],requestId:'long-rest-0001',confirm:'REST',consumeRation:true};
+assert(dmRestTransition(state,players,long,now).error);assert(dmRestTransition(state,players,{action:'close',requestId:'close-rest-0001',confirm:'REST'},now).message);
+const ar=a.inventory.ration;br();
+function br(){b.inventory.ration=0;assert(dmRestTransition(state,players,long,now).error.includes('no travel ration'));assert.equal(a.inventory.ration,ar);assert.equal(a.hp,hp);b.inventory.ration=1}
+assert(dmRestTransition(state,players,long,now).message);assert.equal(a.hp,a.maxHp);assert.equal(b.hp,b.maxHp);assert.equal(a.inventory.ration,ar-1);assert.equal(b.inventory.ration,undefined);assert.equal(hitDiceFor(a)[0].remaining,1);assert(dmRestTransition(state,players,long,now).replay);assert.equal(a.inventory.ration,ar-1);assert.equal(c.hp,1);
+const multi=newCharacter('Fighter');multi.classes={Fighter:3,Wizard:2};multi.level=5;multi.hitDiceSpent={Fighter:1,Wizard:1};assert.deepEqual(hitDiceFor(multi).map(d=>[d.die,d.remaining]),[[10,2],[6,1]]);
+console.log('PASS: selective short and long rests, class dice, exhaustion, expiration, atomic rations and replay protection.');

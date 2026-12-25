@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {createChatDisclosure} from '../client/src/chat-disclosure.js';
+const fixture=(open)=>{const button={attrs:{},setAttribute(k,v){this.attrs[k]=v}},body={hidden:false},log={scrollTop:12,scrollHeight:850},badge={hidden:true,textContent:''};return {button,body,log,badge,chat:createChatDisclosure({body,button,log,badge,initialOpen:open})}};
+const phone=fixture(false),desktop=fixture(true);
+assert(phone.body.hidden&&phone.badge.hidden&&phone.button.attrs['aria-expanded']==='false');
+assert(!desktop.body.hidden&&desktop.button.attrs['aria-expanded']==='true');
+assert.equal(phone.log.scrollTop,12);assert.equal(desktop.log.scrollTop,850);
+assert.equal(phone.chat.receive({self:true}),0);
+assert.equal(phone.chat.receive({system:true}),0);
+assert.equal(phone.chat.receive(),1);assert.equal(phone.badge.textContent,'1');assert(!phone.badge.hidden);
+for(let i=0;i<110;i++)phone.chat.receive();assert.equal(phone.chat.unread,100);assert.equal(phone.badge.textContent,'99+');
+phone.chat.toggle();assert(!phone.body.hidden&&phone.badge.hidden&&phone.chat.unread===0);
+assert.equal(phone.log.scrollTop,850);
+assert.equal(phone.chat.receive(),0);phone.chat.toggle();assert(phone.body.hidden);
+assert.equal(phone.chat.receive(),1);phone.log.scrollHeight=950;phone.chat.setOpen(true);assert.equal(phone.log.scrollTop,950);
+assert.equal(desktop.chat.receive(),0);desktop.chat.toggle();assert.equal(desktop.chat.receive(),1);
+console.log('PASS mobile collapsed default, desktop expanded, independent unread state, player-chat only, 99+ clamp, saved log stays intact and reopen resets badge/scroll.');

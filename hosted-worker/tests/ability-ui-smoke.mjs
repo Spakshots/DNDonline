@@ -26,3 +26,42 @@ const selects=ids['roll-assign'].querySelectorAll('select');
 for(let i=0;i<6;i++){selects[i].value=String(i);selects[i].onchange();}assert.equal(ids['roll-enter'].disabled,false);
 assert(selects[0].options.find(o=>o.value==='1').disabled);await ids['roll-enter'].onclick();assert.deepEqual(Object.values(joined.abilities),roll.scores);assert.equal(joined.training.skills.length,2);assert.equal(joined.training.background,'Soldier');
 console.log('PASS: creation UI reveals six groups, disables used roll indices, submits exact assignment with original class/name.');
+
+// A slow saved-status or roll response must not strand a player who uses Back.
+// The reopened panel owns a new generation; earlier callbacks cannot mutate it.
+const tick=()=>new Promise(r=>setTimeout(r,0));
+const calls=[];
+const delayed={connected:true,timeout(){return this},emit(event,data,cb){calls.push({event,data,cb})}};
+const form2=new Element('form');
+const alternate=createAbilityRoll(()=>3);
+setupAbilityCreation({socket:delayed,form:form2,sound(){},reduced:true,hasCharacter:()=>false,enter(){}});
+const open=()=>form2.listeners.submit({preventDefault(){}});
+ids['creation-roll-panel'].hidden=true;
+open();assert.equal(calls[0].event,'ability-status');
+ids['roll-back'].onclick();assert(ids['creation-roll-panel'].hidden);
+open();assert.equal(calls[1].event,'ability-status');
+calls[1].cb(null,{roll});await tick();
+assert.match(ids['roll-luck'].children[0].textContent,/Percentile/);
+assert.equal(ids['roll-assign'].querySelectorAll('select')[0].options[1].text,roll.scores[0]+' · Roll 1');
+calls[0].cb(null,{roll:alternate});await tick(); // stale saved status
+assert.equal(ids['roll-assign'].querySelectorAll('select')[0].options[1].text,roll.scores[0]+' · Roll 1');
+const before=ids['roll-assign'].querySelectorAll('select');
+for(let i=0;i<6;i++){before[i].value=String(i);before[i].onchange()}
+assert.equal(ids['roll-enter'].disabled,false);
+ids['roll-back'].onclick();open();assert(ids['roll-enter'].hidden);assert(ids['roll-enter'].disabled);
+calls[2].cb(Error('Timeout'));await tick();
+assert(ids['roll-enter'].hidden);assert(!ids['roll-next'].disabled);
+const pending=ids['roll-next'].onclick();
+assert.equal(calls[3].event,'ability-roll');ids['roll-back'].onclick();open();
+assert.equal(calls[4].event,'ability-status');
+calls[4].cb(null,{roll});await tick();
+assert.equal(ids['roll-assign'].querySelectorAll('select')[0].value,'0');
+assert.equal(ids['roll-enter'].disabled,false);
+calls[3].cb(null,{roll:alternate});await pending;
+assert.equal(ids['roll-assign'].querySelectorAll('select')[0].value,'0');
+assert.equal(ids['roll-assign'].querySelectorAll('select')[0].options[1].text,roll.scores[0]+' · Roll 1');
+const joining=ids['roll-enter'].onclick();assert.equal(calls[5].event,'join');assert(ids['roll-back'].disabled);
+ids['roll-back'].onclick();assert(!ids['creation-roll-panel'].hidden);
+calls[5].cb(null,{id:'fixture'});await joining;
+assert(!ids['roll-back'].disabled);assert(ids['creation-roll-panel'].hidden);
+console.log('PASS: slow status, Back/reopen, timeout retry and late rolling responses never erase saved scores or assignment; entry does not race Back.');

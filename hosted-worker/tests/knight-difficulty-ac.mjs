@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {difficultyStats,scaleEncounterEnemy,scaleEnemiesForParty} from '../shared/encounter.js';
+const defaults=difficultyStats('knight');assert.equal(defaults.ac,18);
+const hardest=difficultyStats('knight',10,10,10,10);assert.equal(hardest.ac,22);assert(hardest.hp>defaults.hp&&hardest.attack>defaults.attack);
+for(let i=1;i<10;i++)assert(difficultyStats('knight',i,i,i,i).ac<=difficultyStats('knight',i+1,i+1,i+1,i+1).ac);
+const base={difficulty:5,hpDifficulty:5,defenseDifficulty:5,attackDifficulty:5},manual={...defaults,preset:'knight',ac:20};
+assert.equal(scaleEncounterEnemy(manual,base,[10,10,10,10]).ac,24,'manual AC customization preserved');
+assert.equal(scaleEnemiesForParty([hardest],6)[0].ac,23,'six-person scaling preserved');
+assert.equal(difficultyStats('drake',10,10,10,10).ac,22);
+console.log('PASS maximum Fallen Knight AC 22 instead of 23; base AC18, manually authored values and six-player scaling preserved.');

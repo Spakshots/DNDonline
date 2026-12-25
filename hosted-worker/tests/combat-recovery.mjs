@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {recoveryAvailable,recoveryTargets,recoveryTarget,recoveryMessage} from '../client/src/combat-recovery.js';
+const actor={id:'p1',type:'token',ownerId:'player1',x:.5,y:.5,hp:10,label:'Hero'};
+const down={id:'p2',type:'token',ownerId:'player2',x:.5,y:.54,hp:0,label:'Pat'};
+const far={...down,id:'p3',ownerId:'player3',x:.9,y:.8,label:'Far'};
+const hidden={...down,id:'p4',ownerId:'player4',hidden:true};
+const stable={...down,id:'p5',ownerId:'player5',deathStatus:'stable'};
+const enemy={...down,id:'boss',ownerId:null};
+const board={grid:24,objects:[actor,far,hidden,down,stable,enemy],encounter:{phase:'active',won:true,participants:['p1','p2','p3','p4','p5','boss']}};
+assert(recoveryAvailable(board,actor));assert(!recoveryAvailable({...board,pendingDamage:{}},actor));assert(!recoveryAvailable({...board,encounter:{...board.encounter,won:false}},actor));
+const targets=recoveryTargets(board,actor);assert.deepEqual(targets.map(x=>x.o.id),['p2','p3']);assert(recoveryTarget(targets)==='p2');assert(recoveryTarget(targets,'p3')==='p3');assert(recoveryTarget(targets,'p4')==='p2');assert(recoveryTargets(board,actor,{dm:true}).some(x=>x.o.id==='p4'));
+assert.match(recoveryMessage({targets,target:targets[1]}),/Move within 5 ft of Far/);assert.match(recoveryMessage({targets,target:targets[0]}),/First aid/);assert.match(recoveryMessage({life:'dying'}),/death save/);assert.match(recoveryMessage({targets:[]}),/No allies need first aid/);
+console.log('PASS victory recovery defaults to eligible visible dying allies, meaningful recovery guidance, no state changes and no pending interruption.');

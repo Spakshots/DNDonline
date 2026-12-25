@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {createBoardMapLoader} from '../client/src/board-map-loader.js';
+const images=[],seen=[],loader=createBoardMapLoader({makeImage:()=>{const image={};images.push(image);return image},onChange:image=>seen.push(image)});
+loader.load('/api/map/first');assert.equal(seen.at(-1),null);
+loader.load('/api/map/second');images[1].onload();assert.equal(seen.at(-1),images[1]);
+images[0].onload();assert.equal(seen.at(-1),images[1],'stale first download must not repaint second map');
+loader.load('/api/map/second');assert.equal(images.length,2);
+loader.load(null);assert.equal(seen.at(-1),null);images[1].onload();assert.equal(seen.at(-1),null);
+loader.load('/api/map/second');assert.equal(images.length,2);assert.equal(seen.at(-1),images[1],'return to authored map uses last loaded asset');
+loader.load('/api/map/third');assert.equal(seen.at(-1),null);images[2].onerror();assert.equal(seen.at(-1),null);
+loader.load('/api/map/fourth');loader.load(null);images[3].onload();assert.equal(seen.at(-1),null);
+loader.load('/api/map/fourth');images[4].onload();assert.equal(seen.at(-1),images[4]);images[2].onerror();assert.equal(seen.at(-1),images[4]);
+console.log('PASS: stale asynchronous map loads, clear during load, replacement error, cached return to authored map, and unchanged URLs.');

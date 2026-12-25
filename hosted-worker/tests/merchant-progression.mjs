@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import {merchantSeed,edgeConsignment,servicesFor,newCharacter,sellPrice,marketPrice} from '../shared/rules.js';
+import {gearInfo} from '../shared/equipment.js';
+import {freshRealm,realmEvent,snapshot} from '../worker/realm.js';
+import {interiorServicePoint} from '../shared/map.js';
+const near='interior:emberhaven:3',far='interior:highspire:3';
+assert(!servicesFor('shop',near).some(o=>['epic','mythic'].includes(gearInfo(o.gear)?.rarity)));
+const n=servicesFor('shop',near).find(o=>o.gear==='Warhammer:rare'),f=servicesFor('shop',far).find(o=>o.gear==='Warhammer:rare');assert(f.price>n.price);assert(servicesFor('shop',far).some(o=>gearInfo(o.gear)?.rarity==='epic'));
+let offers=0;for(let i=0;i<2000;i++)offers+=!!edgeConsignment(far,merchantSeed('realm-'+i));assert(offers>900&&offers<1100,offers);
+assert(!edgeConsignment(near,merchantSeed('test')));
+let campaign;for(let i=0;i<50;i++){const name='fixture-'+i;if(edgeConsignment(far,merchantSeed(name))){campaign=name;break}}assert(campaign);
+const seed=merchantSeed(campaign),offer=edgeConsignment(far,seed);assert.deepEqual(offer,edgeConsignment(far,seed));assert(!edgeConsignment(far,seed,[far]));
+const s=freshRealm(),live=new Set(['dm','a','b']),session=id=>({client_id:id,dm:id==='dm',host_id:'dm',campaign_id:campaign});let now=Date.now();const event=(id,n,d)=>realmEvent(s,session(id),n,d,null,live,now+=1000);
+for(const id of live){assert(event(id,'join',{name:id,race:0,className:'Fighter'}).changed);Object.assign(s.players[id],interiorServicePoint(far),{zone:far,gold:10000})}
+s.priceMultiplier=2;
+const profile=snapshot(s,session('a'),live,0,1).profile;
+const listed=servicesFor('shop',far,profile).find(o=>o.limited);assert.equal(listed.gear,offer.gear);assert.equal(profile.marketSeed,seed);
+const d={id:listed.id,quantity:2,priceMultiplier:2,taxFactor:1};assert(event('a','building-service',d).ack.error);
+assert(event('a','building-service',{...d,quantity:1}).changed);
+assert.equal(s.players.a.inventory[listed.gear],1);assert.equal(s.players.a.gold,10000-marketPrice(listed.price,2));
+assert(event('b','building-service',{...d,quantity:1}).ack.error);assert.equal(s.players.b.gold,10000);
+const other=snapshot(s,session('b'),live,0,2).profile;assert(!servicesFor('shop',far,other).some(o=>o.limited));assert(other.marketClaims.includes(far));
+const sold=event('a','building-service',{id:'sell:'+listed.gear,quantity:1});assert(sold.changed);assert.equal(s.players.a.gold,10000-marketPrice(listed.price,2)+sellPrice(listed.gear));
+assert(!servicesFor('shop',far,snapshot(s,session('a'),live,0,3).profile).some(o=>o.limited));
+console.log('PASS: distant stock and pricing, 50% realm-seeded edge consignment odds, unique realm-wide legendary sale, consistent quote and unaffected selling.');

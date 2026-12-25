@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {filterTeleportDestinations,teleportDestinationSelection} from '../client/src/teleport-search.js';
+import {worldLocations} from '../shared/map.js';
+const all=worldLocations().map(l=>({id:l.id,label:l.name,original:l.name,group:l.kind}));
+all.push({id:'custom:qa-zone',label:'Golden Citadél',original:'Custom · Golden Citadél',group:'Published campaign world'});
+assert(all.length>40);
+assert.equal(filterTeleportDestinations(all,'silver snowsteps')[0].id,'trail:11:1');
+assert(filterTeleportDestinations(all,'frostfall mountain house').some(d=>d.id==='interior:frostfall:7'));
+assert.equal(filterTeleportDestinations(all,'custom citadel')[0].id,'custom:qa-zone');
+assert.equal(filterTeleportDestinations(all,'trail:11:1')[0].id,'trail:11:1');
+const renamed=all.map(d=>d.id==='trail:11:1'?{...d,label:'Ice stairs'}:d);
+assert.equal(filterTeleportDestinations(renamed,'silver snowsteps')[0].label,'Ice stairs');
+assert.equal(teleportDestinationSelection(all,'snowsteps','emberhaven').value,'trail:11:1');
+assert.equal(teleportDestinationSelection(all,'','interior:sunstone:4').value,'interior:sunstone:4');
+assert.deepEqual(teleportDestinationSelection(all,'never-exists','emberhaven'),{matches:[],value:''});
+console.log('PASS searchable built-in/custom/renamed teleport destinations, multiple terms, stable selection and empty-result guard.');

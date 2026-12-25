@@ -1,6 +1,7 @@
 // Deterministic campaign world compiler. Reviewed maps and outlines become playable,
 // collision-aware zones. This does not replace the built-in world or alter characters.
 import {BUILDING_KINDS,DRAFT_BIOMES,validateDraftGeometry} from './world-draft.js';
+import {expandAtlasDraft} from './world-atlas.js';
 const W=64,H=44,M=.018;
 const normalized=s=>String(s||'').toLowerCase().trim().replace(/[^a-z0-9]+/g,' ');
 const between=(n,a,b)=>Number.isFinite(n)&&n>=a&&n<=b;
@@ -14,7 +15,17 @@ export function canWalkZone(zone,x,y,r=M){
  if(!between(x,r,1-r)||!between(y,r,1-r))return false;
  return !(zone.buildings||[]).some(o=>within({x,y},o,r))&&!(zone.blocks||[]).some(o=>within({x,y},o,r));
 }
-export function clearWorldPath(zone,a,b){const n=Math.max(1,Math.ceil(dist(a,b)/.006));for(let i=0;i<=n;i++)if(!canWalkZone(zone,a.x+(b.x-a.x)*i/n,a.y+(b.y-a.y)*i/n))return false;return true}
+// Swept segment / expanded obstacle intersection catches narrow clipped corners
+// between the old fixed samples, especially during the faster avoidance motion.
+export function segmentHitsRect(a,b,r,margin=M){
+ let low=0,high=1;
+ for(const [k,min,max] of [['x',r.x-margin,r.x2+margin],['y',r.y-margin,r.y2+margin]]){
+  const d=b[k]-a[k];if(Math.abs(d)<1e-12){if(a[k]<min||a[k]>max)return false;continue}
+  const t1=(min-a[k])/d,t2=(max-a[k])/d;low=Math.max(low,Math.min(t1,t2));high=Math.min(high,Math.max(t1,t2));if(low>high)return false;
+ }
+ return true
+}
+export function clearWorldPath(zone,a,b){return canWalkZone(zone,a.x,a.y)&&canWalkZone(zone,b.x,b.y)&&![...(zone.buildings||[]),...(zone.blocks||[])].some(o=>segmentHitsRect(a,b,o,M))}
 const getFree=z=>points.filter(p=>canWalkZone(z,p.x,p.y));
 function flood(z,origin){
  const free=new Set(getFree(z).map(p=>p.i)),seen=new Set(),q=[origin.i];seen.add(origin.i);
@@ -57,7 +68,7 @@ export function applyCustomConductMotion(world,explorer,mode='avoid',now=Date.no
  for(const n of z.npcs){
   const stationary=stationaryRole(n.role);if(stationary&&!panic)continue;const from=customNpcPosition(n,world,now),d=pxDist(from,explorer);
   if(d>(panic?120:112)||!clearWorldPath(z,explorer,from))continue;
-  const strength=Math.max(0,Math.min(1,1-d/(panic?120:112))),speed=(panic?74:42)+(panic?42:58)*strength,old=world.motions[n.id];
+  const strength=Math.max(0,Math.min(1,1-d/(panic?120:112))),speed=(panic?74:42)+(panic?42:158)*strength,old=world.motions[n.id];
   if(old&&stationary&&now<old.returnEnd)continue;
   if(old&&now<old.until){
    const progress=pxDist(old.to,explorer)-d,away=progress>6;
@@ -119,17 +130,17 @@ function makeInterior(b){
 export function compileCampaignWorld(draft,now=Date.now()){
  if(!draft||!Array.isArray(draft.zones)||!draft.zones.length||draft.zones.length>8)return {error:'Save one to eight named zones before generating the world.'};
  if(draft.unresolved?.length)return {error:'Resolve missing portal destinations first: '+draft.unresolved.map(x=>x.from+' → '+x.to).join(', ')};
- const zones=[],warnings=[];
- for(const raw of draft.zones){
+ const expanded=expandAtlasDraft(draft);if(expanded.error)return expanded;const zones=[],warnings=[];
+ for(const raw of expanded.zones){
   if(typeof raw.id!=='string'||!/^zone-[a-f0-9]+$/.test(raw.id)||zones.some(z=>z.id===raw.id)||!DRAFT_BIOMES.includes(raw.biome))return {error:'Invalid or duplicated zone.'};
-  const z={id:raw.id,name:raw.name,biome:raw.biome,description:raw.description||'',buildings:[],blocks:[],npcs:[],portals:[],mapId:null,seed:seed(raw.id),expectedBuildings:raw.buildings?.length||3};
+  const z={id:raw.id,name:raw.name,biome:raw.biome,description:raw.description||'',...(raw.trail?{trail:true}:{}),buildings:[],blocks:[],npcs:[],portals:[],mapId:null,seed:seed(raw.id),expectedBuildings:raw.buildings?.length||3};
   if(raw.map){const geo=validateDraftGeometry(raw.map.buildings,raw.map.blocks);if(!geo||!(/^[a-f0-9]{64}$/.test(raw.map.mapId)))return {error:'Review the map geometry for '+raw.name+'.'};z.mapId=raw.map.mapId;z.blocks=geo.blocks;
    if(geo.buildings.some((r,i)=>geo.buildings.some((s,j)=>j<i&&rectOverlap(r,s,-.002))))return {error:'Overlapping building outlines in '+raw.name+'. Adjust the marked roofs.'};
    const used=new Set();
    for(const [i,r] of geo.buildings.entries()){const match=(raw.buildings||[]).find(b=>!used.has(b.name)&&normalized(b.name)===normalized(r.label));if(match)used.add(match.name);
     const name=match?.name||r.label;z.buildings.push({...r,id:z.id+'-building-'+i,name,kind:match?.kind||inferKind(name),description:match?.description||'',generated:false})}
    for(const def of (raw.buildings||[]).filter(b=>!used.has(b.name))){const b=placeBuilding(z,def,z.buildings.length);if(!b)return {error:'No safe space for '+def.name+' in '+z.name+'. Move or remove some markings.'};z.buildings.push(b);warnings.push('Placed '+def.name+' automatically in '+z.name)}
-  }else{for(const def of (raw.buildings?.length?raw.buildings:defaults(z))){const b=placeBuilding(z,def,z.buildings.length);if(!b)return {error:'No safe space for '+def.name+' in '+z.name};z.buildings.push(b)}terrainFeatures(z)}
+  }else{for(const def of (raw.trail?[]:raw.buildings?.length?raw.buildings:defaults(z))){const b=placeBuilding(z,def,z.buildings.length);if(!b)return {error:'No safe space for '+def.name+' in '+z.name};z.buildings.push(b)}terrainFeatures(z)}
   delete z.expectedBuildings;
   let start,connected;
   // A generated obstruction can never seal a required door: remove only
@@ -147,14 +158,14 @@ export function compileCampaignWorld(draft,now=Date.now()){
    if(!access||dist(door,access)>.085)return {error:'Door to '+b.name+' is blocked in '+z.name+'. Leave open ground below the roof.'};
    b.door=pCopy(access);b.interior=makeInterior(b);b.interior.serviceKey='custom:'+z.id+':'+seed(normalized(b.name)).toString(16);
   }
-  const authored=raw.npcs?.length?raw.npcs:[{name:'Mara',role:'Traveler',dialogue:'Welcome to '+z.name+'. Stay on the paths.'},{name:'Rowan',role:'Resident',dialogue:'Have you explored the nearby buildings?'}];
+  const authored=raw.trail?(seed(raw.id)%3===0?[{name:'Wayfarer',role:'Traveler',dialogue:'A fine day to travel the roads.'}]:[]):raw.npcs?.length?raw.npcs:[{name:'Mara',role:'Traveler',dialogue:'Welcome to '+z.name+'. Stay on the paths.'},{name:'Rowan',role:'Resident',dialogue:'Have you explored the nearby buildings?'}];
   const reserved=[z.spawn,...z.buildings.map(b=>b.door)],routes=reserved.map(p=>[p,p]);z._connected=connected;
   for(const [i,n] of authored.entries()){const slots=connected.filter(p=>reserved.every(q=>dist(p,q)>.048)&&routes.every(([a,b])=>pointSegment(p,a,b)>.052));const p=slots[seed(z.id+n.name)%slots.length];if(!p)return {error:'No reachable space for '+n.name};reserved.push(p);const route=stationaryRole(n.role)?[pCopy(p)]:npcRoute(z,p,z.id+n.name,routes);routes.push(route);z.npcs.push({id:z.id+'-npc-'+i,name:n.name,role:n.role,dialogue:n.dialogue||'Safe travels, adventurer.',race:seed(n.name)%4,x:p.x,y:p.y,route})}
   z._connected=connected;zones.push(z)
  }
  // Links are bidirectional, so a player can always return from a destination.
  const links=new Map(zones.map(z=>[z.id,new Set()]));
- for(const raw of draft.zones)for(const name of raw.links||[]){const dest=zones.find(z=>normalized(z.name)===normalized(name));if(!dest||dest.id===raw.id)return {error:'Unresolved portal '+name};links.get(raw.id).add(dest.id);links.get(dest.id).add(raw.id)}
+ for(const raw of expanded.zones)for(const name of raw.links||[]){const dest=zones.find(z=>normalized(z.name)===normalized(name));if(!dest||dest.id===raw.id)return {error:'Unresolved portal '+name};links.get(raw.id).add(dest.id);links.get(dest.id).add(raw.id)}
  // No stranding independent authored zones: open a sensible route in outline order.
  for(let i=1;i<zones.length;i++){if(!links.get(zones[i].id).size){links.get(zones[i-1].id).add(zones[i].id);links.get(zones[i].id).add(zones[i-1].id);warnings.push('Connected '+zones[i-1].name+' and '+zones[i].name+' automatically')}}
  // Connect remaining disjoint components, including isolated link groups.
@@ -164,6 +175,7 @@ export function compileCampaignWorld(draft,now=Date.now()){
   for(const destId of links.get(z.id)){const dest=zones.find(q=>q.id===destId),slots=z._connected.filter(p=>dist(p,z.spawn)>.1&&z.buildings.every(b=>dist(p,b.door)>.07)&&z.npcs.every(n=>dist(p,n)>.055)&&z.portals.every(n=>dist(p,n)>.09));const targets=[{x:.06,y:.5},{x:.94,y:.5},{x:.5,y:.06},{x:.5,y:.94}];const p=closest(targets[z.portals.length%4],slots);if(!p)return {error:'No reachable portal space in '+z.name};z.portals.push({id:z.id+'-to-'+dest.id,destination:destId,name:dest.name,x:p.x,y:p.y})}
   delete z._connected
  }
- const world={title:draft.title,zones,start:zones[0].id,generatedAt:now,revision:seed(JSON.stringify([draft.title,draft.zones])).toString(16)+'-'+seed(JSON.stringify([draft.zones,draft.title])).toString(16)};
+ const identity=expanded.atlas?[draft.title,draft.zones,draft.atlas]:[draft.title,draft.zones];
+ const world={title:draft.title,zones,start:zones[0].id,generatedAt:now,...(expanded.atlas?{atlas:expanded.atlas}:{}),revision:seed(JSON.stringify(identity)).toString(16)+'-'+seed(JSON.stringify(expanded.atlas?[draft.zones,draft.title,draft.atlas]:[draft.zones,draft.title])).toString(16)};
  return {world,warnings,counts:{zones:zones.length,buildings:zones.reduce((n,z)=>n+z.buildings.length,0),npcs:zones.reduce((n,z)=>n+z.npcs.length,0),portals:zones.reduce((n,z)=>n+z.portals.length,0)}}
 }

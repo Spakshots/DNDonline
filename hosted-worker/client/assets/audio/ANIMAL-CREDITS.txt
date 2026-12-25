@@ -1,0 +1,27 @@
+Gull 2, avphillips (Herring Gull field recording, Maine, April 1998), public domain.
+https://commons.wikimedia.org/wiki/File:Gull_2.ogg
+Source SHA-1 2998f441314257207567acb7a505e31d27c80983.
+George vuf 1996, Broadbeer (labrador bark), public domain.
+https://commons.wikimedia.org/wiki/File:George_vuf_1996.ogg
+Both converted to mono 16kHz PCM, high-pass filtered, normalized and tapered for the game.
+
+Three shoreline call variants are distinct excerpts of the credited Gull 2 recording; arranged at irregular intervals.
+Columba palumbus birdsong.ogg, Oona Räisänen (Mysid), recorded 20 April 2008, Southern Finland; public domain. Mono/downsampled, filtered, gently normalized and trimmed for woodland town ambience.
+https://commons.wikimedia.org/wiki/File:Columba_palumbus_birdsong.ogg
+Turdus merula 2.ogg (Common Blackbird), Oona Räisänen (Mysid), Southern Finland, 21 May 2007, public domain. Excerpted, mono/resampled, filtered, gently normalized and tapered.
+https://commons.wikimedia.org/wiki/File:Turdus_merula_2.ogg
+Grasfrosch Paarungsrufe.OGG (common frog mating calls), Rabe19, public domain. Excerpted, mono/resampled, filtered, gently normalized and tapered.
+https://commons.wikimedia.org/wiki/File:Grasfrosch_Paarungsrufe.OGG
+Camel Groan, AntumDeluge, extracted from craigsmith's G12-05-Camel Grunt.wav (USC Cinema preservation of vintage recordings), CC0. Two excerpts mono/resampled, filtered, normalized and tapered.
+https://opengameart.org/node/132689
+https://freesound.org/people/craigsmith/sounds/437937/
+Wiehern.ogg (horse neigh), Hü, public domain. Mono, resampled, low-pass filtered and tapered.
+https://commons.wikimedia.org/wiki/File:Wiehern.ogg
+Cooper Creek 20160313_014852 solitary wolf howl very clear.wav, betchkal, Wrangell–St. Elias National Park field recording, CC0. Excerpts from the public audio preview at 11.15–19.80s and 28.55–37.55s; mono 16kHz, high/low-pass filtering, peak normalization and tapered edges. Natural pitch.
+https://freesound.org/people/betchkal/sounds/500646/
+Fox barking in Riverdale, SoundsLikeYukon, recorded Whitehorse, Yukon August 1, 2026, CC0. Two isolated actual red fox barks at 21.15–22.17s and 24.50–25.52s; filtered, mono 16kHz, normalization and tapered edges. Natural pitch.
+https://freesound.org/people/SoundsLikeYukon/sounds/865257/
+Mules - Mule Breaths, Close Perspective, TheKingOfGeeks360, actual mule nasal breaths recorded in 2025, CC0. Excerpts 0.00–1.05s and 2.65–4.30s from public audio preview; filtered, mono 16kHz, peak normalization and tapered edges. Natural pitch.
+https://freesound.org/people/TheKingOfGeeks360/sounds/832102/
+
+NEW current camel calls (old Camel Groan retained only as legacy source data, not played): Cri du chameau.wav, J.P Longre, S. Mercier, M. Harry, P. Louisons, C. Ferry, G. Muys, K. Lens, B. Picard, V. Sandrilli, H. Van Hoeven, L. Rodriguez, B. Couderc. Bactrian camel recording. Source: https://commons.wikimedia.org/wiki/File:Cri_du_chameau.wav (SHA-1 519736eb40cce793259724a94431bded756b7ad1). CC BY-SA 3.0 https://creativecommons.org/licenses/by-sa/3.0/. Audio excerpts 2.76–3.39 and 1.65–2.42 seconds, mono, 16 kHz, natural pitch, 110–1250 Hz filtering, tapered edges and reduced level. The audio adaptation in calm-camel-recordings.js is distributed under the same CC BY-SA 3.0 license.

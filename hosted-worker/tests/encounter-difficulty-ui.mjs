@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {difficultyPresentation,renderDifficultyMeter} from '../client/src/encounter-difficulty-ui.js';
+assert.equal(difficultyPresentation(1).segments.filter(Boolean).length,1);
+assert.equal(difficultyPresentation(4).tier,'manageable');
+assert.equal(difficultyPresentation(5).tier,'challenging');
+assert.equal(difficultyPresentation(8).tier,'severe');
+assert.equal(difficultyPresentation(10).segments.filter(Boolean).length,10);
+assert(!difficultyPresentation(null).available);assert(!difficultyPresentation(11).available);
+const meter={children:Array.from({length:10},()=>({dataset:{}})),dataset:{},attrs:{},setAttribute(k,v){this.attrs[k]=v},removeAttribute(k){delete this.attrs[k]}},caption={textContent:''};
+renderDifficultyMeter(meter,caption,6);assert(!meter.hidden);assert.equal(meter.dataset.tier,'challenging');assert.equal(meter.attrs['aria-valuenow'],'6');assert.match(caption.textContent,/6 \/ 10/);assert.equal(meter.children.filter(c=>c.dataset.filled==='true').length,6);
+renderDifficultyMeter(meter,caption,2);assert.equal(meter.children.filter(c=>c.dataset.filled==='true').length,2);assert.match(meter.attrs['aria-valuetext'],/manageable/);
+renderDifficultyMeter(meter,caption,null);assert(meter.hidden);assert(!meter.attrs['aria-valuenow']);assert.match(caption.textContent,/unavailable/);
+console.log('PASS: ten segment accessible meter reflects exact estimated rating, severity, reductions and unavailable state.');

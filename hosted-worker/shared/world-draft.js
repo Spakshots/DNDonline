@@ -1,3 +1,4 @@
+import {validateWorldAtlas,proposeAtlasMarkers} from './world-atlas.js';
 // Deterministic, bounded extraction of game-data labels, not instructions.
 // Unrecognized prose is never executed and is not automatically persisted.
 export const DRAFT_BIOMES=['coast','mediterranean','jungle','pine','snow','swamp','desert','dungeon','city'];
@@ -6,12 +7,20 @@ const clean=(s,n)=>typeof s==='string'?s.replace(/[\u0000-\u001f\u007f]/g,' ').t
 const key=s=>s.toLowerCase().replace(/\s+/g,' ').trim();
 function zoneId(name){let v=2166136261;for(const c of key(name))v=Math.imul(v^c.charCodeAt(0),16777619);return 'zone-'+(v>>>0).toString(16)}
 const line=(v)=>v.replace(/[\r\n|]/g,' ').trim();
+export const PLAN_TYPES=['quest','boss','item'];
+export const blankWorldPlan=()=>Object.fromEntries(PLAN_TYPES.map(k=>[k,{entries:[],notes:''}]));
+export function worldPlanLines(plan){return PLAN_TYPES.flatMap(k=>{const sec=plan?.[k];return [...(sec?.entries||[]).slice(0,24).map(e=>[line(clean(e.name,70)),line(clean(e.location,70))]).filter(([n,l])=>n&&l).map(([n,l])=>k+': '+n+' | '+l),...(sec?.notes?[k+' notes: '+line(clean(sec.notes,600))]:[])]})}
+export function replaceWorldPlan(source,plan){return [...String(source||'').split(/\r?\n/).filter(l=>!/^\s*(?:#{1,6}\s+|[-*]\s+)?(?:quest|boss|item)(?: notes)?\s*:/i.test(l)),...worldPlanLines(plan)].join('\n').trim()}
+export function worldPlanFromForm(form){const plan=blankWorldPlan();for(const k of PLAN_TYPES){const n=form.getAll('plan-'+k+'-name'),l=form.getAll('plan-'+k+'-location');if(n.length!==l.length||n.length>24)return null;for(let i=0;i<n.length;i++){const a=line(clean(n[i],70)),b=line(clean(l[i],70));if(!a&&!b)continue;if(!a||!b)return null;plan[k].entries.push({name:a,location:b})}plan[k].notes=clean(form.get('plan-'+k+'-notes'),600)}return plan}
+export function planPlacementWarnings(plan,zones){const names=(zones||[]).flatMap(z=>[key(z.name),...(z.buildings||[]).flatMap(b=>[key(b.name),key(z.name+' / '+b.name)])]);return PLAN_TYPES.flatMap(k=>(plan?.[k]?.entries||[]).flatMap(e=>{const n=names.filter(v=>v===key(e.location)).length;return n===1?[]:[k[0].toUpperCase()+k.slice(1)+' “'+e.name+'” has '+(n?'an ambiguous':'an unmatched')+' location: '+e.location]}))}
 export function parseWorldOutline(source){
- const out={title:'Campaign world',zones:[],unrecognized:0,unresolved:[],truncated:false};
+ const out={title:'Campaign world',zones:[],unrecognized:0,unresolved:[],truncated:false,plan:blankWorldPlan()};
  const text=typeof source==='string'?source.slice(0,24000):'';if(typeof source==='string'&&source.length>24000)out.truncated=true;
  let current=null;const zone=(name,biome='mediterranean')=>{const prior=out.zones.find(z=>key(z.name)===key(name));if(prior)return prior;if(out.zones.length>=8){out.truncated=true;return null}const z={id:zoneId(name),name,biome:DRAFT_BIOMES.includes(biome)?biome:'mediterranean',description:'',buildings:[],npcs:[],links:[]};out.zones.push(z);return z};
  for(const full of text.split(/\r?\n/).slice(0,500)){
   const raw=full.trim();if(!raw)continue;
+  const planned=/^(?:#{1,6}\s+|[-*]\s+)?(quest|boss|item)( notes)?\s*:\s*(.+)$/i.exec(raw);
+  if(planned){const sec=out.plan[planned[1].toLowerCase()];if(planned[2])sec.notes=clean(planned[3],600);else{const [a,b]=planned[3].split('|').map(v=>clean(v,70));if(a&&b){if(sec.entries.length<24)sec.entries.push({name:a,location:b});else out.truncated=true}else out.unrecognized++}continue}
   const m=/^(?:#{1,6}\s+|[-*]\s+)?(world|campaign|zone|location|biome|description|notes|building|npc|portal|link)\s*:\s*(.{1,900})$/i.exec(raw);if(!m){out.unrecognized++;continue}
   const type=m[1].toLowerCase(),parts=m[2].split('|').map(v=>clean(v,450)),name=clean(parts[0],70);
   if(!name){out.unrecognized++;continue}
@@ -28,18 +37,19 @@ export function parseWorldOutline(source){
  return out
 }
 export function formatOutline(out){
- return ['World: '+line(out.title),...(out.zones||[]).flatMap(z=>['','Zone: '+line(z.name)+' | '+z.biome,...(z.description?['Description: '+line(z.description)]:[]),...z.buildings.map(b=>'Building: '+line(b.name)+' | '+b.kind+(b.description?' | '+line(b.description):'')),...z.npcs.map(n=>'NPC: '+line(n.name)+' | '+line(n.role)+(n.dialogue?' | '+line(n.dialogue):'')),...z.links.map(l=>'Portal: '+line(l))])].join('\n')
+ return ['World: '+line(out.title),...(out.zones||[]).flatMap(z=>['','Zone: '+line(z.name)+' | '+z.biome,...(z.description?['Description: '+line(z.description)]:[]),...z.buildings.map(b=>'Building: '+line(b.name)+' | '+b.kind+(b.description?' | '+line(b.description):'')),...z.npcs.map(n=>'NPC: '+line(n.name)+' | '+line(n.role)+(n.dialogue?' | '+line(n.dialogue):'')),...z.links.map(l=>'Portal: '+line(l))]),...worldPlanLines(out.plan)].join('\n')
 }
 const num=n=>Number.isFinite(n)&&n>=0&&n<=1;
 function rect(v,withLabel){if(!v||![v.x,v.y,v.x2,v.y2].every(num))return null;const x=Math.min(v.x,v.x2),y=Math.min(v.y,v.y2),x2=Math.max(v.x,v.x2),y2=Math.max(v.y,v.y2);return x2-x>=.008&&y2-y>=.008?{x,y,x2,y2,...(withLabel?{label:clean(v.label,70)||'Unlabeled structure'}:{})}:null}
 export function validateDraftGeometry(buildings,blocks){
  if(!Array.isArray(buildings)||!Array.isArray(blocks)||buildings.length>40||blocks.length>120)return null;
- const a=buildings.map(b=>rect(b,true)),b=blocks.map(x=>rect(x,false));if(a.some(x=>!x)||b.some(x=>!x))return null;return {buildings:a,blocks:b}
+ const a=buildings.map(b=>rect(b,true)),b=blocks.map(x=>{const r=rect(x,false);return r?{...r,kind:'water'}:null});if(a.some(x=>!x)||b.some(x=>!x))return null;return {buildings:a,blocks:b}
 }
 export function saveWorldDraft(previous,source,at=Date.now()){
- const out=parseWorldOutline(source);if(!out.zones.length)return {error:'Add at least one Zone: name line.'};
+ const out=parseWorldOutline(source);if(!out.zones.length&&!worldPlanLines(out.plan).length&&!previous?.plan)return {error:'Add a Zone or a placement plan first.'};
  const zones=out.zones.map(z=>{const old=previous?.zones?.find(p=>p.id===z.id&&key(p.name)===key(z.name));return {...z,...(old?.map?{map:old.map}:{})}});
- return {draft:{title:out.title,zones,source:formatOutline(out),unresolved:out.unresolved,updatedAt:at},warning:out.truncated?'Some limits were reached. Review the draft.':out.unrecognized?out.unrecognized+' unlabeled lines were not saved. Review and label any missing details.':''}
+ const atlas=previous?.atlas&&(validateWorldAtlas(zones,previous.atlas.mapId,previous.atlas.markers)||{mapId:previous.atlas.mapId,markers:proposeAtlasMarkers(zones)});
+ return {draft:{title:out.title,zones,source:formatOutline(out),unresolved:out.unresolved,plan:out.plan,updatedAt:at,...(atlas?{atlas}:{})},warning:out.truncated?'Some limits were reached. Review the draft.':out.unrecognized?out.unrecognized+' unlabeled lines were not saved. Review and label any missing details.':''}
 }
 export function attachWorldDraftMap(draft,zoneId,mapId,buildings,blocks,at=Date.now()){
  if(!draft||!draft.zones.some(z=>z.id===zoneId))return {error:'Save the draft outline and choose a zone first.'};
@@ -94,5 +104,9 @@ export function inferWorldOutline(source){
  for(const z of zones){
   z.links=[...new Set(z.links)].filter(n=>zones.some(q=>q!==z&&key(q.name)===key(n))).slice(0,8);
  }
- const formatted=formatOutline({title,zones});return {...parseWorldOutline(formatted),inferred:true,unrecognized:unknown.length,source:formatted};
+ const formatted=formatOutline({title,zones,plan:original.plan});return {...parseWorldOutline(formatted),inferred:true,unrecognized:unknown.length,source:formatted};
+}
+
+export function attachWorldDraftAtlas(previous,source,mapId,markers,at=Date.now()){
+ const r=saveWorldDraft(previous,source,at);if(r.error)return r;const atlas=validateWorldAtlas(r.draft.zones,mapId,markers);if(!atlas)return {error:'Place a separate marker for each named location.'};return {...r,draft:{...r.draft,atlas}};
 }

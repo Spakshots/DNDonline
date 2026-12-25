@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import {initiativeTotal,rollMissingInitiative,visibleInitiative,normalizeTurns,reorderInitiativeTie,selectEncounterTurn} from '../shared/initiative.js';
+const token=(id,ownerId,extra={})=>({id,type:'token',ownerId,hp:10,...extra});
+const players={fast:{abilities:{DEX:18}},slow:{abilities:{DEX:7}},ghost:{abilities:{DEX:20},ghost:true}};
+const a=token('fast-token','fast'),b=token('slow-token','slow'),h=token('hidden-enemy',null,{hidden:true}),n=token('enemy',null);
+assert.equal(initiativeTotal(a,players,()=>10),14);
+assert.equal(initiativeTotal(b,players,()=>10),8);
+assert.equal(initiativeTotal(n,players,()=>10),10);
+const board={objects:[a,b,h,n,token('ghost-token','ghost'),token('down',null,{hp:0}),{id:'decoration',type:'marker'}],turns:[{id:n.id,initiative:22}],round:0,active:true};
+assert.deepEqual(rollMissingInitiative(board,players,()=>10),{count:3});
+assert.deepEqual(board.turns.map(t=>[t.id,t.initiative]),[['enemy',22],['fast-token',14],['hidden-enemy',10],['slow-token',8]]);
+assert.equal(visibleInitiative(board,false).turns.length,3);
+assert(!JSON.stringify(visibleInitiative(board,false)).includes('hidden-enemy'));
+assert(rollMissingInitiative(board,players,()=>20).error);
+assert.equal(board.turns.find(t=>t.id==='enemy').initiative,22);
+board.round=1;assert(rollMissingInitiative(board,players,()=>20).error);board.round=0;board.encounter={phase:'joining'};assert(rollMissingInitiative(board,players,()=>20).error);
+console.log('PASS: Dexterity modifiers, preserved manual totals, hidden/ghost/dead handling, no duplicate rolls or mid-combat changes.');
+
+const tied={objects:[a,b,h,n],round:0,active:true,turns:[{id:a.id,initiative:15},{id:b.id,initiative:15},{id:h.id,initiative:15},{id:n.id,initiative:8}]};
+const original=normalizeTurns(tied.turns,tied.objects).map(t=>t.id);
+assert.deepEqual(original,[a.id,h.id,b.id,n.id]);
+assert(reorderInitiativeTie(tied,{id:b.id,neighborId:n.id,direction:'later'}).error);
+assert(reorderInitiativeTie(tied,{id:b.id,neighborId:h.id,direction:'earlier'}).message);
+assert.deepEqual(normalizeTurns(tied.turns,tied.objects).map(t=>t.id),[a.id,b.id,h.id,n.id]);
+assert(reorderInitiativeTie(tied,{id:b.id,neighborId:h.id,direction:'earlier'}).error);
+assert.deepEqual(visibleInitiative(tied,false).turns.map(t=>t.id),[a.id,b.id,n.id]);
+assert(!JSON.stringify(visibleInitiative(tied,false)).includes('tieRank'));
+assert(tied.turns.filter(t=>t.id!==n.id).every(t=>t.initiative===15));
+tied.round=1;assert(reorderInitiativeTie(tied,{id:b.id,neighborId:a.id,direction:'earlier'}).error);
+console.log('PASS: precombat tied ranks, unchanged scores, stale pair rejection, hidden privacy and active round lock.');
+
+const direct={objects:[{...a,attackRound:2,moveRound:2,moveSpent:15},b,n],round:2,turnSequence:8,activeTurn:a.id,turns:[{id:a.id,initiative:15},{id:b.id,initiative:10},{id:n.id,initiative:8}],encounter:{phase:'active',tokenIds:[a.id,b.id,n.id]}};
+assert.equal(selectEncounterTurn(direct,n.id,8),null);assert.equal(direct.activeTurn,n.id);assert.equal(direct.round,2);assert.equal(direct.turnSequence,9);
+assert(selectEncounterTurn(direct,b.id,8));direct.pendingDamage={};assert(selectEncounterTurn(direct,b.id,9));delete direct.pendingDamage;assert.equal(selectEncounterTurn(direct,a.id,9),null);assert.equal(direct.objects[0].attackRound,2);assert.equal(direct.objects[0].moveSpent,15);
+console.log('PASS: explicit turn selection preserves round and spent actions; stale and unresolved damage selection rejected.');
+
+const {initiativeEntry,initiativeDescription}=await import('../shared/initiative.js');
+const {setConditions}=await import('../shared/conditions.js');
+const {freshRealm,realmEvent,snapshot}=await import('../worker/realm.js');
+function faces(...list){let i=0;return ()=>{assert(i<list.length,'Unexpected extra die');return list[i++]}}
+setConditions(a,['Invisible']);let e=initiativeEntry(a,players,faces(3,17));assert.equal(e.initiative,21);assert.equal(e.initiativeDetail.mode,'advantage');assert.match(initiativeDescription(e),/Advantage · \[3, 17\] kept 17 \+ 4 = 21/);
+setConditions(a,['Incapacitated','Poisoned']);e=initiativeEntry(a,players,faces(3,17));assert.equal(e.initiative,7);assert.equal(e.initiativeDetail.mode,'disadvantage');assert.match(initiativeDescription(e),/Incapacitated.*Poisoned/);
+setConditions(a,['Invisible','Frightened']);e=initiativeEntry(a,players,faces(10));assert.equal(e.initiative,14);assert.equal(e.initiativeDetail.mode,'normal');assert.match(initiativeDescription(e),/cancel/);
+assert.deepEqual(normalizeTurns([e],[a])[0].initiativeDetail,e.initiativeDetail);assert.equal(normalizeTurns([{...e,initiative:20}],[a])[0].initiativeDetail,undefined);
+const s=freshRealm(),live=new Set(['dm','fast','slow']),session=id=>({client_id:id,dm:id==='dm',host_id:'dm',campaign_id:'initiative-detail'});let time=Date.now();
+const event=(id,n,d)=>realmEvent(s,session(id),n,d,null,live,time+=1000);
+for(const id of live)assert(event(id,'join',{name:id,race:0,className:'Fighter'}).changed);
+setConditions(a,['Invisible']);setConditions(b,['Stunned']);s.board={active:true,round:0,objects:[a,b,h],turns:[],grid:24,explorers:{},revision:0};
+assert(event('dm','board-update',{action:'roll-initiative'}).changed);
+let va=s.board.turns.find(x=>x.id===a.id),vb=s.board.turns.find(x=>x.id===b.id);
+assert.equal(va.initiativeDetail.mode,'advantage');assert.equal(vb.initiativeDetail.mode,'disadvantage');
+assert.equal(va.initiativeDetail.rolls.length,2);assert.equal(vb.initiativeDetail.rolls.length,2);
+assert(!snapshot(s,session('fast'),live,0,1).board.turns.some(t=>t.id===h.id));
+assert(event('dm','board-update',{action:'turns',turns:s.board.turns.map(t=>({id:t.id,initiative:t.id===a.id?t.initiative+1:t.initiative}))}).changed);
+assert.equal(s.board.turns.find(t=>t.id===a.id).initiativeDetail,undefined);assert.deepEqual(s.board.turns.find(t=>t.id===b.id).initiativeDetail,vb.initiativeDetail);
+console.log('PASS: 2024 condition-aware initiative, correct two-die or canceled one-die rolls, exact arithmetic, hidden projection, and manual edit clears only modified roll provenance.');

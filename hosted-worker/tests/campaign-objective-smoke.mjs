@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {objectiveTransition,objectiveLocations,dmObjectiveList,visibleObjectives,noteObjectiveVisit} from '../shared/campaign-objectives.js';
+const players={a:{id:'a',name:'A'},b:{id:'b',name:'B'}},world={zones:[{id:'zone-a1',name:'Hidden city'}]},list=[];
+const req={action:'create',id:'objective-00001',title:'Explore',description:'Find the castle',scope:'selected',recipients:['a'],steps:[{label:'Reach castle',location:'highspire'},{label:'Report discoveries'}]};
+assert(objectiveTransition(list,players,{...req,recipients:['b','missing']},world).error);assert(objectiveTransition(list,players,{...req,steps:[{label:'Unknown',location:'fake'}]},world).error);
+const created=objectiveTransition(list,players,req,world,1);assert.equal(created.targets[0].id,'a');assert(objectiveTransition(list,players,req,world,2).replay);
+assert.equal(visibleObjectives(list,players.b).length,0);assert.equal(visibleObjectives(list,players.a)[0].progress,0);
+assert.equal(noteObjectiveVisit(list,players.b,'highspire').length,0);assert.equal(noteObjectiveVisit(list,{...players.a,ghost:true},'highspire').length,0);assert.equal(noteObjectiveVisit(list,players.a,'highspire').length,1);assert.equal(noteObjectiveVisit(list,players.a,'highspire').length,0);
+assert.equal(visibleObjectives(list,players.a)[0].progress,1);assert.equal(objectiveTransition(list,players,{action:'step',id:req.id,stepId:'s1',done:true},world).targets[0].id,'a');assert.equal(visibleObjectives(list,players.a)[0].status,'complete');assert.equal(dmObjectiveList(list,players)[0].stepCounts[1],1);
+assert(objectiveTransition(list,players,{action:'close',id:req.id},world).message);assert.equal(visibleObjectives(list,players.a)[0].status,'complete');assert(objectiveTransition(list,players,{action:'step',id:req.id,stepId:'s1',done:false},world).error);
+const party={...req,id:'objective-00002',scope:'party',steps:[{label:'Visit hidden city',location:'custom:zone-a1'}]};assert(objectiveLocations(world).some(l=>l.id==='custom:zone-a1'));assert(objectiveTransition(list,players,party,world).message);const future={id:'c',name:'C'};assert.equal(visibleObjectives(list,future,{},world).length,1);assert(noteObjectiveVisit(list,future,'custom:zone-a1').length);assert.equal(visibleObjectives(list,future,{},world)[0].status,'complete');
+console.log('PASS: selected and whole-party scope, future members, auto visit and manual step, ghost denial, replay, archived history, custom-world locations.');

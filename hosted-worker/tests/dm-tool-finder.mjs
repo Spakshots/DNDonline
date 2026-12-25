@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {matchesTool} from '../client/src/dm-tool-finder.js';
+assert(matchesTool('wea snow','Environment controller','weather blizzard snow'));
+assert(matchesTool('quest','Campaign objectives','quests journal'));
+assert(matchesTool('maim','Maim Table','injury'));
+assert(matchesTool('  ','Maim Table','injury'));
+assert(matchesTool('café','Café weather',''));
+assert(!matchesTool('weather snapshots','Session snapshots','restore backup'));
+assert(!matchesTool('jpe','Maim Table','injuries'));
+console.log('PASS: grouped DM tool search supports normalized multiword prefixes and synonyms.');

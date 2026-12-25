@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {newCharacter} from '../shared/rules.js';
+import {gearInfo,equipGear,armorClass,equipmentSpeed} from '../shared/equipment.js';
+import {attackProfile} from '../shared/tabletop-tokens.js';
+import {equipmentComparison} from '../client/src/gear-comparison.js';
+const p=newCharacter('Fighter'),snapshot=JSON.stringify(p),a=attackProfile({},p),b=equipmentComparison(p,'Dagger:epic');
+assert.equal(b.rows[0].before,'+'+a.bonus);assert.equal(b.rows[0].delta,2);assert.equal(b.rows[1].after,'1d4+4');assert.equal(JSON.stringify(p),snapshot);
+const armor=equipmentComparison(p,'Plate Armor:rare'),q=structuredClone(p);q.inventory['Plate Armor:rare']=1;assert(equipGear(q,'Plate Armor:rare').message);assert.equal(armor.rows[0].delta,armorClass(q)-armorClass(p));assert.equal(armor.rows[1].delta,equipmentSpeed(q)-equipmentSpeed(p));
+assert.equal(equipmentComparison(p,p.equipment.weapon),null);
+const untrained=newCharacter('Wizard');assert.match(equipmentComparison(untrained,'Plate Armor').reason,/not trained/);
+p.inventory.Shield=1;assert(equipGear(p,'Shield').message);assert.match(equipmentComparison(p,'Longbow:epic').reason,/Unequip the shield/);
+assert.equal(equipmentComparison(p,'ration'),null);
+console.log('PASS exact server-equivalent weapon/AC/speed previews, rarity bonuses, equipment conflicts and no inventory mutation.');

@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {encounterView} from '../shared/encounter.js';
+import {victoryState} from '../client/src/encounter-victory-state.js';
+const board={round:3,objects:[{id:'a',type:'token',ownerId:'a',hp:3},{id:'e',type:'token',hp:0},{id:'hidden',type:'token',hp:4,hidden:true}],encounter:{phase:'active',id:'fight',name:'Crystal trial',difficulty:2,members:['a'],tokenIds:['a','e','hidden'],enemies:[{hp:5},{hp:4}]}};
+const players={a:{id:'a',name:'A'}},view=(id='a',dm=false)=>encounterView(board,dm,id,null,players);
+assert.equal(victoryState(view()),null,'Hidden surviving enemy must prevent victory.');
+board.objects[2].hp=0;assert.equal(view().won,true);assert.equal(victoryState(view()).caption,'Victory · Awaiting rewards');assert.equal(victoryState(view('observer')).claimed,false);
+board.encounter.rewarded=true;assert.equal(view().victoryReady,false);assert.equal(victoryState(view()).caption,'Victory · Rewards distributed');assert.equal(view('observer').report,undefined);assert.equal(victoryState(view('observer')).claimed,true);
+board.objects[1].hp=1;assert.equal(view().won,false);assert.equal(victoryState(view()),null,'Revival restores active combat even after rewards.');
+assert.equal(victoryState({phase:'active',victoryReady:true}).claimed,false);assert.equal(victoryState({phase:'active',report:{claimed:true}}).claimed,true);assert.equal(victoryState({phase:'idle',won:true}),null);assert.equal(victoryState({phase:'active',won:false,report:{claimed:true}}),null);
+console.log('PASS: authoritative victory and reward status before/after award, hidden opponents, spectator privacy, revival, and compatibility with older projections.');

@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {diceEquation,equationText} from '../shared/dice-presentation.js';
+import {createJumpHold} from '../client/src/jump-hold.js';
+assert.deepEqual(diceEquation([6],8,3,9).equation,{modifier:3,total:9});
+assert.equal(diceEquation([2,5],8,4,11).result,7);
+assert.equal(diceEquation([2,5],8,4,11).breakdown,'[2, 5] · ');
+assert.equal(diceEquation([1],6,-3,0,{minClamp:true}).raw,-2);
+assert.equal(diceEquation([1],6,-3,0),null);
+assert.equal(diceEquation([9],8,3,12),null);
+assert.equal(diceEquation([3],8,3,8),null);
+assert.equal(equationText(6,-2,4),'6 − 2 = 4');
+let callback=null,count=0,allowed=true;
+const hold=createJumpHold({jump:()=>count++,canJump:()=>allowed,setTimer:f=>{callback=f;return 1},clearTimer:()=>{callback=null}});
+assert.equal(hold.start('Space'),true);assert.equal(count,1);assert.equal(hold.start('Space'),false);callback();callback();assert.equal(count,3);hold.release('KeyE');assert.ok(callback);hold.release('Space');assert.equal(callback,null);hold.start('Space');allowed=false;callback();assert.equal(callback,null);assert.equal(hold.start('Space'),false);
+console.log('Dice equation and hold/release/cancel jump tests passed');

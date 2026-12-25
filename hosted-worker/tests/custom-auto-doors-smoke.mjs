@@ -5,6 +5,8 @@ assert.equal(customAutoTransit(zone,null,{x:.3,y:.43},{x:.3,y:.415,moving:true})
 assert.equal(customAutoTransit(zone,null,{x:.3,y:.4},{x:.3,y:.42,moving:true}),null);
 assert.equal(customAutoTransit(zone,null,{x:.3,y:.42},{x:.3,y:.415,moving:false}),null);
 assert.equal(customAutoTransit(zone,null,{x:.82,y:.5},{x:.84,y:.5,moving:true}).action,'portal');
-assert.equal(customAutoTransit(zone,{name:'House'},{x:.5,y:.895},{x:.5,y:.91,moving:true}).action,'door');
+assert.equal(customAutoTransit(zone,{name:'House'},{x:.5,y:.874},{x:.5,y:.887,moving:true}).action,'door');
+assert.equal(customAutoTransit(zone,{name:'House'},{x:.5,y:.85},{x:.5,y:.87,moving:true}),null);
+assert.equal(customAutoTransit(zone,{name:'House'},{x:.68,y:.874},{x:.68,y:.887,moving:true}),null);
 assert.equal(customAutoTransit(zone,{name:'House'},{x:.5,y:.92},{x:.5,y:.91,moving:true}),null);
 console.log('PASS: natural doorway/portal approach, room exit, no re-entry while moving away, no idle triggering.');

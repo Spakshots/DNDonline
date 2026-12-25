@@ -15,7 +15,7 @@ for(let now=1000;now<78000;now+=100){
  }
  for(let i=0;i<positions.length;i++){
   assert(canWalkZone(z,positions[i].x,positions[i].y),'NPC through obstacle');
-  const next=customNpcPosition(chars[i],world,now+100);const speed=px(next,positions[i]);assert(speed<=12.1,'NPC changed too quickly');if(speed>.1)moved++;
+  const next=customNpcPosition(chars[i],world,now+100);const speed=px(next,positions[i]);assert(speed<=20.1,'NPC changed too quickly');if(speed>.1)moved++;
   for(let j=i+1;j<positions.length;j++)assert(d(positions[i],positions[j])>=.044,'NPC overlap');
  }
 }

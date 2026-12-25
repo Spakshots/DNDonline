@@ -1,0 +1,7 @@
+import assert from 'node:assert/strict';
+import {drawArenaEntrance,arenaEntranceStyle} from '../client/src/battle-entrance.js';
+const terrains=['forest','jungle','desert','snow','cave','storm','coast','swamp','city','ruins','map'];
+function record(){let ops=[],depth=0;const c=new Proxy({},{get(_,key){return(...args)=>{if(key==='save')depth++;if(key==='restore')depth--;assert(args.every(a=>typeof a!=='number'||Number.isFinite(a)));ops.push([key,...args])}},set(_,key,value){if(key==='globalAlpha')assert(Number.isFinite(value)&&value>=0&&value<=1);ops.push([key,value]);return true}});return {c,ops,depth:()=>depth}}
+const signatures=new Set();for(const terrain of terrains){assert.equal(arenaEntranceStyle(terrain),terrain);const r=record();drawArenaEntrance(r.c,1000,700,terrain,.45);assert(r.ops.length>40);assert.equal(r.depth(),0);signatures.add(JSON.stringify(r.ops));const small=record();drawArenaEntrance(small.c,280,180,terrain,.72);assert(small.ops.length>40);assert.equal(small.depth(),0)}
+assert.equal(signatures.size,terrains.length);assert.equal(arenaEntranceStyle('__proto__'),'map');for(const args of [[.5,true],[0,false],[1,false]]){let r=record();drawArenaEntrance(r.c,800,600,'storm',...args);assert.equal(r.ops.length,0)}
+console.log('PASS: all 11 terrain entrance compositions are unique, balanced canvas state, bounded transparency, finite desktop/mobile geometry, no animation for reduced motion.');

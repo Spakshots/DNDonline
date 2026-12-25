@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+import {freshRealm,realmEvent,snapshot} from '../worker/realm.js';
+import {combatIntent,stampCombatIntent} from '../shared/combat-intent.js';
+import {listAbilities} from '../shared/custom-abilities.js';
+import {quickMoveUI,playerArenaMode} from '../client/src/player-arena-mode.js';
+const live=new Set(['dm','a','b']),session=(id,cid='fixture')=>({client_id:id,dm:id==='dm',host_id:'dm',campaign_id:cid});
+let now=Date.now();
+function setup(cid='fixture'){
+ const s=freshRealm(),event=(id,type,d)=>realmEvent(s,session(id,cid),type,d,null,live,now+=1000);
+ for(const id of live)assert(event(id,'join',{name:'QA '+id,className:'Fighter',race:0}).changed);
+ const draft={name:'Custom move trial',siteId:'emberhaven',terrain:'cave',difficulty:5,partyScale:false,rewards:{xp:10,gold:1,loot:false},enemies:[{preset:'crystal',name:'Crystal construct',hp:100,ac:15,attack:5,damage:3,die:8,range:5,speed:30}]};
+ assert(event('dm','encounter',{action:'save-queue',data:{draft,includeHost:true}}).changed);
+ assert(event('dm','encounter',{action:'begin',data:{id:s.board.encounter.id,tuning:draft}}).changed);
+ return s;
+}
+const s=setup(),other=setup('other'),ev=(id,type,d,cid='fixture')=>realmEvent(s,session(id,cid),type,d,null,live,now+=1000),view=id=>snapshot(s,session(id),live,0,1).board;
+const a=s.board.objects.find(o=>o.ownerId==='a'),b=s.board.objects.find(o=>o.ownerId==='b');
+function turn(){s.board.activeTurn=a.id;s.board.round++;s.board.turnSequence++}turn();
+const propose=(permanent=false,override={})=>({...combatIntent(s.board),tokenId:a.id,name:'Crystal touch',ability:'STR',damageType:'Force',damageMode:'fixed',sides:6,fixedDamage:8,rollMode:'normal',damageMultiplier:2,permanent,...override});
+assert.equal(playerArenaMode(view('a'),false),true);assert.equal(playerArenaMode(view('dm'),true),false);
+assert.equal(quickMoveUI(view('a'),'a',false).canCreate,true);
+assert.equal(quickMoveUI(view('b'),'b',false).canCreate,false);
+assert(ev('b','board-quick-move-request',propose()).ack.error);
+assert(ev('a','board-quick-move-request',propose(false,{tokenId:b.id})).ack.error);
+assert(ev('a','board-quick-move-request',propose(false,{encounterId:other.board.encounter.id})).ack.error);
+assert(ev('a','board-quick-move',propose()).ack.error);
+assert(ev('a','board-quick-move-request',propose(false,{damageMultiplier:4})).ack.error);
+{const r=ev('a','board-quick-move-request',propose());assert(r.changed,JSON.stringify(r));}
+const req=view('a').quickMoveRequest;
+assert.equal(req.id,view('dm').quickMoveRequest.id);
+assert.equal(view('b').quickMoveRequest,null);
+assert(!view('a').characterActions.a.some(q=>q.id===req.ability.id));
+assert(!listAbilities(s.players.a).some(q=>q.id===req.ability.id));
+assert.equal(quickMoveUI(view('a'),'a',false).canCreate,false);
+assert.equal(quickMoveUI(view('dm'),'dm',true).review,true);
+assert(ev('a','board-quick-move-request',propose()).ack.error);
+const review=(decision,override={})=>({...combatIntent(s.board),tokenId:a.id,requestId:req.id,decision,...override});
+assert(ev('a','board-quick-move-review',review('approve')).ack.error);
+assert(ev('dm','board-quick-move-review',review('approve',{requestId:'bad'})).ack.error);
+assert(ev('dm','board-quick-move-review',review('approve'),'other').ack.error);
+assert(ev('dm','board-quick-move-review',review('dismiss')).changed);
+assert.equal(view('a').quickMoveRequest,null);
+assert(ev('dm','board-quick-move-review',review('approve')).ack.error);
+assert(!listAbilities(s.players.a).some(q=>q.id===req.ability.id));
+assert.equal(a.attackRound||0,0);
+{const r=ev('a','board-quick-move-request',propose());assert(r.changed,JSON.stringify(r));}
+const temp=view('a').quickMoveRequest;assert(ev('dm','board-quick-move-review',review('approve',{requestId:temp.id})).changed);
+assert(view('a').characterActions.a.some(q=>q.id===temp.ability.id&&q.temporary));
+assert(!listAbilities(s.players.a).some(q=>q.id===temp.ability.id));
+assert.equal(a.attackRound||0,0);
+turn();
+assert(!view('a').characterActions.a.some(q=>q.id===temp.ability.id));
+assert(ev('a','board-quick-move-request',propose(true)).changed);
+const per=view('a').quickMoveRequest;
+assert(ev('dm','board-quick-move-review',review('approve',{requestId:per.id})).changed);
+assert(listAbilities(s.players.a).some(q=>q.id===per.ability.id&&q.damageMultiplier===2));
+assert.equal(a.attackRound||0,0);
+assert(ev('dm','board-quick-move-review',review('approve',{requestId:per.id})).ack.error);
+{const r=ev('a','board-quick-move-request',propose());assert(r.changed,JSON.stringify(r));}
+const stale=view('a').quickMoveRequest;turn();
+assert.equal(view('a').quickMoveRequest,null);
+assert(ev('dm','board-quick-move-review',review('approve',{requestId:stale.id})).ack.error);
+assert.equal(stampCombatIntent(s.board,'board-quick-move-request',{}).encounterId,s.board.encounter.id);
+console.log('PASS player arena state, owner/turn/encounter-scoped proposals, validation, one pending, private projection, DM-only dismissal/approval, replay and cross-campaign rejection, temporary expiration, permanent save and no action cost.');

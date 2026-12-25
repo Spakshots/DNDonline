@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict';
+import {hasCondition,setConditions} from '../shared/conditions.js';
+import {setLinkedGrapple,reconcileGrapples} from '../shared/grapple.js';
+import {grappleCarryPayload,grappleMoveSurcharge,heldGrappleTargets,moveToken,planGrappleCarry,remainingMovement,movementBudgetRemaining} from '../shared/tabletop-tokens.js';
+import {realmEvent,freshRealm,snapshot} from '../worker/realm.js';
+const grid=24,token=(id,x,y,ownerId)=>({id,type:'token',label:id,x:x/grid,y:y/grid,hp:15,maxHp:15,speed:30,...(ownerId?{ownerId}:{})});
+const make=()=>{
+ const a=token('a',10,10,'p'),b=token('b',11,10),c=token('c',18,10);
+ const board={active:true,round:1,turnSequence:3,activeTurn:'a',grid,explorers:{},objects:[a,b,c],turns:[{id:'a',initiative:20},{id:'b',initiative:10},{id:'c',initiative:8}]};
+ assert.equal(setLinkedGrapple(board,b,a,{}, {reach:5,dc:12}).dc,12);
+ return {a,b,c,board};
+};
+const req=(board,a,carry,x,y)=>({sequence:board.turnSequence,expectedX:a.x,expectedY:a.y,grid,x:x/grid,y:y/grid,carry:grappleCarryPayload(carry)});
+let {a,b,c,board}=make();
+assert.equal(remainingMovement(a,1,[b]),15);assert.equal(grappleMoveSurcharge(a,[b]),5);
+const request=req(board,a,[b],10,9);assert.equal(moveToken(board,a,'p',request),null);
+assert.deepEqual([a.x,a.y,b.x,b.y],[10/grid,9/grid,11/grid,9/grid]);
+assert.equal(a.moveSpentFeet,10);assert.equal(b.moveSpentFeet,undefined);assert.equal(remainingMovement(a,1,[b]),10);assert.equal(movementBudgetRemaining(a,1),20);assert.equal(remainingMovement(b,1),0);assert(hasCondition(b,'Grappled'));assert.equal(reconcileGrapples(board,{}).length,0);
+assert.match(moveToken(board,a,'p',request),/position/);assert.equal(a.moveSpentFeet,10);
+assert.match(moveToken(board,a,'other',req(board,a,[b],10,8)),/own/);
+assert.match(moveToken(board,a,'p',req(board,a,[c],10,8)),/linked/);assert.match(moveToken(board,a,'p',req(board,a,[b,b],10,8)),/linked/);
+const stale=req(board,a,[b],10,8);stale.carry[0].x=.9;assert.match(moveToken(board,a,'p',stale),/linked/);
+const wrongTurn=req(board,a,[b],10,8);wrongTurn.sequence--;assert.match(moveToken(board,a,'p',wrongTurn),/turn/);
+const wall={id:'wall',type:'wall',x:10.9/grid,x2:11.1/grid,y:7.6/grid,y2:8.6/grid};board.objects.push(wall);
+assert.match(moveToken(board,a,'p',req(board,a,[b],10,8)),/wall/i);assert.deepEqual([a.y,b.y,a.moveSpentFeet],[9/grid,9/grid,10]);board.objects.pop();
+c.x=11/grid;c.y=8/grid;assert.match(moveToken(board,a,'p',req(board,a,[b],10,8)),/visible token/i);
+c.hidden=true;assert.equal(moveToken(board,a,'p',req(board,a,[b],10,8)),null);assert.equal(a.moveSpentFeet,20);assert.equal(b.y,8/grid);
+assert.match(moveToken(board,a,'p',req(board,a,[b],10,6)),/budget/i);assert.equal(a.moveSpentFeet,20);
+({a,b,board}=make());b.creatureSize='Tiny';assert.equal(grappleMoveSurcharge(a,[b]),0);assert.equal(remainingMovement(a,1,[b]),30);assert.equal(moveToken(board,a,'p',req(board,a,[b],10,9)),null);assert.equal(a.moveSpentFeet,5);
+({a,b,board}=make());a.creatureSize='Huge';b.creatureSize='Medium';assert.equal(grappleMoveSurcharge(a,[b]),0);setConditions(a,['Prone']);assert.equal(remainingMovement(a,1,[b]),15);assert.equal(moveToken(board,a,'p',req(board,a,[b],10,9)),null);assert.equal(a.moveSpentFeet,10);
+({a,b,board}=make());setConditions(a,['Prone']);assert.equal(remainingMovement(a,1,[b]),10);assert.equal(moveToken(board,a,'p',req(board,a,[b],10,9)),null);assert.equal(a.moveSpentFeet,15);assert.equal(remainingMovement(a,1,[b]),5);
+({a,b,board}=make());a.x=23/grid;b.x=1;assert.match(planGrappleCarry(board,a,{x:1,y:a.y},grappleCarryPayload([b])).error,/leave the map/);assert.equal(a.x,23/grid);
+({a,b,board}=make());b.hidden=true;assert.equal(heldGrappleTargets(board,a).length,0);assert.match(moveToken(board,a,'p',req(board,a,[b],10,9)),/linked/);b.hidden=false;b.ownerId='q';assert.equal(heldGrappleTargets(board,a,{q:{ghost:true}}).length,0);assert.match(moveToken(board,a,'p',req(board,a,[b],10,9),{q:{ghost:true}}),/linked/);
+({a,b,board}=make());assert.equal(moveToken(board,a,'p',{x:9/grid,y:10/grid}),null);assert.equal(a.moveSpentFeet,5);assert.equal(reconcileGrapples(board,{}).length,1);assert(!hasCondition(b,'Grappled'));assert.equal(b.x,11/grid);
+// Real server: linked creature travels with the PC using authoritative ticket,
+// its own budget and HP remain unchanged, multiplayer snapshot agrees.
+const state=freshRealm(),live=new Set(['dm','p','other']),session=id=>({client_id:id,dm:id==='dm',host_id:'dm',campaign_id:'carry-test'});let now=Date.now();
+const event=(id,n,d)=>realmEvent(state,session(id),n,d,null,live,now+=1000);
+for(const id of live)assert(event(id,'join',{name:id,className:'Fighter',race:0}).changed);
+({a,b,c,board}=make());state.board=board;
+assert(event('p','board-token-move',{id:a.id,...req(board,a,[b],10,9)}).changed);
+const view=snapshot(state,session('other'),live,0,1).board;assert.equal(view.objects.find(t=>t.id==='b').y,9/grid);assert.equal(view.objects.find(t=>t.id==='b').hp,15);assert.equal(view.objects.find(t=>t.id==='a').moveSpentFeet,10);
+assert(event('other','board-token-move',{id:a.id,...req(board,a,[b],10,8)}).ack.error);
+assert(event('p','board-grapple-release',{id:b.id}).changed);assert(event('p','board-token-move',{id:a.id,...req(board,a,[b],10,8)}).ack.error);
+console.log('PASS: atomic 2024 grapple carry, Tiny and size exceptions, crawl cost, visible collisions/walls/edge, stale/unauthorized movements, hidden/ghost exclusion, unchanged defender budget and synchronized multiplayer snapshot.');

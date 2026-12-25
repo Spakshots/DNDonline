@@ -18,3 +18,13 @@ const direct=crowdSafeStep(zone,anchor,{x:anchor.x+2,y:anchor.y},[{x:anchor.x+28
 assert.deepEqual(direct,{x:anchor.x+2,y:anchor.y});
 const {normalizeCrowdedPatrols}=await import('../shared/population.js');const legacy=Object.values(motions).find(m=>!m.stationary);
 if(legacy){delete legacy.version;const t=legacy.at+legacy.duration+100,p0=livingNpcPosition(pop.find(n=>n.id===legacy.id),motions,t);const changed=normalizeCrowdedPatrols(zone,[],motions,t);assert(changed.includes(legacy.id));const p1=livingNpcPosition(pop.find(n=>n.id===legacy.id),motions,t);assert(distance(p0,p1)<.001,'old patrol must not teleport during normalization')}
+// NPCs following a route that ends inside another NPC must settle at its
+// contact boundary instead of orbiting or flip-flopping every frame.
+let yielding={...anchor},occupied={x:anchor.x+34,y:anchor.y},steering={side:0},travelAfterSettle=0;
+for(let i=0;i<300;i++){const next=crowdSafeStep(zone,yielding,occupied,[occupied],.8,NPC_SPACING,steering);assert(distance(next,occupied)>=NPC_SPACING-1e-4);if(i>100)travelAfterSettle+=distance(yielding,next);yielding=next}
+assert(travelAfterSettle<.01,'stationary nearby characters should not jitter');
+assert(distance(yielding,occupied)<NPC_SPACING+1);
+// When the obstruction moves, the NPC resumes its normal route.
+let continued=0;for(let i=0;i<60;i++){const next=crowdSafeStep(zone,yielding,occupied,[],.8,NPC_SPACING,steering);continued+=distance(next,yielding);yielding=next}
+assert(continued>19);assert(distance(yielding,occupied)<.01);
+console.log('PASS: occupied destination yields without jitter, resumes when free.');

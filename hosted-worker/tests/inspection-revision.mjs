@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {newCharacter} from '../shared/rules.js';
+import {inspectionRevision,inspectionStructureKey} from '../shared/inspection-revision.js';
+const p={...newCharacter('Fighter'),id:'qa',name:'Pal',zone:'emberhaven',x:120,y:340,race:1};
+const base=inspectionRevision(p),structure=inspectionStructureKey(p);
+assert.equal(inspectionRevision({...p,x:500,y:20,zone:'tunnel',moving:true,_updatedAt:9999}),base);
+assert.equal(inspectionStructureKey({...p,gold:p.gold+8,inventory:{...p.inventory,ration:2},hp:p.hp-3,hunger:50}),structure);
+assert.notEqual(inspectionRevision({...p,gold:p.gold+8}),base);
+assert.notEqual(inspectionRevision({...p,inventory:{...p.inventory,ration:2}}),base);
+assert.notEqual(inspectionRevision({...p,abilities:{...p.abilities,STR:p.abilities.STR+1}}),base);
+assert.notEqual(inspectionStructureKey({...p,skillExpertise:['Perception']}),structure);
+assert.notEqual(inspectionRevision({...p,maim:{pendingId:'a',effects:[]}}),base);
+assert.notEqual(inspectionRevision({...p,hp:p.hp-1}),base);
+assert.equal(inspectionRevision({...p,hp:p.hp-2}),inspectionRevision({...p,hp:p.hp-3}));
+console.log('PASS: DM inspection revisions ignore movement and ordinary damage, detect pack, injury, training and ability changes, and distinguish structural changes from wallet-only refresh.');

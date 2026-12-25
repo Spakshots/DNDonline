@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {paintPlanningGrid} from '../client/src/planning-grid.js';
+const lines=[];let strokes=0;
+const ctx={save(){},restore(){},beginPath(){},moveTo(...p){lines.push(p)},lineTo(...p){lines.push(p)},stroke(){strokes++}};
+assert(!paintPlanningGrid(ctx,1000,700,24,{dm:false}));
+assert(!paintPlanningGrid(ctx,1000,700,24,{dm:true,preview:true}));
+assert(!paintPlanningGrid(ctx,1000,700,24,{dm:true,exploring:true}));
+assert.equal(strokes,0);assert.equal(lines.length,0);
+assert(paintPlanningGrid(ctx,1000,700,24,{dm:true}));
+assert.equal(strokes,1);assert.equal(lines.length,23*4);
+console.log('PASS DM planning grid only; actual player, preview, exploration draw no grid.');

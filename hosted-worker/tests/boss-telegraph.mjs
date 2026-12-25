@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {bossTelegraphModel,drawBossTelegraph} from '../client/src/boss-telegraph.js';
+const a={id:'a',type:'token',boss:true,enemyPreset:'drake',hp:50,x:.5,y:.4,attackDamageType:'Fire'},b={id:'b',type:'token',ownerId:'pal',hp:10,x:.5,y:.8};
+const board={encounter:{phase:'active',participants:['a','b']},pendingDamage:{id:'test',attackerId:'a',targetId:'b',availableAt:1000}};
+assert.equal(bossTelegraphModel(board,[a,b],999),null);
+const model=bossTelegraphModel(board,[a,b],1001);assert(model.incoming);assert.equal(model.flavor.key,'fire');
+assert.equal(bossTelegraphModel(board,[a,{...b,hidden:true}],1001),null);
+assert.equal(bossTelegraphModel({...board,pendingDamage:null},[a,b],1001),null);
+assert.equal(bossTelegraphModel({...board,encounter:{phase:'joining',participants:['a','b']}},[a,b],1001),null);
+assert.equal(bossTelegraphModel(board,[{...a,boss:false,enemyPreset:'scout'},b],1001),null);
+const out=bossTelegraphModel({...board,pendingDamage:{...board.pendingDamage,attackerId:'b',targetId:'a'}},[a,b],1001);assert(out.targetBoss&&!out.incoming);
+let calls=[];const c=new Proxy({},{get(o,k){return o[k]??((...args)=>calls.push([k,...args]))}});
+assert(drawBossTelegraph(c,800,600,board,[a,b],1001,500));assert(calls.filter(x=>x[0]==='ellipse').length===2);assert(calls.some(x=>x[0]==='fillRect'));
+calls=[];assert(drawBossTelegraph(c,800,600,board,[a,b],1001,500,true));assert(!calls.some(x=>x[0]==='fillRect'));
+calls=[];assert(!drawBossTelegraph(c,800,600,{...board,pendingDamage:null},[a,b],1001,500));assert.equal(calls.length,0);
+assert.equal(a.hp,50);assert.equal(b.hp,10);
+console.log('PASS confirmed pending boss targeting, custom element, private/no-pending/early guards, reduced-motion lane, no mutation.');

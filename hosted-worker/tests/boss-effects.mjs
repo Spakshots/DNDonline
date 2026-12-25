@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict';
+import {isBoss,bossFlavor,bossAttackFlavor,bossAttackPose,bossTokenSize,bossTokenLayout,makeBossEffects} from '../client/src/boss-effects.js';
+import {ENEMY_PRESETS} from '../shared/encounter.js';
+import {presetDamageType} from '../shared/damage-affinities.js';
+const boss={id:'drake',type:'token',enemyPreset:'drake',label:'The Stormcliff Drake',boss:true,x:.5,y:.24,hp:60};
+const party={id:'guest',type:'token',ownerId:'guest',x:.5,y:.54,hp:10};
+const encounter={id:'cliff',phase:'active',bossId:'drake',participants:['drake','guest']};
+assert(isBoss(boss,encounter));
+assert(!isBoss({...boss,ownerId:'guest'},encounter));
+assert(!isBoss({...boss,boss:false},encounter));
+assert(isBoss({...boss,boss:false},{phase:'active',participants:['drake']}));
+const distinct=['drake','yeti','crystal','knight','sentinel','guardian','icewraith','spirit','mystic'].map(bossFlavor);
+assert.equal(new Set(distinct.map(p=>p.voice)).size,9);
+assert.equal(new Set(distinct.map(p=>p.move)).size,4);
+assert.equal(bossTokenSize(boss,1000,700)/(700*.075),5);
+const normal=bossTokenLayout({...boss,y:.4},1000,700),corner=bossTokenLayout({...boss,x:.012,y:.14},400,800);
+assert.equal(normal.x,500);assert.equal(normal.footY,280);
+assert(corner.x-corner.size*.5>=0);assert(corner.footY-corner.size*.865>=0);assert.equal(corner.size/(400*.075),5);
+assert.deepEqual(bossAttackPose(425,400,200,true),bossAttackPose(-1,400,200,false));
+assert(bossAttackPose(425,400,0,false,'swoop').x>28);
+assert(bossAttackPose(210,400,0,false,'slam').x<0);
+assert(bossAttackPose(210,400,0,false,'slam').y<-18);
+assert.notDeepEqual(bossAttackPose(425,400,0,false,'cast'),bossAttackPose(425,400,0,false,'lunge'));
+let t=1000,reduce=false,live=true,offsets=[],sounds=[],labels=[];
+const fx=makeBossEffects({reduced:()=>reduce,now:()=>t,active:()=>live,sound:(p,k)=>sounds.push([p.voice,k])});
+const c=new Proxy({globalAlpha:1,translate:(x,y)=>offsets.push([x,y]),fillText:label=>labels.push(label),createRadialGradient:()=>({addColorStop(){}})},{
+ get(o,key){return key in o?o[key]:()=>{}}
+});
+fx.watch([{...boss,hidden:true},party],encounter);
+assert.deepEqual(sounds,[]);
+fx.watch([boss,party],encounter);fx.watch([boss,party],encounter);
+assert.deepEqual(sounds,[[62,'entrance']]);
+fx.drawToken(c,boss,1000,700,t);
+assert(labels.some(v=>v.includes('BOSS')));
+assert(!fx.attack({attackerId:boss.id,targetId:party.id},[boss,{...party,hidden:true}],encounter));
+assert(fx.attack({attackerId:boss.id,targetId:party.id,hit:true},[boss,party],encounter));
+assert.deepEqual(sounds.at(-1),[62,'attack']);
+const before=offsets.length;fx.beginFrame(c,t+480,1000,700);assert(offsets.length>before);
+reduce=true;const rest=offsets.length;fx.beginFrame(c,t+480,1000,700);assert.equal(offsets.length,rest);
+fx.floor(c,t+450,1000,700);fx.floor(c,t+490,1000,700);
+assert.deepEqual(sounds,[[62,'entrance'],[62,'attack'],[62,'impact']]);
+fx.overlay(c,t+800,1000,700);fx.clear();
+live=false;assert(!fx.attack({attackerId:boss.id,targetId:party.id},[boss,party],encounter));
+assert.equal(boss.y,.24);assert.equal(party.hp,10);
+console.log('PASS boss silhouette, preset-specific motion, bounded camera shake, one audio impact, reduced motion, and privacy.');
+
+const profiles=Object.keys(ENEMY_PRESETS).map(key=>bossFlavor(key));
+assert.equal(new Set(profiles.map(f=>f.caption)).size,Object.keys(ENEMY_PRESETS).length);
+assert.equal(new Set(profiles.map(f=>f.voice)).size,Object.keys(ENEMY_PRESETS).length);
+assert.equal(bossFlavor('hare').move,'swoop');assert.equal(bossFlavor('serpent').key,'venom');assert.equal(bossFlavor('crocodile').key,'water');
+for(const key of Object.keys(ENEMY_PRESETS))assert.deepEqual(bossAttackFlavor(key,presetDamageType(key)),bossFlavor(key));
+assert.equal(bossAttackFlavor('drake','Fire').key,'fire');assert.equal(bossAttackFlavor('drake','Fire').caption,'Flame surge');assert.equal(bossAttackFlavor('yeti','Radiant').key,'radiant');
+live=true;reduce=false;
+for(const [i,key] of Object.keys(ENEMY_PRESETS).entries()){const foe={...boss,id:'test-'+i,enemyPreset:key};const enc={...encounter,id:'e'+i,bossId:foe.id,participants:[foe.id,party.id]};t+=3000;fx.watch([foe,party],enc);assert(fx.attack({attackerId:foe.id,targetId:party.id,hit:true,damageType:presetDamageType(key)},[foe,party],enc));fx.drawToken(c,foe,800,600,t+250);fx.floor(c,t+450,800,600);fx.overlay(c,t+500,800,600);assert.equal(fx.labelText(foe,t+500),bossFlavor(key).caption);fx.clear()}
+console.log('PASS all 32 authored creature-specific attack profiles and custom DM elemental overrides.');

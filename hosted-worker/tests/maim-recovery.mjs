@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import {freshRealm,realmEvent} from '../worker/realm.js';
+import {newCharacter} from '../shared/rules.js';
+import {maimProtected} from '../shared/maim.js';
+import {resolveAttack} from '../shared/tabletop-tokens.js';
+import {combatTargetOptions} from '../client/src/combat-targeting.js';
+import {shoveEligibility} from '../shared/shove.js';
+import {markMaimDrop} from '../shared/maim.js';
+
+function fixture(campaign_id='maim-fixture',combat=true){
+ const s=freshRealm(),p={...newCharacter('Fighter'),id:'p',name:'Hero',hp:6},dm={...newCharacter('Fighter'),id:'dm',name:'DM'};
+ s.players={p,dm};
+ const hero={type:'token',id:'hero',ownerId:'p',label:'Hero',hp:6,maxHp:p.maxHp,x:.5,y:.75,ac:13,condition:'Poisoned',conditions:['Poisoned']},enemy={type:'token',id:'enemy',label:'Enemy',hp:12,maxHp:12,x:.5,y:.5,ac:13};
+ if(combat)s.board={...s.board,active:true,round:1,turnSequence:1,objects:[hero,enemy],turns:[{id:'hero',initiative:10},{id:'enemy',initiative:5}],activeTurn:'enemy',encounter:{id:'e',phase:'active',members:['p'],tokenIds:['hero','enemy'],enemies:[{}],contributions:{p:{damage:0,hits:0,misses:0,healing:0,support:0,defeats:0,taken:0}}}};
+ const host={client_id:'dm',host_id:'dm',campaign_id,dm:true},guest={...host,client_id:'p',dm:false};
+ const run=(event,d,as=host)=>realmEvent(s,as,event,d,undefined,new Set(['p','dm']),1700000000000);
+ return {s,p,hero,enemy,host,guest,run};
+}
+const {s,p,hero,enemy,guest,run}=fixture();
+assert(run('dm-character',{id:'p',action:'health',delta:-6}).changed);
+assert.equal(hero.hp,0);assert.equal(p.hp,0);assert(hero.deathStatus);
+const drop=p.maim.pendingId;const rolled=run('maim-action',{action:'roll',pendingId:drop},guest);assert(rolled.changed,JSON.stringify(rolled));
+assert.equal(rolled.ack.profile.hp,1);assert.equal(p.hp,1);assert.equal(hero.hp,1);assert.equal(hero.deathStatus,undefined);assert(hero.conditions.includes('Poisoned'));assert(!hero.conditions.includes('Unconscious'));assert(maimProtected(hero));
+assert(run('maim-action',{action:'roll',pendingId:drop},guest).ack.error);
+assert.match(resolveAttack(s.board,enemy,hero,'dm',true,null,()=>20).error,/Maim protection/);
+assert.match(run('dm-enemy-control',{id:'enemy',action:'attack',targetId:'hero'}).ack.error,/Maim protection/);
+assert.match(shoveEligibility(s.board,enemy,hero),/Maim protection/);
+assert(!combatTargetOptions(s.board,enemy,null,{dm:true}).some(q=>q.o===hero));
+assert(combatTargetOptions(s.board,hero,{type:'heal'},{dm:true}).some(q=>q.o===hero));
+assert(run('board-update',{action:'turn-step',step:'next',sequence:1}).changed);
+assert.equal(s.board.activeTurn,'hero');assert(maimProtected(hero));assert(run('dm-character',{id:'p',action:'health',delta:2}).changed);assert.equal(hero.hp,3);assert(maimProtected(hero));
+assert(run('board-end-turn',{id:'hero',sequence:s.board.turnSequence},guest).changed);
+assert.equal(s.board.activeTurn,'enemy');assert(!maimProtected(hero));assert(combatTargetOptions(s.board,enemy,null,{dm:true}).some(q=>q.o===hero));
+assert(!resolveAttack(s.board,enemy,hero,'dm',true,null,()=>1).error);
+const outside=fixture('other-campaign',false);
+assert(outside.run('dm-character',{id:'p',action:'health',delta:-6}).changed);
+assert(outside.run('maim-action',{action:'roll',pendingId:outside.p.maim.pendingId},outside.guest).changed);assert.equal(outside.p.hp,1);assert(!maimProtected(outside.hero));assert.equal(p.hp,3);
+assert(markMaimDrop(outside.p,'later',outside.s.maimTable));outside.p.hp=5;assert(outside.run('maim-action',{action:'roll',pendingId:'later'},outside.guest).changed);assert.equal(outside.p.hp,5);
+const own=fixture('own-turn');own.s.board.activeTurn='hero';assert(own.run('dm-character',{id:'p',action:'health',delta:-6}).changed);assert(own.run('maim-action',{action:'roll',pendingId:own.p.maim.pendingId},own.guest).changed);
+assert(own.run('board-end-turn',{id:'hero',sequence:1},own.guest).changed);assert(maimProtected(own.hero));
+assert(own.run('board-update',{action:'turn-step',step:'next'}).changed);assert(maimProtected(own.hero));
+assert(own.run('board-end-turn',{id:'hero',sequence:own.s.board.turnSequence},own.guest).changed);assert(!maimProtected(own.hero));
+console.log('PASS: Maim restores real 1 HP; clears death state only; blocks attacks and shove/server/UI; allows healing; expires after the next turn; no replay, stale healthy reset, or unrelated campaign protection.');

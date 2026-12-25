@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+import {registerHooks} from 'node:module';
+import {pathToFileURL} from 'node:url';
+import {writeFileSync} from 'node:fs';
+import {canStand,zoneInfo,worldLocations,interactions,findInteraction,zoneSolid,surfaceAt,teleportSpots} from '../shared/map.js';
+import {populationFor} from '../shared/population.js';
+import {questDirections} from '../shared/quest-directions.js';
+import {localClimate,DEFAULT_ENVIRONMENT} from '../shared/environment.js';
+import {localeSamples} from '../client/src/locale-audio.js';
+registerHooks({resolve(s,c,next){return next(s.startsWith('/shared/')?pathToFileURL(process.cwd()+s).href:s,c)}});
+const id='canopy:verdant-bridges',z=zoneInfo(id);assert(z.elevated&&z.paths.length>10);
+assert(worldLocations().some(q=>q.id===id&&q.kind==='Landmark'));assert.equal(teleportSpots(id,30).length,30);
+for(const gate of z.ends){assert(canStand(gate.x,gate.y,id));assert(canStand(...gate.arrival,gate.destination));const entry=interactions(gate.destination).find(q=>q.destination===id);assert(entry.canopy&&entry.preservePopulation&&canStand(entry.x,entry.y,gate.destination));assert(!findInteraction(gate.destination,entry.id,36,36));assert(canStand(...entry.arrival,id));assert.equal(surfaceAt(id,...entry.arrival),'wood');}
+let legal=0;for(let y=0;y<30;y++)for(let x=0;x<40;x++){const walk=z.paths.some(([a,b,w,h])=>x>=a&&x<a+w&&y>=b&&y<b+h);assert.equal(zoneSolid(id,x,y),!walk);if(walk)legal++}assert(legal>150&&legal<400);
+assert(!canStand(320,250,id),'cannot walk over the void');
+assert.equal(populationFor(id).npcs[0].role,'Canopy Warden');assert.equal(populationFor(id).caches.length,0);
+assert(questDirections('verdant',id).includes('Climb to Emerald Canopy Bridges'));
+const climate=localClimate(DEFAULT_ENVIRONMENT,z);assert.deepEqual(climate.localeLayers,['canopy-bridges']);assert.deepEqual(localClimate({...DEFAULT_ENVIRONMENT,ambient:'off'},z).localeLayers,[]);
+let n=429;const a=localeSamples('canopy-bridges',8000,()=>((n=Math.imul(n,1664525)+1013904223|0)>>>0)/4294967296);assert.equal(a.length,61*8000);assert(a.every(s=>Number.isFinite(s)&&Math.abs(s)<=1));assert(a.some(s=>Math.abs(s)>.01));
+const {paintZone}=await import('../client/src/art.js');let commands=[],points=[];
+const ctx={fillStyle:'',globalAlpha:1,save(){},restore(){this.globalAlpha=1},fillRect(x,y,w,h){assert([x,y,w,h].every(Number.isFinite));commands.push('<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" fill="'+this.fillStyle+'" opacity="'+this.globalAlpha+'"/>')},beginPath(){points=[]},moveTo(x,y){points.push([x,y])},lineTo(x,y){points.push([x,y])},closePath(){},fill(){assert(points.flat().every(Number.isFinite));commands.push('<polygon points="'+points.map(p=>p.join(',')).join(' ')+'" fill="'+this.fillStyle+'"/>')}};
+paintZone(ctx,id);assert(commands.length>7000);
+if(process.env.CANOPY_QA_DIR)writeFileSync(process.env.CANOPY_QA_DIR+'/canopy.svg','<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480" width="960" height="720">'+commands.join('')+'</svg>');
+console.log('PASS: raised canopy bridges have exact deck-only collision, reciprocal ladders, wood footsteps, safe warden, quiet irregular sound, no new cache and authentic layered rainforest art.');

@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict';
+import {syncBattlePanelParents} from '../client/src/battle-panels.js';
+const parent=()=>({children:[],append(p){if(p.parentElement)p.parentElement.children=p.parentElement.children.filter(x=>x!==p);this.children.push(p);p.parentElement=this}});
+const body=parent(),hud=parent(),sheet={hidden:true},inventory={hidden:true};hud.append(sheet);hud.append(inventory);
+const panels=[{panel:sheet,home:hud},{panel:inventory,home:hud}];
+syncBattlePanelParents(true,body,panels);assert.equal(sheet.parentElement,body);assert.equal(inventory.parentElement,body);
+sheet.hidden=false;syncBattlePanelParents(true,body,panels,true);assert.equal(sheet.hidden,false);assert.equal(body.children.length,2);
+inventory.hidden=false;syncBattlePanelParents(false,body,panels,true);assert.equal(sheet.parentElement,hud);assert.equal(inventory.parentElement,hud);assert.equal(sheet.hidden,true);assert.equal(inventory.hidden,true);assert.equal(body.children.length,0);assert.equal(hud.children.length,2);
+syncBattlePanelParents(false,body,panels);assert.equal(hud.children.length,2);
+console.log('PASS: single shared sheet/inventory move above battle, remain open across state updates, and return hidden to the original HUD.');
+
+import {syncMiniBattleStick} from '../client/src/battle-panels.js';
+const stickHome=parent(),stick={classList:{toggle(k,v){this[k]=v}}};stickHome.append(stick);
+let stops=0;
+syncMiniBattleStick(stick,stickHome,body,true,()=>stops++);assert.equal(stick.parentElement,body);assert.equal(stick.classList['mini-battle-stick'],true);assert.equal(stops,1);
+syncMiniBattleStick(stick,stickHome,body,true,()=>stops++);assert.equal(stops,1,'polls cannot cancel an unchanged gesture');
+syncMiniBattleStick(stick,stickHome,body,false,()=>stops++);assert.equal(stick.parentElement,stickHome);assert.equal(stops,2);assert.equal(stick.classList['mini-battle-stick'],false);
+assert.equal(stickHome.children.length,1);assert(!body.children.includes(stick));
+console.log('PASS: one captured combat joystick moves to the mobile mini-menu strip, releases on reparent, and returns on dismissal.');
+
+import {syncBattleBackground} from '../client/src/battle-panels.js';
+import {readFileSync} from 'node:fs';
+const masthead={},game={};
+syncBattlePanelParents(true,body,panels);syncBattleBackground(true,[hud,masthead,game]);
+assert.equal(hud.inert,true);assert.equal(masthead.inert,true);assert.equal(game.inert,true);
+assert.equal(sheet.parentElement,body);assert.equal(inventory.parentElement,body);
+assert.equal(sheet.inert,undefined);assert.equal(inventory.inert,undefined);
+const source=(name)=>readFileSync(new URL('../client/src/'+name,import.meta.url),'utf8');
+const perspective=source('player-perspective-ui.js');
+assert(!perspective.includes("'hud','masthead'"),'leaving the read-only view must not reactivate the covered realm HUD');
+assert(source('main.js').includes("syncBattleBackground(open,[$('hud'),$('masthead'),$('game')])"));
+syncBattlePanelParents(false,body,panels,true);syncBattleBackground(false,[hud,masthead,game]);
+assert.equal(hud.inert,false);assert.equal(masthead.inert,false);assert.equal(game.inert,false);
+assert.equal(sheet.parentElement,hud);assert.equal(sheet.hidden,true);
+console.log('PASS: covered realm controls stay inert during battles and return on exit; shared sheet and inventory stay operable.');

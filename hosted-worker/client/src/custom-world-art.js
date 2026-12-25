@@ -58,7 +58,7 @@ export function paintCustomTerrain(c,z,image){
   for(let i=0;i<6500;i++){const x=r()*W,y=r()*H,b=r()<.54?shade:light;c.globalAlpha=.14+r()*.36;fill(c,b,x,y,2+r()*5,1+r()*3)}
   c.globalAlpha=1;
   for(const b of z.blocks)if(['pool','shore','ice'].includes(b.kind)||!b.kind)waterFeature(c,b,palette,r)
-  const roads=[...z.buildings.map(b=>b.door),...z.portals].map(g=>road(z,g)),town=['coast','city','mediterranean','snow'].includes(z.biome);
+  const roads=[...z.buildings.map(b=>b.door),...z.portals].map(g=>road(z,g)),town=!z.trail&&['coast','city','mediterranean','snow'].includes(z.biome);
   for(const pts of roads)linePath(c,pts,shade,town?20:14);
   for(const pts of roads)linePath(c,pts,path,town?16:10);
   for(const pts of roads)for(const p of pts){const x=p.x*W,y=p.y*H;if(town){fill(c,'#f4dfb647',x-3,y-3,6,4);fill(c,'#514e3d44',x-3,y+1,6,1)}else if(r()<.55)fill(c,'#f0d7a740',x-2,y,4,1)}
@@ -95,23 +95,24 @@ export function paintCustomRoom(c,room){
  for(const f of room.furniture)furnish(c,f);
  fill(c,'#202e25',W/2-34,H-32,68,30);fill(c,'#ac9465',W/2-30,H-26,60,6);badge(c,'Exit',W/2,H-15);
 }
-function sprite(c,a,time,who){
+function sprite(c,a,time,who,serverTime){
  const x=Math.round(a.x*W),y=Math.round(a.y*H),dir=a.facing==='left'||a.facing==='right'?'side':a.facing||'down';
  const frame=Math.floor(time/(a.moving?125:500))%4;
+ if(who&&!a.ghost&&Number(a.victoryAuraUntil)>serverTime){const t=time*.0025;c.save();c.beginPath();c.ellipse(x,y-2,17,5,0,0,Math.PI*2);c.fillStyle='#ffd16e22';c.fill();c.strokeStyle='#f8ce78cc';c.stroke();for(let i=0;i<5;i++){const q=t+i*Math.PI*2/5;c.globalAlpha=.55+.25*Math.sin(q);fill(c,'#ffde92',x+Math.cos(q)*15,y-5-(i*7+t*5)%31,2,2)}c.restore()}
  c.save();c.translate(x-16,y-34);if(a.facing==='left'){c.translate(FRAME_W,0);c.scale(-1,1)}if(a.ghost)c.globalAlpha=.45;drawCharacter(c,RACES[a.race]||RACES[0],dir,frame,0,!a.moving);if(a.equipment)drawEquipment(c,a.equipment,dir,frame,0,!a.moving);c.restore();
  if(who)badge(c,a.name,x,y-43,who==='self'?'#fbe9b5':'#d5e5cf',9);
 }
-export function renderCustomWorld(c,base,z,room,world,me,peers,time,imagesReady,reduced=false,claimed=[]){
+export function renderCustomWorld(c,base,z,room,world,me,peers,time,imagesReady,reduced=false,claimed=[],serverTime=Date.now()){
  c.imageSmoothingEnabled=false;c.drawImage(base,0,0);
- if(!room&&!reduced&&!z.mapId){for(const f of z.blocks.filter(b=>['shore','pool','ice'].includes(b.kind))){const x=f.x*W,y=f.y*H,w=(f.x2-f.x)*W,h=(f.y2-f.y)*H;for(let i=0;i<Math.min(22,w*h/200);i++){c.globalAlpha=.18+.22*(Math.sin(time*.0017+i)+1)/2;fill(c,'#d0ead5',x+(i*29+time*.012)%w,y+5+(i*17)%Math.max(4,h-10),4+i%7,1);c.globalAlpha=1}}}
- if(!room){for(const p of z.portals){const {x,y}=toPixel(p),a=reduced?.7:.55+.26*Math.sin(time*.003+p.x*20);c.globalAlpha=a;fill(c,'#192d29',x-9,y-8,18,16);fill(c,'#d9bd75',x-7,y-8,14,2);fill(c,'#8ec5b3',x-5,y-6,10,12);fill(c,'#e5f2ce',x-2,y-5,4,10);c.globalAlpha=1;badge(c,'↗ '+p.name,x,y-16)}}
+ if(!room&&!reduced){for(const f of z.blocks.filter(b=>['shore','pool','ice','water'].includes(b.kind)||z.mapId&&!b.kind)){const x=f.x*W,y=f.y*H,w=(f.x2-f.x)*W,h=(f.y2-f.y)*H;for(let i=0;i<Math.min(22,w*h/200);i++){c.globalAlpha=.18+.22*(Math.sin(time*.0017+i)+1)/2;fill(c,'#d0ead5',x+(i*29+time*.012)%w,y+5+(i*17)%Math.max(4,h-10),4+i%7,1);c.globalAlpha=1}}}
+ if(!room){for(const p of z.portals){const {x,y}=toPixel(p);if(z.trail||world?.atlas){fill(c,'#49392c',x-1,y-15,3,15);fill(c,'#68573b',x-14,y-18,28,10);fill(c,'#cdb381',x-12,y-16,24,2);fill(c,'#e6cf90',x-8,y-13,16,2);badge(c,p.name,x,y-26);continue}const a=reduced?.7:.55+.26*Math.sin(time*.003+p.x*20);c.globalAlpha=a;fill(c,'#192d29',x-9,y-8,18,16);fill(c,'#d9bd75',x-7,y-8,14,2);fill(c,'#8ec5b3',x-5,y-6,10,12);fill(c,'#e5f2ce',x-2,y-5,4,10);c.globalAlpha=1;badge(c,'↗ '+p.name,x,y-16)}}
  for(const cache of (room?.caches||(!room?z.caches:[])||[])){const {x,y}=toPixel(cache),open=claimed.includes(cache.id);
   fill(c,'#1a271d78',x-8,y+5,16,4);fill(c,'#3c2d20',x-8,y-6,16,12);fill(c,'#946d3e',x-7,y-5,14,9);fill(c,open?'#402e20':'#c7a164',x-7,y-5,14,4);fill(c,'#59452e',x-7,y,14,2);fill(c,open?'#6c5435':'#e6ca87',x-1,y-1,3,4);
   if(!open&&!reduced&&Math.sin(time*.003+cache.x*18)>.75)fill(c,'#f4ddb7',x+5,y-8,2,2)
  }
- const actorTime=Date.now()-260,occupants=room?[{...customResidentPosition(room,world,actorTime),race:2}]:z.npcs.map(n=>({...n,...customNpcPosition(n,world,actorTime)}));
+ const actorTime=serverTime-260,occupants=room?[{...customResidentPosition(room,world,actorTime),race:2}]:z.npcs.map(n=>({...n,...customNpcPosition(n,world,actorTime)}));
  const actors=[...occupants.map(a=>({a,who:null})),...peers.map(a=>({a,who:'peer'})),{a:me,who:'self'}].sort((a,b)=>a.a.y-b.a.y);
- for(const {a,who} of actors)sprite(c,a,reduced?0:time,who);
+ for(const {a,who} of actors)sprite(c,a,reduced?0:time,who,serverTime);
  if(!reduced){const rand=rng(z.seed+23);for(let i=0;i<(room?8:26);i++){const x=(rand()*W+Math.sin(time*.0007+i)*11),y=((rand()*H-time*.006+i*12)%H+H)%H;c.globalAlpha=.16+.38*(Math.sin(time*.002+i)+1)/2;fill(c,room?'#f3d495':'#e2d893',x,y,1+(i%3===0?1:0),1);c.globalAlpha=1}}
  if(!imagesReady){c.globalAlpha=.8;fill(c,'#182e27',W/2-125,18,250,30);c.globalAlpha=1;badge(c,'Loading map…',W/2,33)}
 }

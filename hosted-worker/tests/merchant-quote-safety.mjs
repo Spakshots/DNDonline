@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import {marketQuote,unitQuoteMatches,servicesFor,sellPrice,PRICE_CHANGED,MERCHANT_MOVED,serviceSiteMatches} from '../shared/rules.js';
+import {freshRealm,realmEvent,snapshot} from '../worker/realm.js';
+import {interiorServicePoint} from '../shared/map.js';
+const state=freshRealm(),session=id=>({client_id:id,dm:id==='dm',host_id:'dm',campaign_id:'merchant-quote-fixture'}),live=new Set(['dm','buyer']);
+let now=Date.now();const event=(id,name,data)=>realmEvent(state,session(id),name,data,null,live,now+=1000);
+for(const id of live)assert(event(id,'join',{name:id,race:0,className:'Fighter'}).changed);
+const p=state.players.buyer,zone='interior:highspire:8';Object.assign(p,interiorServicePoint(zone),{zone,gold:1000});const base=servicesFor('shop',zone,p).find(v=>v.id==='buy-ration').price;
+const original=marketQuote(base,1,1);assert(serviceSiteMatches(undefined,zone));assert(serviceSiteMatches(zone,zone));assert(!serviceSiteMatches('another-smithy',zone));assert.equal(original.quotedUnitPrice,base);assert(unitQuoteMatches(undefined,base));assert(!unitQuoteMatches(String(base),base));assert(!unitQuoteMatches(base+.5,base));
+let gold=p.gold,rations=p.inventory.ration;assert.equal(event('buyer','building-service',{id:'buy-ration',quantity:2,...original,expectedSite:'other-merchant'}).ack.error,MERCHANT_MOVED);assert.equal(p.gold,gold);assert.equal(p.inventory.ration,rations);
+const bad=event('buyer','building-service',{id:'buy-ration',quantity:2,...original,quotedUnitPrice:base+1});assert.equal(bad.ack.error,PRICE_CHANGED);assert.equal(p.gold,gold);assert.equal(p.inventory.ration,rations);
+state.priceMultiplier=2.5;
+assert.equal(event('buyer','building-service',{id:'buy-ration',quantity:2,...original}).ack.error,PRICE_CHANGED);
+p.bigotTaxUntil=now+50000;
+const noTax=marketQuote(base,state.priceMultiplier,1);assert.equal(event('buyer','building-service',{id:'buy-ration',quantity:2,...noTax}).ack.error,PRICE_CHANGED);
+const correct=marketQuote(base,state.priceMultiplier,2);assert(event('buyer','building-service',{id:'buy-ration',quantity:2,...correct,expectedSite:zone}).changed);
+assert.equal(p.gold,gold-2*correct.quotedUnitPrice);assert.equal(p.inventory.ration,rations+2);
+// Sales must ignore both modifiers and buy quote, even under a tax.
+gold=p.gold;assert.equal(event('buyer','building-service',{id:'sell:ration',quantity:1,...original,expectedSite:'old-merchant'}).ack.error,MERCHANT_MOVED);assert.equal(p.gold,gold);assert(event('buyer','building-service',{id:'sell:ration',quantity:1,...original,expectedSite:zone}).changed);assert.equal(p.gold,gold+sellPrice('ration'));
+// A DM edits authored merchant base price while the earlier dialogue is open.
+const merchant={id:'npc-shop',name:'Merchant',dialogue:'Welcome',role:'Merchant',zone,race:0,x:p.x,y:p.y,stock:[{key:'ration',price:3,count:5}],quest:null};
+state.customNpcs=[merchant];
+const entered=event('buyer','talk-npc',{id:merchant.id}).ack.customNpc;assert(entered&&entered.stock.length===1);
+const quote=marketQuote(entered.stock[0].basePrice,2.5,2);merchant.stock[0].price=7;gold=p.gold;rations=p.inventory.ration;
+assert.equal(event('buyer','custom-npc-action',{id:merchant.id,action:'buy',key:'ration',...quote}).ack.error,PRICE_CHANGED);
+assert.equal(p.gold,gold);assert.equal(p.inventory.ration,rations);assert.equal(merchant.stock[0].count,5);
+const newQuote=marketQuote(7,2.5,2),buy=event('buyer','custom-npc-action',{id:merchant.id,action:'buy',key:'ration',...newQuote});assert(buy.changed);
+assert.equal(p.gold,gold-newQuote.quotedUnitPrice);assert.equal(p.inventory.ration,rations+1);assert.equal(merchant.stock[0].count,4);
+assert.equal(snapshot(state,session('buyer'),live,0,1).profile.gold,p.gold);
+console.log('PASS: displayed unit price, quantity, multiplier, tax and DM-edited NPC stock quote are validated before any mutation; exact service destination checked; sales unaffected.');

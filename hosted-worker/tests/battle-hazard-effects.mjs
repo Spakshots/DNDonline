@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {createBattleHazardEffects,hazardSound} from '../client/src/battle-hazard-effects.js';
+let now=100,reduce=false;const fx=createBattleHazardEffects({now:()=>now,reduced:()=>reduce});
+const event={encounterId:'a',name:'Glacial burst',type:'Cold',rows:[{id:'p',hpLost:2}]};
+const calls=[];const ctx=new Proxy({},{get:(o,k)=>o[k]??((...v)=>calls.push([k,...v]))});
+fx.add(event);fx.draw(ctx,800,600,[{id:'p',x:.3,y:.4}], 'a',300);assert(calls.some(c=>c[0]==='fillText'&&c[1].includes('Glacial burst')));assert(calls.filter(c=>c[0]==='fillRect').length>10);assert(calls.filter(c=>c[0]==='ellipse').every(c=>c.length===8));assert(calls.some(c=>c[0]==='ellipse'));
+calls.length=0;reduce=true;fx.draw(ctx,800,600,[{id:'p',x:.3,y:.4}], 'a',300);assert.equal(calls.filter(c=>c[0]==='fillRect').length,1);
+calls.length=0;fx.draw(ctx,800,600,[{id:'p',hidden:true,x:.3,y:.4}], 'a',300);assert.equal(calls.length,0);
+calls.length=0;fx.draw(ctx,800,600,[{id:'p',x:.3,y:.4}], 'b',300);assert.equal(calls.length,0);
+assert.equal(hazardSound('Cold'),'combat-fx-impact-frost');assert.equal(hazardSound('Fire'),'combat-fx-impact-fire');
+console.log('PASS scoped hazard effects, reduced motion, no hidden-target leaking, typed audio.');

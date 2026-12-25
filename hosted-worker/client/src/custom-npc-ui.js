@@ -1,4 +1,4 @@
-import {marketPrice,validPriceMultiplier} from '/shared/rules.js';
+import {marketQuote,validPriceMultiplier,itemRarity} from '/shared/rules.js';
 import {NPC_ROLES,NPC_ITEMS,itemName,npcSpots} from '/shared/custom-npcs.js';
 import {worldLocations} from '/shared/map.js';
 import {RACES} from '/shared/races.js';
@@ -14,7 +14,7 @@ function select(options,value){const s=el('select');for(const [val,label] of opt
 function textarea(value,max){const a=el('textarea');a.value=value||'';a.maxLength=max;a.rows=3;return a}
 function heading(title){return el('h3',title)}
 export function setupCustomNpcs({socket,scene,onProfile,getPosition,onClose}){
- let editor=[],dm=false,selected=null,publicList=[],talked=null,priceMultiplier=1;
+ let editor=[],dm=false,selected=null,publicList=[],talked=null,priceMultiplier=1,talkBusy=false;
  const panel=$('npc-editor-panel'),box=$('npc-editor-content'),talk=$('custom-npc-panel'),talkContent=$('custom-npc-content'),status=$('custom-npc-status');
  function receive(list){const next=Array.isArray(list)?list:[];if(JSON.stringify(next)===JSON.stringify(publicList))return;publicList=next;window.realmCustomNpcs=next;scene()?.population?.setCustom(next)}
  socket.on('board-state',s=>{const next=validPriceMultiplier(s.priceMultiplier)?s.priceMultiplier:1;if(next!==priceMultiplier){priceMultiplier=next;if(talked&&!talk.hidden)renderTalk()}dm=s.dm===true;if(Array.isArray(s.customNpcs))receive(s.customNpcs);if(dm&&Array.isArray(s.npcEditor))editor=s.npcEditor;if(!dm&&!panel.hidden)panel.hidden=true});
@@ -41,10 +41,30 @@ export function setupCustomNpcs({socket,scene,onProfile,getPosition,onClose}){
   box.append(msg);
  }
  function renderTalk(){if(!talked)return;const n=talked;$('custom-npc-name').textContent=n.name+' · '+n.role;talkContent.replaceChildren();const taxNote=window.realmTaxNote?.();if(taxNote&&n.stock.length){const tax=el('p',taxNote,'merchant-tax');tax.dataset.taxNote='';talkContent.append(tax)}talkContent.append(el('p',n.dialogue,'npc-dialogue'));
-  if(n.stock.length){talkContent.append(heading('Merchant inventory'),itemLabel('gold','Your gold: '+(window.realmGold?.()||0)+' GP'));for(const s of n.stock){const price=marketPrice(s.basePrice??s.price,priceMultiplier,window.realmTaxFactor?.()||1);const row=el('div','','item-row'),label=itemDisclosure(s.key,s.name+' · '+s.count+' left','npc-stock:'+n.id),buy=btn('Buy · '+price+' GP',()=>act('buy',s.key));buy.disabled=s.count<1||price>(window.realmGold?.()||0);if(buy.disabled)buy.title=s.count<1?"Sold out":"Not enough gold";row.append(label,buy);talkContent.append(row)}}
-  if(n.quest){const q=n.quest;talkContent.append(heading(q.title),el('p',q.description));if(q.requiredItem)talkContent.append(el('p','Bring '+q.requiredCount+' × '+itemName(q.requiredItem)));talkContent.append(el('p','Reward: '+q.gold+' GP · '+q.xp+' XP'+(q.rewardItem?' · '+itemName(q.rewardItem):''),'dm-help'));const action=btn(q.completed?'Completed':q.accepted?'Complete quest':'Accept quest',()=>act(q.accepted?'complete':'accept'),'primary');action.disabled=q.completed;talkContent.append(action)}
+  talkContent.append(btn('Request encounter',()=>{if(window.openNpcEncounter?.({id:n.id,name:n.name,role:n.role,message:n.dialogue,resume:()=>window.openCustomNpc?.(n)}))talk.hidden=true}));
+  if(n.stock.length){talkContent.append(heading('Merchant inventory'),itemLabel('gold','Your gold: '+(window.realmGold?.()||0)+' GP'));for(const s of n.stock){const quote=marketQuote(s.basePrice??s.price,priceMultiplier,window.realmTaxFactor?.()||1),price=quote.quotedUnitPrice;const row=el('div','','item-row'),label=itemDisclosure(s.key,s.name+' · '+s.count+' left','npc-stock:'+n.id),buy=btn('Buy · '+price+' GP',()=>act('buy',s.key,quote,n.id));buy.disabled=talkBusy||s.count<1||price>(window.realmGold?.()||0);if(buy.disabled)buy.title=talkBusy?'Transaction in progress':s.count<1?"Sold out":"Not enough gold";row.append(label,buy);talkContent.append(row)}}
+  if(n.quest){const q=n.quest;talkContent.append(heading(q.title),el('p',q.description));if(q.requiredItem)talkContent.append(el('p','Bring '+q.requiredCount+' × '+itemName(q.requiredItem)));talkContent.append(el('p','Reward: '+q.gold+' GP · '+q.xp+' XP'+(q.rewardItem?' · '+itemName(q.rewardItem):''),'dm-help'));const action=btn(q.completed?'Completed':q.accepted?'Complete quest':'Accept quest',()=>act(q.accepted?'complete':'accept',undefined,undefined,n.id),'primary');action.disabled=talkBusy||q.completed;talkContent.append(action)}
  }
- function act(action,key){if(!talked)return;rpc('custom-npc-action',{id:talked.id,action,key,priceMultiplier,taxFactor:window.realmTaxFactor?.()||1},(err,r)=>{if(err){status.textContent=err;sound('error');return}talked=r.customNpc;onProfile(r.profile);renderTalk();status.textContent=r.message;sound('join')})}
+ function act(action,key,quote,npcId){
+  if(!talked||talked.id!==npcId||talkBusy)return;
+  talkBusy=true;status.textContent='Completing transaction…';renderTalk();
+  rpc('custom-npc-action',{id:npcId,action,key,...quote},(err,r)=>{
+   const same=()=>talked?.id===npcId&&!talk.hidden;
+   if(err){
+    if(!same()){talkBusy=false;if(talked&&!talk.hidden)renderTalk();return}
+    status.textContent=err;sound('error');
+    // Refresh authored stock/price after changed or sold-out offers; never retry
+    // the purchase on the player's behalf.
+    if(action==='buy'){rpc('talk-npc',{id:npcId},(refreshError,latest)=>{talkBusy=false;if(same()){if(!refreshError&&latest?.customNpc)talked=latest.customNpc;renderTalk();status.textContent=err+(refreshError?' Reopen the merchant to refresh.':' Review current stock and price.')}else if(talked&&!talk.hidden)renderTalk()});return}
+    talkBusy=false;renderTalk();return
+   }
+   talkBusy=false;
+   if(r?.profile)onProfile(r.profile);
+   if(same()&&r?.customNpc){talked=r.customNpc;renderTalk();status.textContent=r.message}
+   else if(talked&&!talk.hidden)renderTalk();
+   const tier=action==='buy'?itemRarity(key):null;sound(tier&&tier!=='common'?'loot-'+tier:'join')
+  })
+ }
  window.refreshCustomNpcPrices=()=>{if(talked&&!talk.hidden)renderTalk()};
  window.openCustomNpc=n=>{talked=n;status.textContent='';renderTalk();talk.hidden=false};
  $('custom-npc-close').onclick=()=>{talk.hidden=true;talked=null};

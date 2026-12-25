@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';import {registerHooks} from 'node:module';import {pathToFileURL} from 'node:url';
+registerHooks({resolve(s,c,next){return next(s.startsWith('/shared/')?pathToFileURL(process.cwd()+s).href:s,c)}});
+class El{constructor(tag){this.tagName=tag;this.children=[];this.checked=false;this.open=false;this.disabled=false;this.isConnected=true}append(...a){for(const x of a){x.parent=this;this.children.push(x)}}replaceChildren(...a){this.children=[];this.append(...a)}remove(){this.parent.children=this.parent.children.filter(x=>x!==this)}setAttribute(){}find(pred){return this.children.flatMap(x=>[...(pred(x)?[x]:[]),...x.find(pred)])}}
+const pane=new El('details'),root=new El('div');globalThis.document={getElementById:id=>id==='dm-rest-tools'?pane:root,createElement:tag=>new El(tag)};globalThis.localStorage={getItem:()=> 'off'};
+const requests=[],handlers={};let status={current:null,players:[{id:'a',name:'A',active:true,hp:1,maxHp:10},{id:'b',name:'B',active:false,hp:1,maxHp:9}]};
+const playerRest={open:true,restId:'fixture-short-rest-1',dice:[{className:'Fighter',die:10,total:1,remaining:1}],hp:1,maxHp:10};
+const socket={on(k,fn){handlers[k]=fn},timeout(){return this},emit(k,d,cb){requests.push([k,d]);if(k==='dm-party-rest'&&d.action==='status')cb(null,status);else if(k==='dm-party-rest')cb(null,{message:'Rest updated'});else if(k==='rest-status')cb(null,{rest:playerRest});else if(k==='rest-spend')cb(null,{message:'Recovered 5 HP',profile:{hp:6},character:{id:'b',hp:6},rest:{...playerRest,hp:6,dice:[{...playerRest.dice[0],remaining:0}]}})}};
+const {setupPartyRest}=await import('../client/src/party-rest-ui.js');let profile;const ui=setupPartyRest(socket,{notice:()=>{},onProfile:p=>profile=p});pane.open=true;pane.ontoggle();
+const btn=(box,t)=>box.find(x=>x.tagName==='button'&&x.textContent===t)[0];
+btn(root,'Open short rest').onclick();assert.equal(requests.at(-1)[1].action,'status');btn(root,'Confirm').onclick();assert(requests.some(([k,d])=>k==='dm-party-rest'&&d.action==='short'&&d.confirm==='REST'&&d.recipients.join(',')==='a'));
+const sheet=new El('section');ui.render(sheet,{id:'a'},false);btn(sheet,'Spend d10').onclick();assert.equal(profile.hp,6);assert(btn(sheet,'Spend d10').disabled);assert(requests.some(([k,d])=>k==='rest-spend'&&d.restId===playerRest.restId));
+console.log('PASS: rest review/confirmation, online recipient defaults, character sheet spending and disabled exhausted dice.');
+
+const dmSheet=new El('section');let selected;globalThis.window={realmGlobalRollLock:()=>true};
+ui.render(dmSheet,{id:'b',name:'B'},true,p=>selected=p);assert.equal(requests.at(-1)[1].id,'b');btn(dmSheet,'Roll for player · d10').onclick();assert.equal(selected.hp,6);assert.equal(requests.at(-1)[1].id,'b');
+const locked=new El('section');ui.render(locked,{id:'a'},false);assert(btn(locked,'Spend d10').disabled);
+console.log('PASS: DM recovery dice delegation and disabled player rolls during global lock.');
+globalThis.window={realmGlobalRollLock:()=>false};
+const liveSheet=new El('section'),startRequests=requests.length;
+const live=ui.render(liveSheet,{id:'live',name:'Live',restStatus:{...playerRest,open:false,hp:10}},true);
+assert.equal(requests.length,startRequests);assert(btn(liveSheet,'Roll for player · d10').disabled);
+live.update({...playerRest,hp:10});assert(btn(liveSheet,'Roll for player · d10').disabled);
+live.update({...playerRest,hp:4});assert(!btn(liveSheet,'Roll for player · d10').disabled);
+live.update({...playerRest,hp:4,blocked:true});assert(btn(liveSheet,'Roll for player · d10').disabled);
+live.update({...playerRest,hp:4,blocked:false});assert(!btn(liveSheet,'Roll for player · d10').disabled);
+let uncertain=true;const originalEmit=socket.emit;
+socket.emit=function(k,d,cb){if(k==='rest-spend'&&uncertain){requests.push([k,d]);uncertain=false;cb(Error('Transport lost'));return}return originalEmit.call(this,k,d,cb)};
+btn(liveSheet,'Roll for player · d10').onclick();const original=requests.at(-1)[1];assert(btn(liveSheet,'Retry same d10 roll'));
+const reopened=new El('section');ui.render(reopened,{id:'live',name:'Live',restStatus:{...playerRest,hp:4}},true);
+btn(reopened,'Retry same d10 roll').onclick();assert.equal(requests.at(-1)[1].requestId,original.requestId);assert(btn(reopened,'Roll for player · d10').disabled);
+console.log('PASS: live rest windows, health and encounter locks update in place; interrupted rest roll retains one request ID after reopening.');

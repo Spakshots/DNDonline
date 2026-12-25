@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict';
+import {newCharacter,settleXPLevels,levelDown,xpProgress,levelForXP,canMulticlass} from '../shared/rules.js';
+const p=newCharacter('Fighter');p.hp-=4;const missing=p.maxHp-p.hp;p.xp=900;
+assert.deepEqual(settleXPLevels(p),{from:1,level:3,classes:['Fighter','Fighter']});assert.equal(p.level,3);assert.equal(p.maxHp-p.hp,missing);assert(!xpProgress(p).ready);assert.equal(settleXPLevels(p),null);
+const down=newCharacter('Fighter');down.hp=0;down.xp=300;assert(settleXPLevels(down));assert.equal(down.level,2);assert.equal(down.hp,0);
+const milestone=newCharacter('Fighter',undefined,{progression:'milestone'});milestone.xp=99999;assert.equal(settleXPLevels(milestone),null);assert.equal(milestone.level,1);
+const cap=newCharacter('Fighter',undefined,{maxLevel:4});cap.xp=355000;assert.equal(settleXPLevels(cap).level,4);
+const multi=newCharacter('Fighter',undefined,{startLevel:5});multi.abilities.STR=15;multi.abilities.DEX=15;multi.nextLevelClass='Rogue';multi.xp=23000;assert(canMulticlass(multi,'Rogue'));assert.deepEqual(settleXPLevels(multi).classes,['Rogue','Fighter']);assert.equal(multi.classes.Rogue,1);assert.equal(multi.classes.Fighter,6);assert.equal(multi.nextLevelClass,undefined);
+const locked=newCharacter('Fighter');locked.nextLevelClass='Rogue';locked.xp=300;assert.deepEqual(settleXPLevels(locked).classes,['Fighter']);
+assert(levelDown(p,'Fighter').message);assert.equal(p.level,2);assert(levelForXP(p.xp)<=p.level);assert.equal(settleXPLevels(p),null);
+console.log('PASS: earned XP thresholds, multiple levels, missing HP preserved including downed characters, milestone/cap/multiclass/DM downgrade.');
+const {freshRealm,realmEvent,snapshot}=await import('../worker/realm.js');
+const state=freshRealm(),live=new Set(['dm','hero']),session=id=>({client_id:id,host_id:'dm',dm:id==='dm',campaign_id:'local',campaign_name:'Fixture'});let now=Date.now();
+function ev(id,event,data){return realmEvent(state,session(id),event,data,null,live,now+=1500)}
+for(const id of live)assert(ev(id,'join',{name:id,className:'Fighter',race:0}).changed);
+const hero=state.players.hero;hero.xp=300;hero.hp-=4;
+const walk=ev('hero','move',{zone:hero.zone,x:hero.x,y:hero.y,facing:'up',moving:false});assert(walk.changed);assert.equal(hero.level,2);assert.equal(hero.maxHp-hero.hp,4);
+assert.equal(snapshot(state,session('hero'),live,0,1).profile.level,2);
+assert.equal(state.events.filter(e=>e.event==='progression-notice').length,1);
+hero.xp=900;
+const token={type:'token',id:'hero-token',ownerId:'hero',hp:hero.hp,maxHp:hero.maxHp,x:.5,y:.5};
+Object.assign(state.board,{active:true,round:1,turnSequence:1,objects:[token],activeTurn:token.id,turns:[{id:token.id,initiative:20}],encounter:{id:'enc',phase:'active',members:['hero'],tokenIds:[token.id],priorTurns:[]}});
+assert(ev('hero','chat','Ready for the encounter').changed);assert.equal(hero.level,2);assert.equal(hero.hp,token.hp);
+const ended=ev('dm','encounter',{action:'end',data:{id:'enc'}});assert(ended.changed,JSON.stringify(ended));assert.equal(hero.level,3);assert.equal(hero.maxHp-hero.hp,4);
+assert.equal(state.events.filter(e=>e.event==='progression-notice').length,2);
+assert.equal(ev('hero','choose-next-class',{className:'Rogue'}).ack.error,'Choose an eligible class for your next earned level.');
+console.log('PASS: real realm auto-advances once on eligible gameplay, defers combat leveling until encounter ends, preserves wounds and isolates class preference.');

@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
+import {setRealmLocationTag} from '../client/src/location-tag.js';
+const tag={attrs:{},setAttribute(k,v){this.attrs[k]=v}},label={},doc={getElementById:k=>k==='realm-location-tag'?tag:k==='realm-location-label'?label:null};
+assert(setRealmLocationTag('Dustwind Caravan Rest',doc));assert.equal(label.textContent,'Dustwind Caravan Rest');assert.equal(tag.title,label.textContent+' · Open map');assert.equal(tag.attrs['aria-label'],'Current location: Dustwind Caravan Rest. Open map');
+assert(setRealmLocationTag('Scribe Manuscript Balcony',doc));assert.equal(label.textContent,'Scribe Manuscript Balcony');
+assert(setRealmLocationTag('  The DM’s New Name  ',doc));assert.equal(label.textContent,'The DM’s New Name');
+setRealmLocationTag('',doc);assert.equal(label.textContent,'Exploring');assert.equal(setRealmLocationTag('Field',{getElementById:()=>null}),false);
+const read=file=>readFileSync(new URL('../client/'+file,import.meta.url),'utf8');
+assert.match(read('index.html'),/masthead-brand[\s\S]*realm-location-tag[\s\S]*realm-location-label/);
+assert.match(read('index.html'),/<button type="button" id="realm-location-tag"/);assert(read('src/main.js').includes("$('realm-location-tag').onclick=")&&read('src/main.js').includes('openMap({keyboard:e?.detail===0})'));
+assert.match(read('style.css'),/body\.playing #masthead \.crest,body\.playing #masthead \.masthead-brand\{display:none\}/);
+assert.match(read('src/world.js'),/setRealmLocationTag\(this\.locationNames\[zone\]\|\|info\.name\)/);
+assert.match(read('src/custom-world-explorer.js'),/setRealmLocationTag\(room\?\.name\|\|z\.name\)/);
+assert.match(read('src/main.js'),/setRealmLocationTag\(window\.realmLocations\?\.\[current\]\|\|zoneInfo\(current\)\?\.name\)/);
+console.log('PASS location badge uses safe text, follows real/custom rooms and DM renames, lobby branding preserved, responsive styling.');

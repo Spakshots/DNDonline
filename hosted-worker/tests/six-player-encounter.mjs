@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import {freshRealm,realmEvent,snapshot} from '../worker/realm.js';
+const state=freshRealm(),members=['dm','a','b','c','d','e'],live=new Set(members),session=id=>({client_id:id,dm:id==='dm',host_id:'dm',campaign_id:'six-party-regression'});
+let now=Date.now();const ev=(id,event,data)=>realmEvent(state,session(id),event,data,null,live,now+=1000);
+const board=id=>snapshot(state,session(id),live,0,1).board;
+for(const id of members)assert(ev(id,'join',{name:'QA '+id,className:'Fighter',race:0}).changed);
+const enemy={preset:'crystal',name:'Crystal construct',hp:100,ac:15,attack:5,damage:3,die:8,range:5,speed:30},draft={name:'Six-person trial',siteId:'emberhaven',terrain:'cave',difficulty:7,partyScale:true,rewards:{xp:125,gold:15,loot:false},enemies:[enemy]};
+state.players.e.zone='frostfall';
+assert(ev('dm','encounter',{action:'save-queue',data:{draft,includeHost:true}}).changed);
+const id=state.board.encounter.id,wait=board('dm').encounter;
+assert.equal(wait.count,5);assert.equal(wait.total,6);assert(!wait.ready);
+assert.match(ev('dm','encounter',{action:'begin',data:{id,tuning:draft}}).ack.error,/All required players/);
+state.players.e.zone='emberhaven';
+assert(board('dm').encounter.ready);assert.equal(board('e').encounter.count,6);
+assert(ev('dm','encounter',{action:'begin',data:{id,tuning:draft}}).changed);
+const foe=state.board.objects.find(o=>o.boss),players=state.board.objects.filter(o=>o.ownerId);
+assert(foe&&foe.hp===169&&foe.maxHp===169&&foe.ac===16&&foe.attackBonus===6&&foe.attackDamage===5);
+assert.equal(foe.x,.5);assert.equal(foe.y,.5);assert.equal(foe.bossScale,5);
+assert.equal(players.length,6);assert.equal(new Set(players.map(o=>o.ownerId)).size,6);
+assert(players.every(o=>Math.hypot(o.x-foe.x,o.y-foe.y)>=.26));assert(players.every(p=>players.filter(q=>q!==p).every(q=>Math.hypot(p.x-q.x,p.y-q.y)>=.068-1e-9)));
+for(const member of members){const b=board(member);assert.equal(b.encounter.phase,'active');assert.equal(b.objects.find(o=>o.id===foe.id).maxHp,169);assert.equal(b.objects.filter(o=>o.ownerId).length,6)}
+const before=Object.fromEntries(members.map(id=>[id,{xp:state.players[id].xp,gold:state.players[id].gold}]));
+assert(ev('dm','board-update',{action:'token-stats',id:foe.id,hp:0,maxHp:foe.maxHp,ac:foe.ac,speed:foe.speed}).changed);
+assert(ev('dm','encounter',{action:'end',data:{id,finish:'award'}}).changed);
+for(const member of members){const pv=board(member).completedVictory;assert(pv&&pv.playerId===member);assert.equal(pv.report.party.length,6);const row=pv.report.party.find(p=>p.id===member);assert(row.xp>0&&row.gold>0);assert.equal(state.players[member].xp,before[member].xp+row.xp);assert.equal(state.players[member].gold,before[member].gold+row.gold)}
+assert(ev('dm','encounter',{action:'end',data:{id,finish:'award'}}).ack.error);
+const exact={...draft,partyScale:false};
+assert(ev('dm','encounter',{action:'save-queue',data:{draft:exact,includeHost:true}}).changed);
+assert(ev('dm','encounter',{action:'begin',data:{id:state.board.encounter.id,tuning:exact}}).changed);
+const second=state.board.objects.find(o=>o.boss);assert(second&&second.hp===100&&second.ac===15&&second.attackBonus===5&&second.attackDamage===3);
+console.log('PASS six real Worker sessions: required rally gate, exact 169 HP/16 AC/+6 attack/+5 damage scaling, centered boss and six separated players; six private victory receipts and exactly-once awards; DM scaling opt-out.');

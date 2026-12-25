@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';import {newCharacter} from '../shared/rules.js';import {equipmentFor} from '../shared/equipment.js';import {previewPartyReward,applyPartyReward,rewardCatalog} from '../shared/party-rewards.js';
+const a={...newCharacter('Fighter'),id:'a',name:'A',gold:15},b={...newCharacter('Ranger'),id:'b',name:'B',gold:0},players={a,b},receipts=[];
+const catalog=rewardCatalog();assert(catalog.some(r=>r.key==='Longbow:epic'));assert(catalog.some(r=>r.key==='greater-potion'));
+const d={mode:'grant',recipients:['a','b'],gold:3,xp:17,items:[{key:'ration',quantity:2}],reason:'Session victory',requestId:'test-reward-0001'};
+const before=[a.gold,b.gold,a.xp,b.xp,a.inventory.ration,b.inventory.ration];assert(!previewPartyReward(players,d).error);assert.deepEqual([a.gold,b.gold,a.xp,b.xp,a.inventory.ration,b.inventory.ration],before);
+assert(!applyPartyReward(players,receipts,d).error);assert(applyPartyReward(players,receipts,d).replay);assert.equal(a.gold,before[0]+3);assert.equal(b.gold,before[1]+3);assert.equal(a.xp,before[2]+17);assert.equal(b.inventory.ration,before[5]+2);
+assert(applyPartyReward(players,receipts,{...d,gold:4}).error);assert(previewPartyReward(players,{...d,recipients:['a','missing']}).error);assert(previewPartyReward(players,{...d,items:[{key:'fake',quantity:1}]}).error);assert(previewPartyReward(players,{...d,items:[{key:'Longbow:mythic',quantity:1}]}).error);assert(!previewPartyReward(players,{...d,majorEncounter:true,items:[{key:'Longbow:mythic',quantity:1}]}).error);
+const atomic={...d,requestId:'test-reward-0002',mode:'revoke',gold:4,xp:0,items:[]};assert(applyPartyReward(players,receipts,atomic).error);assert.equal(a.gold,before[0]+3);assert.equal(b.gold,3);
+const equipped=equipmentFor(a).weapon;assert(previewPartyReward(players,{...d,mode:'revoke',recipients:['a'],gold:0,xp:0,items:[{key:equipped,quantity:a.inventory[equipped]}]}).error.includes('unequip'));
+console.log('PASS: atomic rewards for multiple characters, safe removal, equipped gear, unknown items, mythic check, duplicate request protection.');

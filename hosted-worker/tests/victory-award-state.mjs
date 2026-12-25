@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {createVictoryAwardState} from '../client/src/victory-award-state.js';
+const a=createVictoryAwardState(),report={id:'battle1',claimed:false};
+assert.equal(a.begin(),null);a.receive(report);let ticket=a.begin();assert.ok(ticket);
+assert.equal(a.begin(),null);a.receive({...report,party:[{damage:4}]});assert.equal(a.view().busy,true);
+a.complete(ticket,'Connection timed out.');assert.equal(a.view().error,'Connection timed out.');assert.equal(a.view().busy,false);
+ticket=a.begin();assert.equal(a.view().error,'');a.complete(ticket,null);assert.equal(a.view().busy,true);assert.match(a.view().status,/Updating/);
+a.receive({...report,claimed:true});assert.equal(a.view().busy,false);assert.equal(a.begin(),null);
+a.complete(ticket,'Late stale error');assert.equal(a.view().error,'');
+a.receive({id:'battle2',claimed:false});const second=a.begin();a.receive(null);a.complete(second,'Old battle error');assert.equal(a.view().error,'');
+a.receive({id:'battle3',claimed:false});const third=a.begin();a.receive({id:'battle3',claimed:true});a.complete(third,null);assert.equal(a.view().busy,false);
+console.log('PASS: reward submission survives report polling; errors can retry, stale replies ignored, authoritative claimed settles once.');

@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';import vm from 'node:vm';import {readFile} from 'node:fs/promises';import {registerHooks} from 'node:module';import {pathToFileURL} from 'node:url';
+registerHooks({resolve(s,c,next){return next(s.startsWith('/shared/')?pathToFileURL(process.cwd()+s).href:s,c)}});
+const {createCombatHealthPresentation}=await import('../client/src/combat-health-presentation.js');
+const src=await readFile(new URL('../client/socket.io/socket.io.js',import.meta.url),'utf8'),scope={window:{},document:{},console,performance,Date,crypto,setInterval:()=>0,setTimeout:()=>0,clearTimeout(){},clearInterval(){}};vm.runInNewContext(src,scope);const socket=scope.window.io(),h=createCombatHealthPresentation();
+const board=(hp)=>({encounter:{phase:'active',id:'fight',won:hp===0},objects:[{id:'target',type:'token',hp,tempHp:0}]}),base={id:'me',realmId:'r',players:[],profile:{id:'me',hp:10},serverTime:Date.now()};
+let latest,shown,order=[];socket.on('board-state',b=>{order.push('board');latest=b;shown=h.project(b)});socket.on('combat-presentation-pending',e=>{order.push('capture');h.capture(e,latest)});socket.on('board-damage-result',r=>{order.push('roll');assert.equal(shown.objects[0].hp,6);assert(h.hasPending());});
+socket.apply({...base,seq:1,version:1,board:board(6),events:[]},true);order=[];
+const r={eventSeq:2,encounterId:'fight',attackerId:'attacker',targetId:'target',weapon:'Test',damage:6,hit:true,damageDice:[6],damageSides:6,damageBonus:0,remaining:0,hpLost:6,remainingTempHp:0,absorbed:0};
+const snapshot={...base,seq:2,version:2,board:board(0),events:[{seq:2,event:'board-damage-result',data:r}]};
+socket.apply(snapshot,false);assert.deepEqual(order,['capture','board','roll']);assert.equal(shown.objects[0].hp,6);assert(!shown.encounter.won);assert.equal(latest.objects[0].hp,0);
+assert(h.release(r));assert.equal(h.project(latest).objects[0].hp,0);order=[];socket.apply(snapshot,false);assert.deepEqual(order,[]);
+console.log('PASS actual hosted adapter emits audience-filtered roll capture before authoritative board changes, reveal releases HP, duplicate snapshot ignored.');

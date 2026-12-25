@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {campfireFrame,paintCampfireAtmosphere} from '../client/src/campfire-motion.js';
+const camps=[{x:160,y:240},{x:408,y:270}],day=campfireFrame(camps,1200),night=campfireFrame(camps,1200,'night');
+assert(day.length>18&&day.every(x=>x.alpha>0&&x.alpha<=1&&x.w>0&&x.h>0&&[x.x,x.y].every(Number.isFinite)));
+assert(day.some(q=>q.kind==='smoke')&&day.some(q=>q.kind==='ember')&&day.some(q=>q.kind==='glow'));
+assert(night.filter(q=>q.kind==='glow').every((q,i)=>q.alpha>day.filter(q=>q.kind==='glow')[i].alpha));
+assert.notDeepEqual(day,campfireFrame(camps,1800));
+const windy=campfireFrame(camps,1200,'day',{weather:'blizzard',intensity:100,weatherStyle:'powder'});
+assert.notDeepEqual(windy.filter(q=>q.kind==='smoke').map(q=>q.x),day.filter(q=>q.kind==='smoke').map(q=>q.x));
+const rain=campfireFrame(camps,1200,'day',{weather:'rain',intensity:100});
+assert(rain.filter(q=>q.kind==='ember').reduce((n,q)=>n+q.alpha,0)<day.filter(q=>q.kind==='ember').reduce((n,q)=>n+q.alpha,0));
+assert.deepEqual(campfireFrame(camps,1200,'day',{},true),[]);assert.deepEqual(campfireFrame([],1200),[]);
+const translated=campfireFrame(camps,1200,'day',{},false,(x,y)=>({x:x+22,y:y-18}));
+assert.deepEqual(translated,day.map(q=>({...q,x:q.x+22,y:q.y-18})));
+let drawn=0;paintCampfireAtmosphere({fillStyle(){},fillEllipse(){drawn++},fillRect(){drawn++}},camps,1200,'day',{},false);assert.equal(drawn,day.length);
+console.log('PASS localized camp smoke, embers and weather drift, warm night light, rain attenuation, exact projection and reduced motion.');

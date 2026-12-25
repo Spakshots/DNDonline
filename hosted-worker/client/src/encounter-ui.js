@@ -15,7 +15,8 @@ import {rallyProgress,renderRallyProgress} from './rally-progress.js';
 import {setupRallyScene} from './rally-scene.js';
 import {bindEncounterLocationSearch} from './encounter-location-search.js';
 import {renderDifficultyMeter} from './encounter-difficulty-ui.js';
-import {bindCreaturePicker} from './encounter-creature-picker.js';
+import {bindCreaturePicker,creatureSetting} from './encounter-creature-picker.js';
+import {zoneInfo} from '/shared/map.js';
 const $=id=>document.getElementById(id);
 const sliderIds=['encounter-difficulty','encounter-hp','encounter-defense','encounter-attack'];
 const fields=[['hp','HP',1,999],['ac','AC',1,40],['attack','Hit bonus',-10,30],['damage','Damage bonus',-10,30],['die','Damage die',4,12],['range','Range (ft)',5,600],['speed','Speed (ft)',0,120]];
@@ -46,7 +47,7 @@ export function setupEncounters(socket,getSelf,showTable,onRoute,{onAnnounce=()=
   return {wrap,summary,read:()=>({xp:inputs.xp.value===''?null:Number(inputs.xp.value),gold:inputs.gold.value===''?null:Number(inputs.gold.value),loot:loot.checked}),set(v){for(const k of ['xp','gold'])inputs[k].value=v?.[k]??'';loot.checked=v?.loot!==false}};
  }
  const draftRewards=rewardControls(null,()=>markDirty());$('encounter-add').after(draftRewards.wrap);
- const creaturePicker=bindCreaturePicker($('encounter-add'),{allowed:()=>host&&!pending&&rows.children.length<20,onSelect:preset=>{if(!addRow({preset}))return false;markDirty();status(ENEMY_PRESETS[preset].name+' added to draft.');return true},sliders:readSliders,insert:panel=>$('encounter-add').after(panel)});
+ const creaturePicker=bindCreaturePicker($('encounter-add'),{allowed:()=>host&&!pending&&rows.children.length<20,onSelect:preset=>{if(!addRow({preset}))return false;markDirty();status(ENEMY_PRESETS[preset].name+' added to draft.');return true},sliders:readSliders,setting:()=>creatureSetting(terrainSelect.value,zoneInfo(locationSelect.value||getSelf()?.zone)?.biome),insert:panel=>$('encounter-add').after(panel)});
  let stagedRewards=null,arenaPreview=null;
  function renderRally(){
   const show=state.rally&&(state.joined||host&&!state.expected);

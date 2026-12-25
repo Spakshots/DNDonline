@@ -64,6 +64,13 @@ assert.match(body.querySelector('.companion-filter-count').textContent,/Pack 1\/
 const before=rows.find(r=>!r.hidden);p.companion.inventory.potion=6;ui.refresh();assert(body.querySelectorAll('.companion-item').includes(before));assert.equal(search.value,'potion');
 window.openCompanion({id:'mule-search'});const fresh=body.querySelectorAll('input').find(e=>e.attributes['aria-label']==='Find companion pack item');assert(!fresh.value);assert.equal(body.querySelectorAll('.companion-item').filter(r=>!r.hidden).length,5);
 console.log('PASS companion search across both packs, preserves keyed rows on live updates, resets on reopen.');
+const packCategory=body.querySelectorAll('select').find(e=>e.attributes['aria-label']==='Show pack item category');assert(packCategory);packCategory.value='combat-healing';packCategory.onchange();
+let shown=body.querySelectorAll('.companion-item').filter(r=>!r.hidden);assert.equal(shown.length,2);assert(shown.every(r=>r.children[0].textContent.toLowerCase().includes('potion')));
+const detailRow=shown[0],inspect=detailRow.children[0],detail=detailRow.children[4];assert(detail.hidden);const lastSent=sent;inspect.onclick();assert(!detail.hidden);assert.equal(inspect.attributes['aria-expanded'],'true');assert.match(detail.textContent,/2d4/);assert.equal(sent,lastSent,'item inspection is read-only');
+p.companion.inventory.potion=7;ui.refresh();assert.equal(packCategory.value,'combat-healing');assert(body.querySelectorAll('.companion-item').includes(detailRow));assert(!detail.hidden);assert.match(inspect.textContent,/× 7/);
+packCategory.value='gear';packCategory.onchange();assert.equal(body.querySelectorAll('.companion-item').filter(r=>!r.hidden).length,1);
+window.openCompanion({id:'mule-search'});assert.equal(body.querySelectorAll('select').find(e=>e.attributes['aria-label']==='Show pack item category').value,'all');assert(body.querySelectorAll('.companion-item').every(r=>r.children[4].hidden));
+console.log('PASS companion effect filter across both packs, read-only click-to-inspect item facts, live refresh preserves selection/details; fresh open clears both.');
 
 // NPC requests reuse the existing pending-rulings panel rather than a permanent tool.
 const person={id:'npc-1',name:'Alric',role:'Guard',message:'Hello.',resident:true};

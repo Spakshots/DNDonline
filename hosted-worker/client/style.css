@@ -1119,7 +1119,7 @@ body:not([data-board=true]) #hud:has(>.realm-modal:not([hidden]))>#fish-interact
 .companion-capacity-remaining{color:#b2c6af;font-size:11px}.companion-capacity[data-full=true] .companion-capacity-remaining{color:#efcf8d}
 .companion-pack-list .companion-item{padding:6px 0;border-bottom:1px solid #78977b33}.companion-pack-list .companion-item:last-child{border:0}
 .companion-item input{text-align:center;appearance:textfield}.companion-item input::-webkit-inner-spin-button{appearance:none}
-.companion-item button:last-child:not(:disabled){border-color:#a88b55;color:#f4d9a0;background:#344737}
+.companion-item>button:nth-child(4):not(:disabled){border-color:#a88b55;color:#f4d9a0;background:#344737}
 
 /* The DM's outstanding decisions are distinct from resolved roll history. */
 .roll-ruling-history>div{scrollbar-width:none;overscroll-behavior:contain}
@@ -1794,3 +1794,8 @@ body.playing #realm-location-tag:hover{background:#234639;border-color:#ebd4a2}b
 
 /* Local experiences are searchable without burying the rest of the atlas. */
 .atlas-experience-list{display:grid;gap:5px;max-height:290px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#758d71 transparent;padding-right:3px}.atlas-experience-list .atlas-activity-row{margin:0}.atlas-experience-list .atlas-activity-row strong{min-width:0;overflow-wrap:anywhere}
+
+.encounter-creature-setting{width:100%;font-size:12px;text-align:left;min-height:33px;padding:7px 10px;background:#294036;color:#d8e1c9}.encounter-creature-setting[aria-pressed=true]{background:#c9ad72;color:#172a22;border-color:#f0d599}.encounter-creature-setting[hidden]{display:none}
+
+/* The transfer list keeps item facts collapsed until the name is clicked. */
+.companion-item>.companion-item-inspect{min-width:0;white-space:normal!important;overflow-wrap:anywhere}.companion-item-detail{grid-column:1/-1;padding:5px 9px!important;border-left:2px solid #9c9866;background:#142a2270;border-radius:4px}.companion-item-detail[hidden]{display:none!important}.companion-pack-filter .inventory-filter-row{margin:0;min-width:0}.companion-pack-filter select{width:100%;min-width:0}@media(max-width:420px){#companion-panel .companion-item>.companion-item-inspect{grid-column:1/-1}}

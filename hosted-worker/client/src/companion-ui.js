@@ -1,4 +1,4 @@
-import {itemLabel,stackLabel} from './item-icons.js';
+import {itemLabel,stackLabel,itemDetails} from './item-icons.js';
 import {inventoryMatches} from './inventory-view.js';
 import {SPECIES,companionSpeed,companionCapacity,companionPackLevel,PACK_UPGRADES_PER_VENDOR} from '/shared/companions.js';
 import {tameableWildlife} from '/shared/wildlife.js';
@@ -16,7 +16,7 @@ export function companionTravelBenefit(p,zone=p?.zone){
 }
 export function setupCompanions({socket,position,profile,refresh,notify,findUpgradeVendors}){
  const panel=document.getElementById('companion-panel'),body=document.getElementById('companion-content'),status=document.getElementById('companion-status'),dmButton=document.getElementById('dm-animal-requests');
- let selected=null,requests=[],wildlifeRequests=[],wildlifePending=null,wildlifeSelection=null,npcSelection=null,npcRequests=[],npcPending=null,host=false,dmMode=false,busy=false,lastKey='',epoch=0,ownView=null;const drafts=createCompanionDraft(),observed=new Set();let upgradeTicket=null;
+ let selected=null,requests=[],wildlifeRequests=[],wildlifePending=null,wildlifeSelection=null,npcSelection=null,npcRequests=[],npcPending=null,host=false,dmMode=false,busy=false,lastKey='',epoch=0,ownView=null;const drafts=createCompanionDraft(),observed=new Set();let upgradeTicket=null,packDetailSerial=0;
  function submit(data){
   if(busy)return;
   const ticket=epoch;busy=true;status.textContent='Working…';draw();
@@ -60,12 +60,12 @@ export function setupCompanions({socket,position,profile,refresh,notify,findUpgr
    const pet=button('Pet '+own.name,()=>{if(ownView?.id===own.id&&!busy)submit({action:'praise',id:own.id})});pet.className='companion-praise-button';
    const conflict=el('p','','dm-help'),accept=button('Use current name',()=>{drafts.acceptName(ownView.current.name);lastKey='';draw()}),storage=el('strong'),capacity=el('div',undefined,'companion-capacity'),meter=el('progress'),remaining=el('small',undefined,'companion-capacity-remaining'),packList=el('div',undefined,'companion-pack-list'),inventoryList=el('div',undefined,'companion-pack-list');
    meter.setAttribute('aria-label','Companion pack capacity');capacity.append(storage,meter,remaining);if(findUpgradeVendors)capacity.append(button('Find pack upgrades',showUpgradeVendors));
-   const filter=el('div',undefined,'companion-pack-filter'),searchRow=el('div',undefined,'inventory-search-row'),search=el('input'),clear=button('Clear',()=>{search.value='';applyPackFilter();search.focus?.()}),count=el('small',undefined,'companion-filter-count');
+   const filter=el('div',undefined,'companion-pack-filter'),searchRow=el('div',undefined,'inventory-search-row'),search=el('input'),clear=button('Clear',()=>{search.value='';applyPackFilter();search.focus?.()}),count=el('small',undefined,'companion-filter-count'),categoryRow=el('label',undefined,'inventory-filter-row'),category=el('select');
    search.type='search';search.placeholder='Find item in either pack…';search.autocomplete='off';search.setAttribute('aria-label','Find companion pack item');clear.setAttribute('aria-label','Clear companion pack search');count.setAttribute('role','status');
-   searchRow.append(search,clear);filter.append(searchRow,count);
-   search.oninput=()=>applyPackFilter();
+   searchRow.append(search,clear);category.setAttribute('aria-label','Show pack item category');for(const [value,label] of [['all','All items'],['gear','Equipment'],['healing','HP recovery'],['combat-healing','Combat healing'],['consumables','Food & healing'],['supplies','Tools & materials']]){const option=el('option',label);option.value=value;category.append(option)}category.value='all';categoryRow.append(el('span','Show'),category);filter.append(searchRow,categoryRow,count);
+   search.oninput=category.onchange=()=>applyPackFilter();
    root.append(description,perk,form,pet,conflict,accept,capacity,filter,el('h3','In the pack'),packList,el('h3','Your inventory'),inventoryList);body.append(root);
-   ownView={id:own.id,root,description,perk,input,save,pet,conflict,accept,storage,meter,remaining,capacity,search,clear,count,packList,inventoryList,packRows:new Map(),inventoryRows:new Map(),current:own,name:null};
+   ownView={id:own.id,root,description,perk,input,save,pet,conflict,accept,storage,meter,remaining,capacity,search,category,clear,count,packList,inventoryList,packRows:new Map(),inventoryRows:new Map(),current:own,name:null};
    input.oninput=()=>{drafts.setName(input.value);validateOwnedName()};
    form.onsubmit=e=>{e.preventDefault();if(!save.disabled){submit({action:'rename',id:ownView.id,name:input.value,expectedName:ownView.name.base})}};
   }
@@ -80,9 +80,9 @@ export function setupCompanions({socket,position,profile,refresh,notify,findUpgr
   updatePackRows(v.inventoryList,v.inventoryRows,p.companionPack?.available||[],'deposit',capacity-used);applyPackFilter();
  }
  function applyPackFilter(){
-  const v=ownView;if(!v)return;const query=v.search.value||'';
-  const show=map=>{let count=0;for(const [key,row] of map){const match=inventoryMatches(key,query,'all',row.entry.name);row.root.hidden=!match;if(match)count++}return count};
-  const pack=show(v.packRows),inventory=show(v.inventoryRows);v.clear.hidden=!query;v.count.textContent='Pack '+pack+'/'+v.packRows.size+' · Inventory '+inventory+'/'+v.inventoryRows.size+(!pack&&!inventory&&query?' · No matches':'');
+  const v=ownView;if(!v)return;const query=v.search.value||'',category=v.category.value||'all';
+  const show=map=>{let count=0;for(const [key,row] of map){const match=inventoryMatches(key,query,category,row.entry.name);row.root.hidden=!match;if(match)count++}return count};
+  const pack=show(v.packRows),inventory=show(v.inventoryRows);v.clear.hidden=!query;v.count.textContent='Pack '+pack+'/'+v.packRows.size+' · Inventory '+inventory+'/'+v.inventoryRows.size+(!pack&&!inventory&&(query||category!=='all')?' · No matches':'');
  }
  function validateOwnedName(){
   const v=ownView;if(!v)return;
@@ -96,12 +96,12 @@ export function setupCompanions({socket,position,profile,refresh,notify,findUpgr
   for(const entry of list){
    let row=map.get(entry.key);
    if(!row){
-    const field=action+':'+entry.key,root=el('div',undefined,'companion-item'),label=el('span'),input=el('input');input.type='number';input.min=1;input.dataset.companionField=field;input.setAttribute('aria-label','Quantity of '+entry.name);
+    const field=action+':'+entry.key,root=el('div',undefined,'companion-item'),label=el('button',undefined,'item-title companion-item-inspect'),detail=el('div',undefined,'companion-item-detail item-detail'),input=el('input');label.type='button';detail.id='companion-item-detail-'+(++packDetailSerial);detail.hidden=true;label.setAttribute('aria-expanded','false');label.setAttribute('aria-controls',detail.id);for(const line of itemDetails(entry.key))detail.append(el('p',line));label.onclick=()=>{detail.hidden=!detail.hidden;label.setAttribute('aria-expanded',String(!detail.hidden))};input.type='number';input.min=1;input.dataset.companionField=field;input.setAttribute('aria-label','Quantity of '+entry.name);
     row={root,label,input,entry,remaining,field,action,animalId:ownView.id,transfer:null,all:null};
     row.transfer=button(action==='deposit'?'Pack':'Take',()=>{const value=validatePackRow(row);if(value.valid&&!busy&&ownView?.id===row.animalId)submit({action:row.action,id:row.animalId,key:row.entry.key,quantity:value.count})});
     input.oninput=()=>{drafts.setQuantity(field,input.value);validatePackRow(row)};
     row.all=button(action==='deposit'?'Pack all':'Take all',()=>{const limit=companionQuantity('1',row.entry.count,row.remaining).limit;if(limit>0&&!busy&&ownView?.id===row.animalId)submit({action:row.action,id:row.animalId,key:row.entry.key,quantity:limit})});
-    root.append(label,input,row.transfer,row.all);container.append(root);map.set(entry.key,row)
+    root.append(label,input,row.transfer,row.all,detail);container.append(root);map.set(entry.key,row)
    }
    const text=stackLabel(entry.name,entry.count);if(row.text!==text){row.label.replaceChildren(itemLabel(entry.key,text));row.text=text}
    row.entry=entry;row.remaining=remaining;row.input.max=Math.max(0,Math.min(entry.count,remaining,999));row.input.disabled=busy;
